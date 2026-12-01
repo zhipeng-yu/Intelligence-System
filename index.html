@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="no-referrer">
-  <meta name="description" content="乐读内部资料库：学校资料、网络资料与教学诊断">
+  <meta name="description" content="乐读内部资料库：学校资料、网络资料、教学诊断与辅助批改">
   <title>内部资料库｜乐读</title>
   <style>
     :root {
@@ -202,6 +202,73 @@
     [aria-busy=true] > .primary-button::after { content: ''; display: inline-block; width: 12px; height: 12px; margin-left: 10px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 800ms linear infinite; vertical-align: -2px; }
     @keyframes appear { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
     @keyframes spin { to { transform: rotate(360deg); } }
+    #gradingView {
+      --grade-stage: #071224; --grade-panel: #141b31; --grade-field: #0e172b; --grade-line: #394462;
+      --grade-text: #f1f4ff; --grade-muted: #b0bdd8; --grade-blue: #8db9ff; --grade-violet: #cbb8ff;
+      color-scheme: dark; color: var(--grade-text); background: var(--grade-stage);
+      border: 1px solid var(--grade-line); border-radius: 16px; overflow: clip;
+    }
+    .grading-bar, .grading-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px; padding: 13px 17px; background: #101a30; }
+    .grading-bar { border-bottom: 1px solid var(--grade-line); }
+    .grading-bar h2, .grading-sidebar h3 { font-size: 16px; letter-spacing: 0; }
+    .grading-bar p { color: var(--grade-muted); font-size: 12px; margin: 2px 0 0; }
+    .grading-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .grading-button { min-height: 44px; padding: 7px 12px; border: 1px solid #526286; border-radius: 8px; color: var(--grade-text); background: var(--grade-field); font-size: 13px; }
+    .grading-button:hover { background: #263759; }
+    .grading-button.primary { background: #2b63da; border-color: #76a2ff; color: white; font-weight: 650; }
+    .grading-button.primary:hover { background: #2355bf; }
+    #gradingView :focus-visible { outline-color: var(--grade-blue); }
+    .grading-layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(290px,34%); }
+    .grading-work { min-width: 0; display: flex; flex-direction: column; }
+    .grading-scroll { display: grid; grid-template-columns: minmax(0,1fr); place-items: center; flex: 1; min-height: 480px; max-height: 720px; overflow: auto; padding: clamp(14px,3vw,32px); }
+    .grading-photo { width: 100%; text-align: center; }
+    .grading-photo-inner { position: relative; display: inline-block; vertical-align: middle; max-width: 100%; }
+    .grading-photo img { display: block; max-width: 100%; max-height: 625px; object-fit: contain; }
+    .grading-photo.zoomed { width: 170%; place-self: start; }
+    .grading-photo.zoomed .grading-photo-inner, .grading-photo.zoomed img { width: 100%; max-height: none; }
+    .grading-ink, .grading-markers { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .grading-ink.drawing { pointer-events: auto; cursor: crosshair; touch-action: none; }
+    .grading-pin { position: absolute; transform: translate(-50%,-50%); width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; pointer-events: auto; }
+    .grading-pin:active:not(:disabled) { transform: translate(-50%,-50%); }
+    .grading-pin span { display: grid; width: 27px; height: 27px; place-items: center; color: white; background: #493298; border: 2px solid white; border-radius: 50%; font-size: 13px; box-shadow: 0 1px 4px #0009; }
+    .grading-pin[aria-pressed="true"] span { background: #1857ca; }
+    .grading-compose { width: min(100%, 520px); }
+    .grading-compose label { display: block; margin-bottom: 9px; font-size: 14px; color: var(--grade-muted); }
+    #gradingAnswer { min-height: 310px; color-scheme: light; color: #273146; background: #fffdf7; border: 1px solid #c8c5bc; border-radius: 4px; line-height: 1.9; }
+    #gradingAnswer::placeholder { color: #62697a; }
+    .grading-toolbar { margin-top: auto; justify-content: flex-start; border-top: 1px solid var(--grade-line); }
+    .grading-toolbar .grading-button[aria-pressed="true"] { background: #263759; border-color: var(--grade-blue); }
+    .grading-color { display: inline-block; height: 10px; width: 10px; margin-right: 6px; border-radius: 50%; }
+    .grading-sidebar { min-width: 0; padding: 17px; background: var(--grade-panel); border-left: 1px solid var(--grade-line); }
+    .grading-settings { margin: 0; }
+    .grading-settings > summary { color: var(--grade-text); font-size: 16px; font-weight: 650; }
+    .grading-sidebar form, .grading-result, .grading-notes { display: grid; gap: 12px; }
+    .grading-sidebar label { margin-bottom: 5px; color: var(--grade-muted); }
+    .grading-sidebar input:not([type=file]), .grading-sidebar select, .grading-sidebar textarea {
+      color: var(--grade-text); background: var(--grade-field); border-color: #526286; border-radius: 8px; padding: 8px 10px;
+    }
+    .grading-sidebar textarea { min-height: 72px; }
+    .grading-sidebar textarea::placeholder { color: var(--grade-muted); }
+    .grading-options { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; }
+    .grading-sidebar .notice { color: var(--grade-muted); margin: 0; font-size: 13px; }
+    .grading-sidebar .notice.error { color: #ffb6b4; }
+    .grading-result { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--grade-line); overflow-wrap: anywhere; }
+    .grading-result p { margin: 0; white-space: pre-wrap; }
+    .grading-result h3 { color: var(--grade-violet); }
+    .grading-result summary { color: var(--grade-blue); }
+    .grading-result details p { color: var(--grade-text); }
+    .grading-note { padding: 12px; border: 1px solid var(--grade-line); border-radius: 8px; background: #202440; }
+    .grading-note.selected { border-color: var(--grade-blue); }
+    .grading-note blockquote { margin: 7px 0; color: var(--grade-violet); white-space: pre-wrap; }
+    .grading-note p + p { margin-top: 6px; color: var(--grade-muted); }
+    .grading-note .grading-button { margin-top: 8px; }
+    @media (max-width: 740px) {
+      .grading-layout { grid-template-columns: minmax(0,1fr); }
+      .grading-scroll { min-height: 270px; max-height: 600px; }
+      #gradingAnswer { min-height: 218px; }
+      .grading-toolbar { padding: 10px; }
+      .grading-sidebar { border-left: 0; border-top: 1px solid var(--grade-line); }
+    }
     @media (max-width: 1100px) {
       .app-shell { grid-template-columns: 190px minmax(0,1fr); }
       main { padding: 32px 28px; }
@@ -228,7 +295,7 @@
       .sidebar .brand { margin: 0; }
       .brand-mark { width: 36px; height: 36px; border-radius: 10px; font-size: 19px; }
       .side-nav { display: flex; flex: 1; gap: 4px; }
-      .side-nav button { flex: 1; min-width: 0; min-height: 44px; padding: 10px 7px; font-size: 13px; gap: 0; }
+      .side-nav button { flex: 1; min-width: 0; min-height: 44px; padding: 10px 2px; font-size: 13px; gap: 0; }
       .side-nav span { display: inline; white-space: nowrap; }
       .side-nav .nav-icon { display: none; }
       main { padding: 24px 16px 32px; }
@@ -306,6 +373,7 @@
         <button class="active" id="schoolNav" type="button" aria-label="学校资料" data-view="school" data-short="校" aria-current="page"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5l8-3 8 3v16M8 8h1m6 0h1M8 12h1m6 0h1M10 21v-5h4v5M2 21h20"/></svg><span>学校资料</span></button>
         <button id="networkNav" type="button" aria-label="网络资料" data-view="network" data-short="网"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a18 18 0 0 1 0 18 18 18 0 0 1 0-18Z"/></svg><span>网络资料</span></button>
         <button id="diagnosisNav" type="button" aria-label="教学诊断" data-view="diagnosis" data-short="诊"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v15H9l-4 3V3Z"/><path d="M9 7h6M9 11h4"/></svg><span>教学诊断</span></button>
+        <button id="gradingNav" type="button" aria-label="辅助批改" data-view="grading"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H5v16h14v-7M9 15l1-4 8-8 3 3-8 8-4 1Z"/></svg><span>辅助批改</span></button>
       </nav>
       <div class="side-note"><span>资料有序，教学有据。</span><p>学校资料 · 网络资料<br>教学诊断</p></div>
       <span class="mobile-context">目标学校A · 学校画像</span>
@@ -482,6 +550,74 @@
         </div>
       </div>
 
+      <section id="gradingView" aria-labelledby="gradingTitle" hidden>
+        <header class="grading-bar">
+          <div><h2 id="gradingTitle">作业批改工作台</h2><p>小学语文与英语 · 作文与主观题</p></div>
+          <div class="grading-actions">
+            <button type="button" class="grading-button" id="gradingReset">清空作业</button>
+            <button type="submit" class="grading-button primary" id="gradingSubmit" form="gradingForm">AI 批改</button>
+          </div>
+        </header>
+        <div class="grading-layout">
+          <div class="grading-work">
+            <div class="grading-scroll" id="gradingStage" tabindex="0" aria-label="学生作答画布">
+              <div class="grading-compose" id="gradingCompose">
+                <label for="gradingAnswer">学生作答</label>
+                <textarea maxlength="6000" id="gradingAnswer" name="answer" form="gradingForm" placeholder="在这里输入作答，或选择、粘贴一张作业照片。"></textarea>
+              </div>
+              <div class="grading-photo" id="gradingPhoto" hidden>
+                <div class="grading-photo-inner">
+                  <img id="gradingImage" alt="待批改的学生作业照片">
+                  <svg class="grading-ink" id="gradingInk" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"></svg>
+                  <div class="grading-markers" id="gradingMarkers"></div>
+                </div>
+              </div>
+            </div>
+            <div class="grading-toolbar" aria-label="画布工具">
+              <input type="file" id="gradingFile" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" hidden>
+              <button type="button" class="grading-button" id="gradingPick">选择照片</button>
+              <button type="button" class="grading-button" id="gradingRemove" hidden>移除照片</button>
+              <button type="button" class="grading-button" id="gradingZoom" aria-pressed="false" hidden>放大照片</button>
+              <div class="grading-actions" id="gradingDrawingTools" hidden>
+                <button type="button" class="grading-button" data-ink="#f83e60" aria-pressed="false"><span class="grading-color" style="background:#f83e60" aria-hidden="true"></span>红笔</button>
+                <button type="button" class="grading-button" data-ink="#235be8" aria-pressed="false"><span class="grading-color" style="background:#6493ff" aria-hidden="true"></span>蓝笔</button>
+                <button type="button" class="grading-button" id="gradingUndo" disabled>撤销一笔</button>
+              </div>
+            </div>
+          </div>
+          <aside class="grading-sidebar" aria-label="AI 批改设置与结果">
+            <details class="grading-settings" id="gradingSettings" open>
+              <summary>批改设置</summary>
+              <form id="gradingForm" autocomplete="off" novalidate>
+              <div class="grading-options">
+                <div class="form-field"><label for="gradingSubject">学科</label><select name="subject" id="gradingSubject"><option>语文</option><option>英语</option></select></div>
+                <div class="form-field"><label for="gradingKind">题型</label><select name="kind" id="gradingKind"><option>作文</option><option>主观题</option></select></div>
+                <div class="form-field"><label for="gradingYear">年级</label><select name="grade" id="gradingYear" required><option value="">请选择</option><option value="1">一年级</option><option value="2">二年级</option><option value="3">三年级</option><option value="4">四年级</option><option value="5">五年级</option><option value="6">六年级</option></select></div>
+              </div>
+              <div class="form-field"><label for="gradingPrompt">题目或写作要求（选填）</label><textarea id="gradingPrompt" name="prompt" maxlength="2000" placeholder="例如：写一件印象深刻的小事。"></textarea></div>
+              <div class="form-field"><label for="gradingRubric">评分细则或参考答案（选填）</label><textarea id="gradingRubric" name="rubric" maxlength="2000" placeholder="填写得分要点，或想重点反馈的能力。"></textarea></div>
+              <div class="form-field"><label for="gradingMaxScore">满分（选填）</label><input type="number" inputmode="numeric" min="1" max="100" id="gradingMaxScore" name="maxScore" placeholder="有评分细则时可给参考分"></div>
+              <p class="notice">每次一张 JPG、PNG 或 WebP，最大 5MB。请先遮挡姓名、学号等个人信息。</p>
+              </form>
+            </details>
+            <p class="notice" id="gradingMessage" role="status"></p>
+            <section class="grading-result" id="gradingResult" aria-labelledby="gradingResultTitle" hidden>
+              <h3 id="gradingResultTitle" tabindex="-1">AI 批改建议</h3>
+              <p class="notice" id="gradingReview"></p>
+              <p id="gradingScore" hidden></p>
+              <div class="form-field">
+                <label for="gradingFeedback">评语草稿 · 老师可编辑</label>
+                <textarea id="gradingFeedback" maxlength="1200" rows="4" autocomplete="off"></textarea>
+              </div>
+              <button class="grading-button" id="gradingCopy" type="button">复制评语</button>
+              <p class="notice" id="gradingCopyStatus" role="status"></p>
+              <details id="gradingTranscriptDetails"><summary>核对识别原文</summary><p id="gradingTranscript"></p></details>
+              <div class="grading-notes" id="gradingNotes"></div>
+            </section>
+          </aside>
+        </div>
+      </section>
+
       <footer class="footer">
         <span>乐读 · 内部资料库</span>
         <span>你的资料与诊断，妥善保存</span>
@@ -570,6 +706,7 @@
     const schoolView = document.querySelector('#schoolView');
     const networkView = document.querySelector('#networkView');
     const diagnosisView = document.querySelector('#diagnosisView');
+    const gradingView = document.querySelector('#gradingView');
     const accountList = document.querySelector('#accountList');
     const accountMessage = document.querySelector('#accountMessage');
     const searchList = document.querySelector('#searchList');
@@ -607,6 +744,285 @@
     function jsonRequest(method, value) {
       return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) };
     }
+
+    const gradingForm = document.querySelector('#gradingForm');
+    const gradingSettings = document.querySelector('#gradingSettings');
+    const gradingSubmit = document.querySelector('#gradingSubmit');
+    const gradingStage = document.querySelector('#gradingStage');
+    const gradingAnswer = document.querySelector('#gradingAnswer');
+    const gradingFile = document.querySelector('#gradingFile');
+    const gradingImage = document.querySelector('#gradingImage');
+    const gradingPhoto = document.querySelector('#gradingPhoto');
+    const gradingZoom = document.querySelector('#gradingZoom');
+    const gradingInk = document.querySelector('#gradingInk');
+    const gradingUndo = document.querySelector('#gradingUndo');
+    const gradingRemove = document.querySelector('#gradingRemove');
+    const gradingNotes = document.querySelector('#gradingNotes');
+    const gradingMarkers = document.querySelector('#gradingMarkers');
+    const gradingResult = document.querySelector('#gradingResult');
+    const gradingMessage = document.querySelector('#gradingMessage');
+    const gradingFeedback = document.querySelector('#gradingFeedback');
+    const gradingCopyStatus = document.querySelector('#gradingCopyStatus');
+    const gradingPenButtons = [...gradingView.querySelectorAll('[data-ink]')];
+    const gradingTypes = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+    let gradingUpload = null, gradingUrl = '', gradingRequest = null, gradingPen = '', gradingStroke = null;
+
+    function clearGradingResult() {
+      gradingResult.hidden = true;
+      gradingFeedback.value = '';
+      gradingNotes.replaceChildren();
+      gradingMarkers.replaceChildren();
+      document.querySelector('#gradingTranscript').textContent = '';
+      document.querySelector('#gradingReview').textContent = '';
+      document.querySelector('#gradingScore').textContent = '';
+      showMessage(gradingCopyStatus);
+      showMessage(gradingMessage);
+    }
+
+    function selectGradingPen(color) {
+      gradingPen = color;
+      gradingPenButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.ink === color)));
+      gradingInk.classList.toggle('drawing', Boolean(color));
+      gradingMarkers.hidden = Boolean(color);
+    }
+
+    function setGradingPhoto(file = null) {
+      if (gradingUrl) URL.revokeObjectURL(gradingUrl);
+      gradingUpload = file;
+      gradingUrl = file ? URL.createObjectURL(file) : '';
+      if (file) gradingImage.src = gradingUrl;
+      else gradingImage.removeAttribute('src');
+      gradingPhoto.hidden = !file;
+      gradingAnswer.disabled = Boolean(file);
+      document.querySelector('#gradingCompose').hidden = Boolean(file);
+      gradingRemove.hidden = gradingZoom.hidden = document.querySelector('#gradingDrawingTools').hidden = !file;
+      gradingPhoto.classList.remove('zoomed');
+      gradingZoom.textContent = '放大照片';
+      gradingZoom.setAttribute('aria-pressed', 'false');
+      gradingStage.scrollTo(0, 0);
+      selectGradingPen('');
+      gradingInk.replaceChildren();
+      gradingStroke = null;
+      gradingUndo.disabled = true;
+      clearGradingResult();
+    }
+
+    function useGradingPhoto(file) {
+      if (gradingRequest || !file) return;
+      if (!Object.hasOwn(gradingTypes, file.type) || !file.size || file.size > 5 * 1024 * 1024) {
+        showMessage(gradingMessage, '请选择不超过 5MB 的 JPG、PNG 或 WebP 图片。', 'error');
+        scrollToElement(gradingMessage);
+        return;
+      }
+      setGradingPhoto(file);
+    }
+
+    function setGradingBusy(busy) {
+      [...gradingForm.elements, gradingFile, gradingRemove, document.querySelector('#gradingPick'),
+        document.querySelector('#gradingReset')].forEach(control => { control.disabled = busy; });
+      gradingAnswer.disabled = busy || Boolean(gradingUpload);
+      gradingSubmit.textContent = busy ? '正在批改…' : 'AI 批改';
+      gradingForm.setAttribute('aria-busy', String(busy));
+    }
+
+    function resetGrading(clearSettings = false) {
+      gradingRequest?.abort();
+      gradingRequest = null;
+      if (clearSettings) gradingForm.reset();
+      gradingAnswer.value = '';
+      gradingFile.value = '';
+      gradingSettings.open = true;
+      setGradingPhoto();
+      setGradingBusy(false);
+    }
+
+    document.querySelector('#gradingPick').addEventListener('click', () => gradingFile.click());
+    gradingFile.addEventListener('change', () => {
+      useGradingPhoto(gradingFile.files[0]);
+      gradingFile.value = '';
+    });
+    gradingImage.addEventListener('error', () => {
+      if (!gradingUpload) return;
+      setGradingPhoto();
+      showMessage(gradingMessage, '图片无法预览，请重新选择。', 'error');
+    });
+    gradingView.addEventListener('paste', event => {
+      if (gradingRequest || event.target === gradingFeedback) return;
+      const files = [...(event.clipboardData?.files || [])];
+      if (!files.length) return;
+      event.preventDefault();
+      if (files.length > 1) {
+        showMessage(gradingMessage, '每次批改可粘贴 1 张作业照片。', 'error');
+        return;
+      }
+      const [file] = files;
+      useGradingPhoto(new File([file], `作业.${gradingTypes[file.type] || 'unknown'}`, { type: file.type }));
+    });
+    gradingRemove.addEventListener('click', () => {
+      setGradingPhoto();
+      gradingAnswer.focus();
+    });
+    gradingZoom.addEventListener('click', () => {
+      const zoomed = gradingPhoto.classList.toggle('zoomed');
+      gradingZoom.setAttribute('aria-pressed', String(zoomed));
+      gradingZoom.textContent = zoomed ? '还原大小' : '放大照片';
+      if (!zoomed) gradingStage.scrollTo(0, 0);
+    });
+    document.querySelector('#gradingReset').addEventListener('click', () => {
+      resetGrading();
+      gradingAnswer.focus();
+    });
+    gradingForm.addEventListener('input', clearGradingResult);
+    gradingAnswer.addEventListener('input', clearGradingResult);
+    gradingPenButtons.forEach(button => button.addEventListener('click', () => {
+      selectGradingPen(gradingPen === button.dataset.ink ? '' : button.dataset.ink);
+    }));
+
+    function gradingPoint(event) {
+      const { left, top, width, height } = gradingInk.getBoundingClientRect();
+      const coordinate = fraction => Math.round(Math.max(0, Math.min(1, fraction)) * 1000);
+      return `${coordinate((event.clientX - left) / width)} ${coordinate((event.clientY - top) / height)}`;
+    }
+
+    gradingInk.addEventListener('pointerdown', event => {
+      if (!gradingPen || !event.isPrimary || event.button !== 0) return;
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      const point = gradingPoint(event);
+      path.setAttribute('d', `M${point} L${point}`);
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', gradingPen);
+      path.setAttribute('stroke-width', '3');
+      path.setAttribute('stroke-linecap', 'round');
+      path.setAttribute('stroke-linejoin', 'round');
+      path.setAttribute('vector-effect', 'non-scaling-stroke');
+      gradingInk.append(path);
+      gradingInk.setPointerCapture(event.pointerId);
+      gradingStroke = { path, pointer: event.pointerId };
+      gradingUndo.disabled = false;
+    });
+    gradingInk.addEventListener('pointermove', event => {
+      if (gradingStroke?.pointer !== event.pointerId) return;
+      const { path } = gradingStroke;
+      path.setAttribute('d', `${path.getAttribute('d')} L${gradingPoint(event)}`);
+    });
+    gradingInk.addEventListener('lostpointercapture', () => { gradingStroke = null; });
+    gradingUndo.addEventListener('click', () => {
+      gradingInk.lastElementChild?.remove();
+      gradingUndo.disabled = !gradingInk.childElementCount;
+      if (gradingUndo.disabled) gradingPenButtons.find(button => button.dataset.ink === gradingPen)?.focus();
+    });
+
+    function renderGrading(result) {
+      gradingSettings.open = false;
+      gradingFeedback.value = result.summary;
+      const readability = { clear: '', partial: '部分原文看不清，请核对后再使用这些建议。', unreadable: '照片中的作答无法辨认，请重新拍摄或输入原文。' };
+      document.querySelector('#gradingReview').textContent =
+        [readability[result.readability], result.reviewNote || (result.readability === 'clear' ? '请老师核对原文与建议。' : ''),
+          result.comments.some(comment => comment.location) ? '照片标记为 AI 估计的位置。' : ''].filter(Boolean).join('\n');
+      document.querySelector('#gradingFeedback').parentElement.hidden = result.readability === 'unreadable';
+      document.querySelector('#gradingCopy').hidden = result.readability === 'unreadable';
+      const score = document.querySelector('#gradingScore');
+      score.hidden = result.score === null;
+      score.textContent = score.hidden ? '' : `参考分 ${result.score} / ${result.maxScore}　${result.scoreReason}`;
+      const transcript = document.querySelector('#gradingTranscriptDetails');
+      transcript.hidden = !gradingUpload || !result.transcript;
+      transcript.open = result.readability === 'partial';
+      document.querySelector('#gradingTranscript').textContent = result.transcript;
+      gradingNotes.replaceChildren();
+      gradingMarkers.replaceChildren();
+      selectGradingPen('');
+      result.comments.forEach(({ kind, quote, feedback, suggestion, location }, index) => {
+        const number = index + 1;
+        const note = node('article', '', 'grading-note');
+        note.tabIndex = -1;
+        note.append(node('strong', `${number}. ${kind}`), node('blockquote', quote), node('p', feedback));
+        if (suggestion) note.append(node('p', suggestion));
+        gradingNotes.append(note);
+        if (!location) return;
+        const pin = node('button', '', 'grading-pin');
+        pin.type = 'button';
+        pin.style.left = `${location[0]}%`;
+        pin.style.top = `${location[1]}%`;
+        pin.setAttribute('aria-label', `查看批注 ${number}，${kind}`);
+        pin.setAttribute('aria-pressed', 'false');
+        pin.append(node('span', String(number)));
+        pin.addEventListener('click', () => {
+          gradingNotes.querySelector('.selected')?.classList.remove('selected');
+          gradingMarkers.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+          pin.setAttribute('aria-pressed', 'true');
+          note.classList.add('selected');
+          note.focus({ preventScroll: true });
+          scrollToElement(note);
+        });
+        const locate = node('button', '在照片中定位', 'grading-button');
+        locate.type = 'button';
+        locate.addEventListener('click', () => {
+          selectGradingPen('');
+          pin.focus();
+        });
+        note.append(locate);
+        gradingMarkers.append(pin);
+      });
+      gradingResult.hidden = false;
+    }
+
+    gradingForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (gradingRequest) return;
+      if (!gradingForm.checkValidity()) {
+        gradingSettings.open = true;
+        gradingForm.reportValidity();
+        return;
+      }
+      if (!gradingUpload && !gradingAnswer.value.trim()) {
+        showMessage(gradingMessage, '请上传作业照片或输入学生作答。', 'error');
+        gradingAnswer.focus();
+        return;
+      }
+      const body = new FormData(gradingForm);
+      if (gradingUpload) body.append('images', gradingUpload);
+      const controller = new AbortController();
+      gradingRequest = controller;
+      showMessage(gradingMessage, '正在识别和批改作业…');
+      setGradingBusy(true);
+      try {
+        const response = await apiFetch('/api/grading', { method: 'POST', body, signal: controller.signal });
+        const { grading } = await response.json();
+        if (gradingRequest !== controller) return;
+        showMessage(gradingMessage);
+        showMessage(gradingCopyStatus);
+        renderGrading(grading);
+        if (!gradingView.hidden) {
+          const title = document.querySelector('#gradingResultTitle');
+          title.focus({ preventScroll: true });
+          scrollToElement(title);
+        }
+      } catch (error) {
+        if (gradingRequest !== controller) return;
+        showMessage(gradingMessage, error.message, 'error');
+        if (!gradingView.hidden) scrollToElement(gradingMessage);
+      } finally {
+        if (gradingRequest === controller) {
+          gradingRequest = null;
+          setGradingBusy(false);
+        }
+      }
+    });
+    document.querySelector('#gradingCopy').addEventListener('click', async () => {
+      if (!gradingFeedback.value.trim()) {
+        showMessage(gradingCopyStatus, '请填写评语后再复制。');
+        gradingFeedback.focus();
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(gradingFeedback.value);
+        showMessage(gradingCopyStatus, '评语已复制。');
+      } catch {
+        gradingFeedback.focus();
+        gradingFeedback.select();
+        showMessage(gradingCopyStatus, '已选中评语，请手动复制。');
+      }
+    });
 
     function loadTurnstile() {
       if (window.turnstile) return Promise.resolve();
@@ -1429,6 +1845,7 @@
 
     document.querySelector('#logoutButton').addEventListener('click', async () => {
       if (diagnosisBusy) return;
+      resetGrading(true);
       bindingRevision++; clearTimeout(bindingTimer); clearBindingImage(); bindingKey = null; bindingRequest = null;
       try { await apiFetch('/api/auth/logout', { method: 'POST' }); } catch { /* cookie is cleared by expiry too */ }
       documents = [];
@@ -1585,8 +2002,9 @@
       schoolView.hidden = view !== 'school';
       networkView.hidden = view !== 'network';
       diagnosisView.hidden = view !== 'diagnosis';
-      reveal({ school: schoolView, network: networkView, diagnosis: diagnosisView }[view]);
-      const labels = { school: '学校资料', network: '网络资料', diagnosis: '教学诊断' };
+      gradingView.hidden = view !== 'grading';
+      reveal({ school: schoolView, network: networkView, diagnosis: diagnosisView, grading: gradingView }[view]);
+      const labels = { school: '学校资料', network: '网络资料', diagnosis: '教学诊断', grading: '辅助批改' };
       document.querySelector('#pageTitle').textContent = labels[view];
       document.querySelector('.mobile-context').textContent = view === 'school' ? '目标学校A · 学校资料' : labels[view];
       document.querySelectorAll('.side-nav button').forEach(item => {

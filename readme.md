@@ -1,8 +1,16 @@
 # 乐读内部资料库
 
-少量内部用户使用的单校资料、小红书公开资料与教学诊断工具。保持单个原生 `index.html`、Pages Functions、D1、私有 R2、既有 Conda 和 Windows 任务计划。
+少量内部用户使用的单校资料、小红书公开资料、教学诊断与辅助批改工具。保持单个原生 `index.html`、Pages Functions、D1、私有 R2、既有 Conda 和 Windows 任务计划。
 
 生产地址：https://ledu-school-archive.pages.dev
+
+## 辅助批改
+
+2026-12-01 完成源码和本地模拟验收。登录后进入「辅助批改」，选择小学语文或英语、年级与题型。一次可选择或粘贴一张不超过 5MB 的 JPG、PNG 或 WebP 作业照片，也可以直接输入作答。老师可补充题目和评分细则，核对识别原文，在照片上定位 AI 的参考批注或用画笔手动标记，并修改、复制评语。评分细则、满分和清晰作答齐备时可给参考分。照片、手写批注和结果留在当前页面，刷新或退出后清除。提交前请遮挡姓名、学号等个人信息。
+
+网站通过 Cookie 验证后的 `POST /api/grading` 转发至公司提供的应用接口。接通时配置公司批准、可从 Pages Functions 访问的 HTTPS Responses 地址 `GRADING_API_URL`、支持图片和函数调用的 `GRADING_MODEL`，并通过 Pages Secret 设置 `GRADING_API_KEY`。现有材料仅提供个人 Codex 使用的 Coding 网关，待公司提供网站接入信息；模块尚未发布和调用真实 Token Plan。应用不将批改数据写入 D1/R2，无需数据库迁移。
+
+在项目目录运行 `node tests/preview-server.mjs`，打开 [本地合成批改示例](http://127.0.0.1:8788/?grading=demo)。[桌面验收图](artifacts/school-archive-desktop.png)使用合成作业与模拟 AI。
 
 ## 教学诊断体验评审
 
@@ -68,6 +76,7 @@ node --test tests/api.test.mjs
 node --test tests/profile.test.mjs
 node --test tests/network.test.mjs tests/network-resolution.test.mjs tests/network-binding.test.mjs
 node --test tests/diagnosis.test.mjs
+node --test tests/grading.test.mjs
 node --test tests/ui-interactions.test.mjs
 %LOCALAPPDATA%\LeduSchoolArchive\xhs-course-trial\conda-env\python.exe -m unittest tests/test_xhs_course_trial.py
 %LOCALAPPDATA%\LeduSchoolArchive\xhs-course-trial\conda-env\python.exe -m unittest tests/test_network_worker.py

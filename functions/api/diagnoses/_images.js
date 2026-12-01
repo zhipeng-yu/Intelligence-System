@@ -10,7 +10,20 @@ export function diagnosisImages(row) {
 
 // Keep images in the same request as the answer: no unowned uploads or draft objects.
 export async function readDiagnosisRequest(request, existing = [], turn = 0) {
-  const maxRequestSize = MAX_DIAGNOSIS_IMAGES * MAX_IMAGE_SIZE + 65536;
+  const parsed = await readImageRequest(request, ['name', 'phenomenon', 'answer'], MAX_DIAGNOSIS_IMAGES,
+    MAX_DIAGNOSIS_IMAGES - existing.length, '每次诊断累计最多添加 3 张图片。');
+  if (parsed.error) return parsed;
+  return {
+    body: parsed.body,
+    uploads: parsed.uploads.map(({ file, name, mime }) => ({ file, image: {
+      id: crypto.randomUUID(), turn, name, mime_type: mime, size_bytes: file.size,
+      object_key: `diagnoses/${crypto.randomUUID()}`
+    } }))
+  };
+}
+
+export async function readImageRequest(request, fields, maxImages, remaining, countError) {
+  const maxRequestSize = maxImages * MAX_IMAGE_SIZE + 65536;
   const length = Number(request.headers.get('Content-Length') || 0);
   if (length > maxRequestSize) {
     return { error: json({ error: '图片总大小超出限制。' }, 413) };
@@ -27,7 +40,7 @@ export async function readDiagnosisRequest(request, existing = [], turn = 0) {
     })), { headers: request.headers });
     if (request.headers.get('Content-Type')?.startsWith('multipart/form-data')) {
       const form = await bounded.formData();
-      body = Object.fromEntries(['name', 'phenomenon', 'answer'].map(key => [key, form.get(key)]));
+      body = Object.fromEntries(fields.map(key => [key, form.get(key)]));
       files = form.getAll('images').filter(file => !(file instanceof File && !file.name && !file.size));
     } else {
       body = await bounded.json();
@@ -40,8 +53,8 @@ export async function readDiagnosisRequest(request, existing = [], turn = 0) {
       ? json({ error: '图片总大小超出限制。' }, 413)
       : json({ error: '请求格式无效。' }, 400) };
   }
-  if (files.length + existing.length > MAX_DIAGNOSIS_IMAGES) {
-    return { error: json({ error: '每次诊断累计最多添加 3 张图片。' }, 400) };
+  if (files.length > remaining) {
+    return { error: json({ error: countError }, 400) };
   }
   const uploads = [];
   for (const file of files) {
@@ -66,12 +79,18 @@ export async function readDiagnosisRequest(request, existing = [], turn = 0) {
           matches(head, [87, 69, 66, 80, 86, 80, 56], 8) && [32, 76, 88].includes(head[15]) &&
           new DataView(head.buffer).getUint32(4, true) + 8 === file.size;
     if (!valid) return { error: json({ error: '图片内容与格式不匹配或文件已损坏，请重新选择。' }, 400) };
-    uploads.push({ file, image: {
-      id: crypto.randomUUID(), turn, name, mime_type: mime, size_bytes: file.size,
-      object_key: `diagnoses/${crypto.randomUUID()}`
-    } });
+    uploads.push({ file, name, mime });
   }
   return { body, uploads };
+}
+
+export async function imageDataUrl(file, mime) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+  }
+  return `data:${mime};base64,${btoa(binary)}`;
 }
 
 export async function imageInput(env, existing, uploads) {
@@ -80,13 +99,8 @@ export async function imageInput(env, existing, uploads) {
     const file = uploads.find(upload => upload.image.id === image.id)?.file;
     const object = file || await env.BUCKET?.get(image.object_key);
     if (!object) throw new Error('Diagnosis image unavailable');
-    const bytes = new Uint8Array(await object.arrayBuffer());
-    let binary = '';
-    for (let offset = 0; offset < bytes.length; offset += 8192) {
-      binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-    }
     content.push({ type: 'input_text', text: `附件：${image.turn === 0 ? '开始案例时' : `第 ${image.turn} 轮回答时`}添加的图片。` },
-      { type: 'input_image', detail: 'auto', image_url: `data:${image.mime_type};base64,${btoa(binary)}` });
+      { type: 'input_image', detail: 'auto', image_url: await imageDataUrl(object, image.mime_type) });
   }
   return content;
 }

@@ -11,6 +11,7 @@ import { onRequestPost as report } from '../functions/api/network/worker/binding
 import { onRequestGet as diagnoses, onRequestPost as createDiagnosis } from '../functions/api/diagnoses/index.js';
 import { onRequestPatch as updateDiagnosis } from '../functions/api/diagnoses/[id].js';
 import { onRequestGet as diagnosisImage } from '../functions/api/diagnoses/[id]/images/[imageId].js';
+import { onRequestPost as grade } from '../functions/api/grading.js';
 const { env, call, db } = await fixture({ after() {} }, false, false);
 const imageObjects = new Map();
 env.BUCKET = {
@@ -20,6 +21,25 @@ env.BUCKET = {
 };
 let failNextAI = false;
 let repeatNextAI = false;
+let failNextGrading = false;
+const syntheticEssay = '雨后的操场\n\n雨停了，操场上留下几个小水洼。风从树梢跑过，把水里的云吹皱了。我蹲下来，看见一片叶子在水里打转。\n\n我把叶子捞出来，轻轻放在台阶上。上课铃响了，我就回教室了。';
+Object.assign(env, {
+  GRADING_API_URL: 'https://gateway.test/v1/responses', GRADING_MODEL: 'local-vision',
+  GRADING_API_KEY: 'local-synthetic-key',
+  GRADING_FETCH: async (_, options) => {
+    if (failNextGrading) { failNextGrading = false; return new Response(null, { status: 429 }); }
+    const { content } = JSON.parse(options.body).input[0];
+    const { answer, kind } = JSON.parse(content[0].text);
+    const transcript = answer || syntheticEssay;
+    const quote = answer ? answer.slice(0, 40) : '风从树梢跑过，把水里的云吹皱了。';
+    const comments = [{ kind: '亮点', quote, feedback: kind === '作文' ? '写出了具体的画面，让读者能跟着你观察。' : '作答使用了一个完整的表达。', suggestion: '', location: [86, 30] }];
+    if (!answer) comments.push({ kind: '建议', quote: '上课铃响了，我就回教室了。', feedback: '这句交代了离开的时间，结尾可以回到你最难忘的画面。', suggestion: '试着补一句离开前看见的水洼或叶子。', location: [84, 59] });
+    const value = { readability: 'clear', transcript, comments, score: null, scoreReason: '',
+      summary: kind === '作文' ? '你写出了雨后操场的画面。试着在结尾留下一处你最难忘的细节。' : '请核对题目要求和作答要点，再补一句理由。',
+      reviewNote: '本地模拟生成。请对照作答复核批注。' };
+    return Response.json({ status: 'completed', output: [{ type: 'function_call', name: 'return_grading', arguments: JSON.stringify(value) }] });
+  }
+});
 const aiTurns = [
   { status: 'question', question: '这几名未交学生是否一直是同一批？', problem: '', evidence: [], solution: '', verification: '' },
   { status: 'question', question: '老师对这些固定未交学生具体做过什么？', problem: '', evidence: [], solution: '', verification: '' },
@@ -68,7 +88,7 @@ let authenticated = true;
 let bindingMode = 'ready';
 const routes = { '/api/profile': { GET: profile }, '/api/network/binding': { GET: bindingGet, POST: bindingPost },
   '/api/network/accounts': { GET: accounts, POST: add }, '/api/network/searches': { GET: searches, POST: search },
-  '/api/diagnoses': { GET: diagnoses, POST: createDiagnosis } };
+  '/api/diagnoses': { GET: diagnoses, POST: createDiagnosis }, '/api/grading': { POST: grade } };
 createServer(async (incoming, outgoing) => {
   const url = new URL(incoming.url, 'http://127.0.0.1:8788');
   let response;
@@ -84,6 +104,42 @@ createServer(async (incoming, outgoing) => {
         [...document.querySelectorAll('#diagnosisList .diagnosis-case')].find(button => button.textContent.includes('本轮分析结束'))?.click();
         document.getElementById('diagnosisWorkspace')?.scrollIntoView({block:'start'});
       });` : '';
+    const gradingSetup = url.searchParams.get('grading') === 'demo' ? `
+      window.addEventListener('load', async () => {
+        document.getElementById('gradingNav').click();
+        const canvas = document.createElement('canvas');
+        canvas.width = 650; canvas.height = 780;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ede5ce'; ctx.fillRect(0, 0, 650, 780);
+        ctx.fillStyle = '#fffaf0'; ctx.fillRect(19, 19, 612, 742);
+        ctx.strokeStyle = '#c8ad88'; ctx.strokeRect(45, 128, 560, 570);
+        for (let x = 45; x < 605; x += 35) {
+          ctx.beginPath(); ctx.moveTo(x, 128); ctx.lineTo(x, 698); ctx.stroke();
+        }
+        for (let y = 128; y < 698; y += 57) {
+          ctx.beginPath(); ctx.moveTo(45, y); ctx.lineTo(605, y); ctx.stroke();
+        }
+        ctx.fillStyle = '#423a30';
+        ctx.font = '24px Microsoft YaHei, sans-serif';
+        ctx.fillText('雨后的操场', 260, 91);
+        const lines = ['　　雨停了，操场上留下几个小水洼', '。风从树梢跑过，把水里的云吹皱了',
+          '。我蹲下来，看见一片叶子在水里打', '转。', '　　我把叶子捞出来，轻轻放在台阶',
+          '上。上课铃响了，我就回教室了。'];
+        ctx.font = '22px KaiTi, Microsoft YaHei, sans-serif';
+        lines.forEach((line, row) => [...line].forEach((char, col) =>
+          ctx.fillText(char, 51 + col * 35, 164 + row * 57 + Math.sin(col + row * 3) * 2)));
+        ctx.font = '15px Microsoft YaHei, sans-serif';
+        ctx.fillText('本地验收用合成作业', 45, 735);
+        const blob = await new Promise(resolve => canvas.toBlob(resolve));
+        const file = new File([blob], '合成作业.png', {type:'image/png'});
+        const transfer = new DataTransfer(); transfer.items.add(file);
+        const field = document.getElementById('gradingFile');
+        field.files = transfer.files;
+        field.dispatchEvent(new Event('change', {bubbles:true}));
+        document.getElementById('gradingYear').value = '5';
+        document.getElementById('gradingPrompt').value = '写写雨后校园的一处景物。';
+        document.getElementById('gradingForm').requestSubmit();
+      });` : '';
     const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8').replace('<script>', `<script>
       window.turnstile = {
         render(selector, options) {
@@ -94,7 +150,7 @@ createServer(async (incoming, outgoing) => {
       };
       window.addEventListener('DOMContentLoaded', () => {
         const notice = document.createElement('div');
-        notice.textContent = '本地验收：合成数据与模拟 AI，非真实 AI 诊断';
+        notice.textContent = '本地验收：合成数据与模拟 AI';
         notice.style.cssText = 'background:#fff8e8;color:#785319;padding:8px 12px;margin-bottom:20px;font:12px sans-serif;border:1px solid #e8d8b5;border-radius:8px';
         document.querySelector('main').prepend(notice);
         for (const id of ['caseImages', 'answerImages']) {
@@ -129,11 +185,13 @@ createServer(async (incoming, outgoing) => {
         check.textContent = '测试检查：页面宽度 ' + innerWidth + '；横向溢出 ' + (document.documentElement.scrollWidth > innerWidth) + '；焦点 ' + (document.activeElement.id || document.activeElement.tagName);
       }, 500);
       ${screenshotSetup}
+      ${gradingSetup}
     </script><script>`);
     response = new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
   } else if (url.pathname === '/test-error') { errors++; response = new Response('ok'); }
   else if (url.pathname === '/test-ai-failure') { failNextAI = true; response = new Response('ok'); }
   else if (url.pathname === '/test-ai-repeat') { repeatNextAI = true; response = new Response('ok'); }
+  else if (url.pathname === '/test-grading-failure') { failNextGrading = true; response = new Response('ok'); }
   else if (url.pathname === '/diagnostics') response = Response.json({ errors });
   else if (url.pathname === '/api/auth/me') response = Response.json({ authenticated, user: { id: 'u0', phone_last4: '1234', note: '测试用户' }, turnstile_site_key: 'local-preview' });
   else if (url.pathname === '/api/auth/login' || url.pathname === '/api/auth/logout') { authenticated = url.pathname.endsWith('/login'); response = Response.json({ ok: true }); }
