@@ -739,6 +739,11 @@
                 </div>
                 <textarea id="gradingFollowup" maxlength="600" rows="2" placeholder="输入想核实的问题"></textarea>
                 <button class="grading-button" type="button" id="gradingAsk">提交追问</button>
+                <section class="grading-note" id="gradingReply" aria-labelledby="gradingReplyTitle" hidden>
+                  <h3 id="gradingReplyTitle" tabindex="-1">助手回复</h3>
+                  <blockquote id="gradingReplyQuestion"></blockquote>
+                  <p id="gradingReplyText" style="white-space:pre-wrap"></p>
+                </section>
               </div>
             </section>
           </aside>
@@ -1043,7 +1048,7 @@
 
     function createGradingPage(file = null) {
       return {file, text:'', editing:!file, marks:[], result:null, source:null, selected:-1,
-        feedback:'', feedbackEdited:false, score:'', question:'', lastQuestion:'', settingsChanged:false};
+        feedback:'', feedbackEdited:false, score:'', question:'', reply:null, settingsChanged:false};
     }
 
     function openGradingAssistant(open) {
@@ -1086,10 +1091,10 @@
       gradingCommandState();
       try {
         const response = await apiFetch('/api/grading');
-        const { configured } = await response.json();
+        const { configured, provider } = await response.json();
         if (sequence !== gradingConnectionSequence) return;
         gradingConnection.dataset.configured = configured ? 'yes' : 'no';
-        gradingConnection.textContent = configured ? '批改接口已配置' : '集团模型尚未接入，可手工评阅';
+        gradingConnection.textContent = configured ? (provider || '批改') + '接口已配置' : (provider || '集团模型') + '尚未接入，可手工评阅';
       } catch {
         if (sequence !== gradingConnectionSequence) return;
         gradingConnection.dataset.configured = 'unknown';
@@ -1389,6 +1394,9 @@
     function renderGradingResult() {
       const page = currentGradingPage(), result = page?.result;
       gradingResult.hidden = !result;
+      gradeEl('gradingReply').hidden = !result || !page.reply;
+      gradeEl('gradingReplyQuestion').textContent = page?.reply?.question || '';
+      gradeEl('gradingReplyText').textContent = page?.reply?.text || '';
       gradeEl('gradingAssistantEmpty').hidden = Boolean(result);
       const sourceLabel = [page?.source?.label, page?.source?.model].filter(Boolean).join(' · ');
       gradeEl('gradingSource').textContent = sourceLabel;
@@ -1407,7 +1415,7 @@
       }
       const readability = {clear:'', partial:'部分文字辨认不清，请核对原文。', unreadable:'照片无法辨认，请重新拍摄或录入文字。'};
       gradingReview.textContent = [page.settingsChanged ? '设置已修改，以下为上次结果。' : '',
-        page.lastQuestion ? '本轮提问 · ' + page.lastQuestion : '', readability[result.readability], result.reviewNote,
+        readability[result.readability], result.reviewNote,
         result.scoreReason, result.comments.some(note => note.location) ? '照片上的编号标示 AI 估计的位置。' : ''].filter(Boolean).join(' ');
       gradeEl('gradingTranscriptDetails').hidden = !result.transcript;
       gradeEl('gradingTranscript').textContent = result.transcript || '';
@@ -1477,7 +1485,7 @@
       if (!page || page.file) return;
       page.text = gradingAnswer.value;
       page.lines = null;
-      page.result = page.source = null;
+      page.result = page.source = page.reply = null;
       if (!page.feedbackEdited) gradingFeedback.value = page.feedback = '';
       page.selected = -1;
       renderGradingResult(); gradingCommandState();
@@ -1604,7 +1612,7 @@
     async function requestGrading(followup = '') {
       if (gradingRequest) return;
       if (gradingConnection.dataset.configured === 'no') {
-        showMessage(gradingMessage,'集团模型尚未接入，目前可在画布上手工评阅。');
+        showMessage(gradingMessage,gradingConnection.textContent);
         return;
       }
       const page = currentGradingPage();
@@ -1633,13 +1641,21 @@
       showMessage(gradingMessage, '正在分析第 ' + (gradingPageIndex + 1) + ' 页…');
       try {
         const response = await apiFetch('/api/grading', {method:'POST',body,signal:controller.signal});
-        const {grading,source} = await response.json();
+        const {grading,source,reply} = await response.json();
         if (gradingRequest !== controller) return;
+        if (followup) {
+          if (!reply) throw new Error('未收到追问回复，请重试。');
+          page.reply = { question: followup, text: reply };
+          page.question = gradingFollowup.value = '';
+          renderGradingResult();
+          showMessage(gradingMessage);
+          if (!gradingView.hidden) gradeEl('gradingReplyTitle').focus();
+          return;
+        }
         page.result = grading;
         page.source = source;
         page.selected = -1;
-        page.lastQuestion = followup;
-        if (followup) page.question = '';
+        page.reply = null;
         page.settingsChanged = false;
         page.editing = false;
         if (!page.feedbackEdited) page.feedback = grading.summary || '';

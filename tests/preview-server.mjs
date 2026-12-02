@@ -1,4 +1,4 @@
-// Local-only UI acceptance with synthetic identities; no external service calls.
+// Offline by default. The local Ark session accepts the synthetic photos selected for that run.
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { fixture } from './network-fixture.mjs';
@@ -13,6 +13,21 @@ import { onRequestPatch as updateDiagnosis } from '../functions/api/diagnoses/[i
 import { onRequestGet as diagnosisImage } from '../functions/api/diagnoses/[id]/images/[imageId].js';
 import { onRequestGet as gradingStatus, onRequestPost as grade } from '../functions/api/grading.js';
 const previewPort = Number(process.env.LEDU_PREVIEW_PORT || 8788);
+const arkMode = process.argv.includes('--ark-samples');
+const arkSamples = [
+  { file: 'chinese-composition.png', label: '三年级语文作文', subject: '语文', kind: '作文', grade: '3' },
+  { file: 'english-answer.png', label: '五年级英语主观题', subject: '英语', kind: '主观题', grade: '5' }
+];
+const samplePath = '/test/ark-samples/';
+const samplePhotos = new Map(arkMode ? arkSamples.map(({ file }) => [
+  samplePath + file, readFileSync(new URL('../artifacts/grading-ark-2026-12-02/' + file, import.meta.url))
+]) : []);
+const allowedPhotos = [...samplePhotos.values()];
+if (arkMode) {
+  for (const argument of process.argv.slice(2)) {
+    if (argument.startsWith('--sample=')) allowedPhotos.push(readFileSync(argument.slice('--sample='.length)));
+  }
+}
 const { env, call, db } = await fixture({ after() {} }, false, false);
 const imageObjects = new Map();
 env.BUCKET = {
@@ -31,13 +46,13 @@ const gradingFixtureEnv = { ...env,
     if (failNextGrading) { failNextGrading = false; return new Response(null, { status: 429 }); }
     const { content } = JSON.parse(options.body).input[0];
     const { answer, kind, followup } = JSON.parse(content[0].text);
+    if (followup) return Response.json({ status: 'completed', output_text: '离线追问样例。可以让学生再读一遍结尾，找出最想写下的一个细节。' });
     const transcript = answer || syntheticEssay;
     const quote = answer ? answer.slice(0, 40) : '风从树梢跑过，把水里的云吹皱了。';
     const comments = [{ kind: '亮点', quote, feedback: kind === '作文' ? '写出了具体的画面，让读者能跟着你观察。' : '作答使用了一个完整的表达。', suggestion: '', location: [86, 30] }];
     if (!answer) comments.push({ kind: '建议', quote: '上课铃响了，我就回教室了。', feedback: '这句交代了离开的时间，结尾可以回到你最难忘的画面。', suggestion: '试着补一句离开前看见的水洼或叶子。', location: [84, 59] });
     const value = { readability: 'clear', transcript, comments, score: null, scoreReason: '',
-      summary: followup ? '本地追问样例：可以让学生再读一遍结尾，找出最想写下的一个细节。'
-        : kind === '作文' ? '你写出了雨后操场的画面。试着在结尾留下一处你最难忘的细节。' : '请核对题目要求和作答要点，再补一句理由。',
+      summary: kind === '作文' ? '你写出了雨后操场的画面。试着在结尾留下一处你最难忘的细节。' : '请核对题目要求和作答要点，再补一句理由。',
       reviewNote: '离线样例中的固定批注，仅用于检查画布。' };
     return Response.json({ status: 'completed', output: [{ type: 'message', role: 'assistant',
       content: [{ type: 'output_text', text: JSON.stringify(value) }] }] });
@@ -93,13 +108,106 @@ const routes = { '/api/profile': { GET: profile }, '/api/network/binding': { GET
   '/api/network/accounts': { GET: accounts, POST: add }, '/api/network/searches': { GET: searches, POST: search },
   '/api/diagnoses': { GET: diagnoses, POST: createDiagnosis }, '/api/grading': { GET: gradingStatus, POST: grade },
   '/test/grading': { GET: gradingStatus, POST: grade } };
+
+async function handleArkGrading(incoming) {
+  const { host, origin } = incoming.headers;
+  const post = incoming.method === 'POST';
+  if (![`127.0.0.1:${previewPort}`, `localhost:${previewPort}`].includes(host) ||
+      ((post || origin !== undefined) && origin !== 'http://' + host)) {
+    return Response.json({ error: '请从本机验收页面打开。' }, { status: 403 });
+  }
+  if (!['GET', 'POST'].includes(incoming.method)) return new Response(null, { status: 405 });
+  const url = 'http://' + host + '/api/grading';
+  const headers = { Cookie: authenticated ? 'ledu_session=session-0' : '' };
+  const arkEnv = { DB: db, GRADING_PROVIDER: 'ark', ARK_API_KEY: process.env.ARK_API_KEY,
+    ARK_GRADING_MODEL: process.env.ARK_GRADING_MODEL };
+  if (!post) return gradingStatus({ env: arkEnv, request: new Request(url, { headers }) });
+  if (!authenticated) return Response.json({ error: '请先登录。' }, { status: 401 });
+  headers['Content-Type'] = incoming.headers['content-type'] || '';
+  const sampleOnly = () => Response.json({ error: '此验收仅接受一张指定合成照片，请保持学生作答文本为空。' }, { status: 400 });
+  if (!headers['Content-Type'].startsWith('multipart/form-data;')) return sampleOnly();
+  const limit = Math.min(5 * 1024 * 1024, Math.max(...allowedPhotos.map(photo => photo.length))) + 65536;
+  const tooLarge = () => Response.json({ error: '验收图片请求过大。' }, { status: 413 });
+  if (Number(incoming.headers['content-length']) > limit) return tooLarge();
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of incoming.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > limit) { incoming.resume(); return tooLarge(); }
+    chunks.push(chunk);
+  }
+  const request = new Request(url, { headers, method: 'POST', body: Buffer.concat(chunks) });
+  let form;
+  try { form = await request.clone().formData(); } catch { return sampleOnly(); }
+  const files = form.getAll('images');
+  if (files.length !== 1 || !(files[0] instanceof File) ||
+      [...form].some(([name, value]) => name !== 'images' && typeof value !== 'string') ||
+      form.getAll('answer').some(value => value !== '')) return sampleOnly();
+  const photo = Buffer.from(await files[0].arrayBuffer());
+  if (!allowedPhotos.some(known => known.equals(photo))) return sampleOnly();
+  return grade({ env: arkEnv, request });
+}
+
+// Injected only into the explicit Ark workbench. Selecting a photo never submits the form.
+function showArkSamples(notice, samples, path) {
+  const byId = id => document.getElementById(id);
+  const message = document.createElement('span');
+  message.setAttribute('role', 'status');
+  message.textContent = '火山方舟 · 合成照片验收。选图后点击「AI 批改本页」调用真实模型。';
+  notice.className = 'fixture-notice ark-samples';
+  notice.replaceChildren(message);
+  const fileLabel = byId('gradingFileLabel');
+  function restorePhotoSettings() {
+    const sample = samples.find(item => item.file === fileLabel.textContent);
+    if (!sample) return;
+    byId('gradingSubject').value = sample.subject;
+    byId('gradingKind').value = sample.kind;
+    byId('gradingYear').value = sample.grade;
+    byId('gradingPrompt').value = '按图片中的题目和学生作答批改';
+    byId('gradingRubric').value = '';
+    byId('gradingMaxScore').value = '';
+    paintGradingEmphasis();
+  }
+  new MutationObserver(restorePhotoSettings).observe(fileLabel, { childList: true });
+  for (const sample of samples) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'grading-tool';
+    button.textContent = '选择' + sample.label;
+    button.addEventListener('click', async () => {
+      if (byId('gradingPick').disabled) return;
+      button.disabled = true;
+      try {
+        const response = await fetch(path + sample.file);
+        if (!response.ok) throw new Error();
+        const file = new File([await response.blob()], sample.file, { type: 'image/png' });
+        if (byId('gradingPick').disabled) return;
+        const transfer = new DataTransfer();
+        transfer.items.add(file);
+        const input = byId('gradingFile');
+        input.files = transfer.files;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        message.textContent = '火山方舟 · 合成照片验收。已选择' + sample.label + '，可点击「AI 批改本页」。';
+      } catch { message.textContent = '火山方舟 · 合成照片读取失败，请重试。'; }
+      finally { button.disabled = false; }
+    });
+    notice.append(button);
+  }
+}
+
 createServer(async (incoming, outgoing) => {
   const url = new URL(incoming.url, `http://127.0.0.1:${previewPort}`);
   let response;
-  if (url.pathname === '/mobile') response = new Response('<iframe title="390px 页面" src="/?binding=' + (['ready','blocked','expired'].includes(url.searchParams.get('binding')) ? url.searchParams.get('binding') : 'ready') + '" style="width:390px;height:844px;border:1px solid #ccc"></iframe>');
+  if (arkMode && url.pathname === '/api/grading') {
+    try { response = await handleArkGrading(incoming); }
+    catch { response = Response.json({ error: '本机图片验收请求失败。' }, { status: 500 }); }
+  } else if (incoming.method === 'GET' && samplePhotos.has(url.pathname)) {
+    response = new Response(samplePhotos.get(url.pathname), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' } });
+  } else if (url.pathname === '/mobile') response = new Response('<iframe title="390px 页面" src="/?binding=' + (['ready','blocked','expired'].includes(url.searchParams.get('binding')) ? url.searchParams.get('binding') : 'ready') + '" style="width:390px;height:844px;border:1px solid #ccc"></iframe>');
   else if (url.pathname === '/favicon.ico') response = new Response(null, { status: 204 });
   else if (['/', '/login', '/screenshot', '/test/grading-demo'].includes(url.pathname)) {
     const gradingDemo = url.pathname === '/test/grading-demo';
+    const arkWorkbench = arkMode && url.pathname === '/';
     authenticated = url.pathname !== '/login';
     bindingMode = ['ready','blocked','expired'].includes(url.searchParams.get('binding')) ? url.searchParams.get('binding') : 'ready';
     const screenshotSetup = url.pathname === '/screenshot' ? `
@@ -109,7 +217,7 @@ createServer(async (incoming, outgoing) => {
         [...document.querySelectorAll('#diagnosisList .diagnosis-case')].find(button => button.textContent.includes('本轮分析结束'))?.click();
         document.getElementById('diagnosisWorkspace')?.scrollIntoView({block:'start'});
       });` : '';
-    const gradingSetup = gradingDemo || ['demo', 'workbench'].includes(url.searchParams.get('grading')) ? `
+    const gradingSetup = arkWorkbench || gradingDemo || ['demo', 'workbench'].includes(url.searchParams.get('grading')) ? `
       window.addEventListener('load', async () => {
         function waitForState(ready, failure) {
           if (ready()) return Promise.resolve();
@@ -177,6 +285,7 @@ createServer(async (incoming, outgoing) => {
     const html = (gradingDemo ? page.replaceAll("'/api/grading'", "'/test/grading'") : page).replace('<script>', `<style>
       body:has(#appShell.grading-active) #testDiagnostics { position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); }
       #gradingView .fixture-notice { margin:0; padding:4px 22px; background:#312c20; color:#f5dc9a; font:12px/1.5 sans-serif; }
+      #gradingView .ark-samples { display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;background:#3c3020;color:#fff2c2; }
     </style><script>
       window.turnstile = {
         render(selector, options) {
@@ -188,9 +297,10 @@ createServer(async (incoming, outgoing) => {
       window.addEventListener('DOMContentLoaded', () => {
         const notice = document.createElement('div');
         notice.textContent = ${JSON.stringify(gradingDemo ? '离线交互验收 · 合成作业与固定批注' : '本地预览 · 合成账号')};
-        if (${gradingDemo}) notice.className = 'fixture-notice';
+        if (${arkWorkbench || gradingDemo}) notice.className = 'fixture-notice';
         else notice.style.cssText = 'background:#fff8e8;color:#785319;padding:8px 12px;margin-bottom:20px;font:12px sans-serif;border:1px solid #e8d8b5;border-radius:8px';
-        document.querySelector(${JSON.stringify(gradingDemo ? '#gradingView' : 'main')}).prepend(notice);
+        document.querySelector(${JSON.stringify(arkWorkbench || gradingDemo ? '#gradingView' : 'main')}).prepend(notice);
+        ${arkWorkbench ? '(' + showArkSamples.toString() + ')(notice,' + JSON.stringify(arkSamples) + ',' + JSON.stringify(samplePath) + ');' : ''}
         for (const id of ['caseImages', 'answerImages']) {
           const button = document.createElement('button');
           button.type = 'button'; button.className = 'action-button'; button.textContent = '测试：选择合成图片';
@@ -247,8 +357,8 @@ createServer(async (incoming, outgoing) => {
       body: body.length ? body : undefined
     }) });
     if (gradingFixture && incoming.method === 'POST' && response.ok) {
-      const { grading } = await response.json();
-      response = Response.json({ grading, source: { label: '离线测试样例' } }, { headers: { 'Cache-Control': 'no-store' } });
+      const data = await response.json();
+      response = Response.json({ ...data, source: { label: '离线测试样例' } }, { headers: { 'Cache-Control': 'no-store' } });
     }
     if (url.pathname === '/api/network/binding' && incoming.method === 'POST' && response.status === 202) {
       setTimeout(async () => {

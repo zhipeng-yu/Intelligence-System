@@ -5,7 +5,7 @@ export const DIAGNOSIS_COLUMNS = `
   problem, evidence_json, solution, verification, created_at, updated_at, completed_at, images_json
 `;
 
-const ARK_URL = 'https://ark.cn-beijing.volces.com/api/v3/responses';
+export const ARK_URL = 'https://ark.cn-beijing.volces.com/api/v3/responses';
 const ARK_MODEL = 'doubao-seed-2-0-lite-260215';
 const MAX_TURNS = 12;
 

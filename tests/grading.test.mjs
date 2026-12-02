@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { onRequestGet, onRequestPost } from '../functions/api/grading.js';
+import { ARK_URL } from '../functions/api/diagnoses/_shared.js';
 import { fixture } from './network-fixture.mjs';
 
 const rubric = '1 分回答主人公，1 分引用原文说明原因。';
@@ -26,6 +27,93 @@ function configure(env, fetcher) {
     GRADING_API_KEY: 'test-only-key', GRADING_FETCH: fetcher
   });
 }
+
+test('Ark grading must be selected explicitly and never substitutes group credentials or fetcher', async t => {
+  const { env, call } = await fixture(t);
+  const status = async () => (await call(onRequestGet, undefined, { method: 'GET' })).data;
+  env.ARK_API_KEY = 'ark-fixture-only';
+  env.ARK_FETCH = () => assert.fail('GET or default group mode must never call Ark');
+  assert.deepEqual(await status(), { configured: false });
+  assert.equal((await call(onRequestPost, input)).status, 503);
+  configure(env, () => upstream(result));
+  assert.equal((await call(onRequestPost, input)).data.source.label, '模型网关');
+  env.GRADING_PROVIDER = 'ark';
+  assert.deepEqual(await status(), { configured: true, provider: '火山方舟' });
+  delete env.ARK_API_KEY;
+  assert.deepEqual(await status(), { configured: false, provider: '火山方舟' });
+  const missing = await call(onRequestPost, input);
+  assert.equal(missing.status, 503);
+  assert.match(missing.data.error, /火山方舟/);
+  env.GRADING_PROVIDER = 'unknown';
+  assert.equal((await call(onRequestPost, input)).status, 503);
+});
+
+test('Ark receives original photo on its own Responses endpoint and identifies results and gateway errors', async t => {
+  const { env, call } = await fixture(t);
+  configure(env, () => assert.fail('Ark mode must never call the group gateway'));
+  env.GRADING_PROVIDER = 'ark';
+  env.ARK_API_KEY = 'ark-fixture-only';
+  env.ARK_FETCH = async (url, request) => {
+    assert.equal(url, ARK_URL);
+    assert.equal(request.redirect, 'error');
+    assert.equal(request.headers.Authorization, 'Bearer ark-fixture-only');
+    const payload = JSON.parse(request.body);
+    assert.equal(payload.model, 'doubao-seed-2-0-lite-260428');
+    assert.deepEqual(payload.thinking, { type: 'disabled' });
+    assert.equal(payload.store, false);
+    const [prompt, image] = payload.input[0].content;
+    assert.equal(prompt.type, 'input_text');
+    assert.ok(prompt.text.includes('readability'));
+    assert.match(prompt.text, /location_1000=\[x,y\]/);
+    assert.doesNotMatch(prompt.text, /百分比|location=\[/);
+    assert.equal(image.type, 'input_image');
+    assert.equal(image.image_url, `data:image/png;base64,${png}`);
+    const mark = result.comments[0];
+    const comments = [
+      { ...mark, quote:'not in the image', location_1000:[35, 90] },
+      { ...mark, location_1000:[70, 90] }, { ...mark, location_1000:[70, 510] },
+      { ...mark, location_1000:[0, 1000] }, { ...mark, location_1000:[1001, 450] },
+      { ...mark, location_1000:[-1, 450] }, { ...mark, location_1000:['70', 510] },
+      { ...mark, location_1000:[70, 510, 40] }, mark
+    ];
+    return assistantResponse([{ type: 'output_text', text: JSON.stringify({ ...result, comments }) }]);
+  };
+  const body = new FormData();
+  for (const [key, value] of Object.entries({ ...input, answer: '' })) body.set(key, value);
+  body.append('images', new File([Buffer.from(png, 'base64')], 'work.png', {type:'image/png'}));
+  const photo = await onRequestPost({ env, request: new Request('https://test.invalid/api/grading', {
+    method: 'POST', headers: { Cookie:'ledu_session=session-0' }, body
+  }) });
+  assert.equal(photo.status, 200);
+  const { grading, source } = await photo.json();
+  assert.deepEqual(source, { label:'火山方舟', model:'doubao-seed-2-0-lite-260428' });
+  assert.ok(grading.comments.every(item => item.quote === result.comments[0].quote));
+  assert.deepEqual(grading.comments.map(item => item.location), [[7, 9], [7, 51], [2, 98], null, null, null, null, null]);
+  env.ARK_GRADING_MODEL = 'alternate-vision-model';
+  env.ARK_FETCH = (_url, request) => {
+    assert.equal(JSON.parse(request.body).model, 'alternate-vision-model');
+    return assistantResponse([{ type:'output_text', text:JSON.stringify(result) }], { model:'ark-model-revision' });
+  };
+  assert.equal((await call(onRequestPost, input)).data.source.model, 'ark-model-revision');
+  for (const status of [401, 403, 429]) {
+    env.ARK_FETCH = () => new Response('upstream-internal-message', { status });
+    const failure = await call(onRequestPost, input);
+    assert.equal(failure.status, status === 429 ? 429 : 502);
+    assert.match(failure.data.error, /火山方舟/);
+    assert.doesNotMatch(failure.data.error, /Token Plan|upstream-internal-message/);
+  }
+  for (const status of [400, 404]) {
+    env.ARK_FETCH = () => Response.json({ error: { code:'InvalidEndpoint.ClosedEndpoint', message:'upstream-internal-message' } }, { status });
+    const failure = await call(onRequestPost, input);
+    assert.equal(failure.status, 503);
+    assert.match(failure.data.error, /火山方舟当前批改模型不可用/);
+    assert.doesNotMatch(failure.data.error, /ClosedEndpoint|upstream-internal-message/);
+  }
+  env.ARK_FETCH = () => Response.json({ error: { code:'BadInput', message:'upstream-internal-message' } }, { status: 400 });
+  const invalid = await call(onRequestPost, input);
+  assert.equal(invalid.status, 502);
+  assert.doesNotMatch(invalid.data.error, /模型不可用|BadInput|upstream-internal-message/);
+});
 
 test('grading requires a session and HTTPS configuration and rejects invalid input before sending', async t => {
   const { env, call } = await fixture(t);
@@ -60,6 +148,8 @@ test('text grading anchors quotes to the submitted text and only returns a suppo
     const payload = JSON.parse(request.body);
     assert.equal(payload.store, false);
     assert.equal(payload.model, 'test-vision');
+    assert.match(payload.instructions, /百分比/);
+    assert.doesNotMatch(payload.instructions, /location_1000/);
     assert.deepEqual(payload.input[0].content.map(item => item.type), ['input_text']);
     assert.equal(JSON.parse(payload.input[0].content[0].text).answer, input.answer);
     return upstream({ ...result, transcript: 'different OCR text' });
@@ -109,25 +199,69 @@ test('photo grading validates uploads, handles provider failure, and withholds s
   assert.doesNotMatch(await limited.text(), /sensitive upstream text/);
 });
 
-test('a configured Responses endpoint grades followups as ordinary text and reports the upstream model', async t => {
+test('a followup returns a direct answer and provider without a replacement grade', async t => {
   const { env, call } = await fixture(t);
   const extra = { focus: '动作描写', followup: '这句为什么用过去式？', previousSummary: '请核对动词。' };
+  const reply = 'helped 是 help 的过去式，这句描述已经发生的事。原句可以保留：I helped my friend.';
   configure(env, async (url, request) => {
     assert.equal(url, 'https://gateway.test/approved-vision-route');
     const payload = JSON.parse(request.body);
     assert.ok(!('tools' in payload) && !('tool_choice' in payload));
     assert.ok(payload.instructions.includes('previousSummary'));
+    assert.match(payload.instructions, /不重新批改、评分/);
+    assert.doesNotMatch(payload.instructions, /location_1000|scoreReason/);
     const fromTeacher = JSON.parse(payload.input[0].content[0].text);
     for (const [key, value] of Object.entries(extra)) assert.equal(fromTeacher[key], value);
-    const text = JSON.stringify({ ...result, reviewNote: 'helped 是 help 的过去式。' });
-    return assistantResponse([{ type: 'output_text', text: text.slice(0, 20) },
-      { type: 'output_text', text: text.slice(20) }], { model: 'selected-vision-revision' });
+    assert.equal(fromTeacher.answer, input.answer);
+    return assistantResponse([{ type: 'output_text', text: reply.slice(0, 20) },
+      { type: 'output_text', text: reply.slice(20) }], { model: 'selected-vision-revision' });
   });
   env.GRADING_API_URL = 'https://gateway.test/approved-vision-route';
   const { status, data } = await call(onRequestPost, { ...input, ...extra });
   assert.equal(status, 200);
-  assert.deepEqual(data.source, { label: '模型网关', model: 'selected-vision-revision' });
-  assert.match(data.grading.reviewNote, /helped/);
+  assert.deepEqual(data, { reply, source: { label: '模型网关', model: 'selected-vision-revision' } });
+});
+
+test('Ark photo followups send the original page and return only the requested answer', async t => {
+  const { env } = await fixture(t);
+  env.GRADING_PROVIDER = 'ark';
+  env.ARK_API_KEY = 'ark-fixture-only';
+  const followup = '这个词的时态为什么对？请给例句。';
+  const reply = 'helped 表示过去发生的动作。例句：Yesterday I helped my friend.';
+  env.ARK_FETCH = async (_, request) => {
+    const [message, photo] = JSON.parse(request.body).input[0].content;
+    assert.match(message.text, /必须直接给出完整例句/);
+    assert.doesNotMatch(message.text, /location_1000|scoreReason/);
+    assert.ok(message.text.includes(followup));
+    assert.equal(photo.image_url, `data:image/png;base64,${png}`);
+    return Response.json({ output_text: reply, model: 'ark-vision' });
+  };
+  const body = new FormData();
+  for (const [key, value] of Object.entries({ ...input, answer: '', followup })) body.set(key, value);
+  body.append('images', new File([Buffer.from(png, 'base64')], 'work.png', {type:'image/png'}));
+  const response = await onRequestPost({ env, request: new Request('https://test.invalid/api/grading', {
+    method: 'POST', headers: { Cookie:'ledu_session=session-0' }, body
+  }) });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { reply, source: { label:'火山方舟', model:'ark-vision' } });
+});
+
+test('a regrade, refusal, incomplete or blank followup produces no reply and no new score', async t => {
+  const { env, call } = await fixture(t);
+  for (const upstreamReply of [
+    () => Response.json({ output_text: JSON.stringify({ ...result, score: 2 }) }),
+    () => upstream({ ...result, score: 2 }),
+    () => assistantResponse([{ type: 'refusal', refusal: 'private upstream detail' }]),
+    () => assistantResponse([{ type: 'output_text', text: 'half an answer' }], { status: 'incomplete' }),
+    () => Response.json({ output_text: ' ' })
+  ]) {
+    configure(env, upstreamReply);
+    const { status, data } = await call(onRequestPost, { ...input, followup: '请给一个例句。' });
+    assert.equal(status, 502);
+    assert.deepEqual(Object.keys(data), ['error']);
+    assert.match(data.error, /原批改结果已保留/);
+    assert.doesNotMatch(data.error, /private upstream detail/);
+  }
 });
 
 test('refusal, incomplete status, invalid JSON and missing fields never surface as a successful grade', async t => {
@@ -163,9 +297,10 @@ test('image grading discards unsupported quotes and coordinates and accepts an u
   const mark = result.comments[0];
   const grading = await run({ ...result, comments: [
     { ...mark, quote: '不存在' }, { ...mark, kind: '其他' }, { ...mark, location: [-2, 52] },
-    { ...mark, location: ['20', 50] }, { ...mark, location: [15, 50, 100] }, mark
+    { ...mark, location: ['20', 50] }, { ...mark, location: [15, 50, 100] }, mark,
+    { ...mark, location: [70, 510], location_1000:[70, 510] }, { ...mark, location: [], location_1000:[25, 40] }
   ] });
-  assert.deepEqual(grading.comments.map(item => item.location), [null, null, null, [25, 40]]);
+  assert.deepEqual(grading.comments.map(item => item.location), [null, null, null, [25, 40], null, null]);
   const combined = await run({ ...result, comments: [mark, { ...mark, quote: 'outside the photo' }] }, 'I helped my friend outside the photo.');
   assert.equal(combined.transcript, result.transcript);
   assert.deepEqual(combined.comments.map(item => item.location), [[25, 40], null]);

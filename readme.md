@@ -12,9 +12,18 @@
 
 会话验证后的 `GET /api/grading` 只报告配置是否齐备，`POST /api/grading` 将本页作答发送到配置的模型。通用 Responses 接入使用公司提供的完整 HTTPS 地址 `GRADING_API_URL`、支持图片输入的模型 ID `GRADING_MODEL` 和加密的 `GRADING_API_KEY`。服务端从真实请求的响应解析原文、参考分、批注和位置，成功后返回来源。缺配置、限流或识别失败会显示对应状态。批改内容不写入站内 D1/R2。
 
-工作台由本站实现，按总部所述的「图片交由模型识别、结果返回并画到原稿上」对接集团模型。现有材料未确认聊天中的 LeBuddy 与公开产品 LearnBuddy 的关系。网站无需嵌入总部助手即可使用已配置的模型。本地与 Pages 尚未取得集团模型的真实批改回包，批改模块尚未发布。
+工作台由本站实现，按总部所述的「图片交由模型识别、结果返回并画到原稿上」接入视觉模型。经授权，已在本机使用火山方舟对语文、英语合成作业取得真实批改回包。Codex 指南尚未给出集团 Token Plan 的网站接入配置，批改模块尚未部署正式站。[查看方舟真实验收记录与截图](artifacts/grading-ark-2026-12-02/report.md)
 
-在项目目录运行 `node tests/preview-server.mjs`，打开[本机工作台](http://127.0.0.1:8788/?grading=workbench)。常规预览如实显示模型未连接。仅[离线验收页](http://127.0.0.1:8788/test/grading-demo)使用固定测试结果检查批注定位与画布交互。该本地服务只绑定回环地址。
+在项目目录运行 `node tests/preview-server.mjs`，打开[本机工作台](http://127.0.0.1:8788/?grading=workbench)。常规预览如实显示模型未连接。[离线验收页](http://127.0.0.1:8788/test/grading-demo)使用固定测试结果检查批注定位与画布交互。
+
+经授权，可用既有火山方舟账户对两张合成作业测试识图。在 PowerShell 项目目录执行以下命令，打开[方舟本机验收工作台](http://127.0.0.1:8789/?grading=workbench)，选择语文或英语样张，再点「AI 批改本页」。每次提交使用方舟额度。该入口仅绑定本机，启动时通过环境注入已有的 `ARK_API_KEY`。两张合成样张位于 `artifacts/grading-ark-2026-12-02/`。集团 Token Plan 与方舟使用各自的服务端配置。
+
+```powershell
+$env:LEDU_PREVIEW_PORT = '8789'
+node --env-file=.dev.vars tests/preview-server.mjs --ark-samples
+```
+
+如要用另做的合成作业盲测，在启动命令后附上 `"--sample=D:\验收\新作业.png"`，然后在工作台点「添加作业照片」选择该文件。这个参数只限定本机验收的图片，正式应用沿用图片格式及每张 5MB 的校验。方舟验收使用 `GRADING_PROVIDER=ark`，可通过 `ARK_GRADING_MODEL` 指定该账户已开通的视觉模型。
 
 ## 教学诊断体验评审
 
