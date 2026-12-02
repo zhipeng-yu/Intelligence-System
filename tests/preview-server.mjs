@@ -11,7 +11,8 @@ import { onRequestPost as report } from '../functions/api/network/worker/binding
 import { onRequestGet as diagnoses, onRequestPost as createDiagnosis } from '../functions/api/diagnoses/index.js';
 import { onRequestPatch as updateDiagnosis } from '../functions/api/diagnoses/[id].js';
 import { onRequestGet as diagnosisImage } from '../functions/api/diagnoses/[id]/images/[imageId].js';
-import { onRequestPost as grade } from '../functions/api/grading.js';
+import { onRequestGet as gradingStatus, onRequestPost as grade } from '../functions/api/grading.js';
+const previewPort = Number(process.env.LEDU_PREVIEW_PORT || 8788);
 const { env, call, db } = await fixture({ after() {} }, false, false);
 const imageObjects = new Map();
 env.BUCKET = {
@@ -23,23 +24,25 @@ let failNextAI = false;
 let repeatNextAI = false;
 let failNextGrading = false;
 const syntheticEssay = '雨后的操场\n\n雨停了，操场上留下几个小水洼。风从树梢跑过，把水里的云吹皱了。我蹲下来，看见一片叶子在水里打转。\n\n我把叶子捞出来，轻轻放在台阶上。上课铃响了，我就回教室了。';
-Object.assign(env, {
+const gradingFixtureEnv = { ...env,
   GRADING_API_URL: 'https://gateway.test/v1/responses', GRADING_MODEL: 'local-vision',
   GRADING_API_KEY: 'local-synthetic-key',
   GRADING_FETCH: async (_, options) => {
     if (failNextGrading) { failNextGrading = false; return new Response(null, { status: 429 }); }
     const { content } = JSON.parse(options.body).input[0];
-    const { answer, kind } = JSON.parse(content[0].text);
+    const { answer, kind, followup } = JSON.parse(content[0].text);
     const transcript = answer || syntheticEssay;
     const quote = answer ? answer.slice(0, 40) : '风从树梢跑过，把水里的云吹皱了。';
     const comments = [{ kind: '亮点', quote, feedback: kind === '作文' ? '写出了具体的画面，让读者能跟着你观察。' : '作答使用了一个完整的表达。', suggestion: '', location: [86, 30] }];
     if (!answer) comments.push({ kind: '建议', quote: '上课铃响了，我就回教室了。', feedback: '这句交代了离开的时间，结尾可以回到你最难忘的画面。', suggestion: '试着补一句离开前看见的水洼或叶子。', location: [84, 59] });
     const value = { readability: 'clear', transcript, comments, score: null, scoreReason: '',
-      summary: kind === '作文' ? '你写出了雨后操场的画面。试着在结尾留下一处你最难忘的细节。' : '请核对题目要求和作答要点，再补一句理由。',
-      reviewNote: '本地模拟生成。请对照作答复核批注。' };
-    return Response.json({ status: 'completed', output: [{ type: 'function_call', name: 'return_grading', arguments: JSON.stringify(value) }] });
+      summary: followup ? '本地追问样例：可以让学生再读一遍结尾，找出最想写下的一个细节。'
+        : kind === '作文' ? '你写出了雨后操场的画面。试着在结尾留下一处你最难忘的细节。' : '请核对题目要求和作答要点，再补一句理由。',
+      reviewNote: '离线样例中的固定批注，仅用于检查画布。' };
+    return Response.json({ status: 'completed', output: [{ type: 'message', role: 'assistant',
+      content: [{ type: 'output_text', text: JSON.stringify(value) }] }] });
   }
-});
+};
 const aiTurns = [
   { status: 'question', question: '这几名未交学生是否一直是同一批？', problem: '', evidence: [], solution: '', verification: '' },
   { status: 'question', question: '老师对这些固定未交学生具体做过什么？', problem: '', evidence: [], solution: '', verification: '' },
@@ -88,13 +91,15 @@ let authenticated = true;
 let bindingMode = 'ready';
 const routes = { '/api/profile': { GET: profile }, '/api/network/binding': { GET: bindingGet, POST: bindingPost },
   '/api/network/accounts': { GET: accounts, POST: add }, '/api/network/searches': { GET: searches, POST: search },
-  '/api/diagnoses': { GET: diagnoses, POST: createDiagnosis }, '/api/grading': { POST: grade } };
+  '/api/diagnoses': { GET: diagnoses, POST: createDiagnosis }, '/api/grading': { GET: gradingStatus, POST: grade },
+  '/test/grading': { GET: gradingStatus, POST: grade } };
 createServer(async (incoming, outgoing) => {
-  const url = new URL(incoming.url, 'http://127.0.0.1:8788');
+  const url = new URL(incoming.url, `http://127.0.0.1:${previewPort}`);
   let response;
   if (url.pathname === '/mobile') response = new Response('<iframe title="390px 页面" src="/?binding=' + (['ready','blocked','expired'].includes(url.searchParams.get('binding')) ? url.searchParams.get('binding') : 'ready') + '" style="width:390px;height:844px;border:1px solid #ccc"></iframe>');
   else if (url.pathname === '/favicon.ico') response = new Response(null, { status: 204 });
-  else if (url.pathname === '/' || url.pathname === '/login' || url.pathname === '/screenshot') {
+  else if (['/', '/login', '/screenshot', '/test/grading-demo'].includes(url.pathname)) {
+    const gradingDemo = url.pathname === '/test/grading-demo';
     authenticated = url.pathname !== '/login';
     bindingMode = ['ready','blocked','expired'].includes(url.searchParams.get('binding')) ? url.searchParams.get('binding') : 'ready';
     const screenshotSetup = url.pathname === '/screenshot' ? `
@@ -104,9 +109,27 @@ createServer(async (incoming, outgoing) => {
         [...document.querySelectorAll('#diagnosisList .diagnosis-case')].find(button => button.textContent.includes('本轮分析结束'))?.click();
         document.getElementById('diagnosisWorkspace')?.scrollIntoView({block:'start'});
       });` : '';
-    const gradingSetup = url.searchParams.get('grading') === 'demo' ? `
+    const gradingSetup = gradingDemo || ['demo', 'workbench'].includes(url.searchParams.get('grading')) ? `
       window.addEventListener('load', async () => {
+        function waitForState(ready, failure) {
+          if (ready()) return Promise.resolve();
+          return new Promise((resolve, reject) => {
+            const observer = new MutationObserver(() => {
+              if (!ready()) return;
+              clearTimeout(timeout);
+              observer.disconnect();
+              resolve();
+            });
+            const timeout = setTimeout(() => {
+              observer.disconnect();
+              reject(new Error(failure));
+            }, 10000);
+            observer.observe(document.body, { subtree: true, attributes: true, childList: true, characterData: true });
+          });
+        }
+        await waitForState(() => !document.getElementById('appShell').hidden, '本地验收账号未就绪');
         document.getElementById('gradingNav').click();
+        ${gradingDemo ? `
         const canvas = document.createElement('canvas');
         canvas.width = 650; canvas.height = 780;
         const ctx = canvas.getContext('2d');
@@ -136,11 +159,25 @@ createServer(async (incoming, outgoing) => {
         const field = document.getElementById('gradingFile');
         field.files = transfer.files;
         field.dispatchEvent(new Event('change', {bubbles:true}));
-        document.getElementById('gradingYear').value = '5';
-        document.getElementById('gradingPrompt').value = '写写雨后校园的一处景物。';
-        document.getElementById('gradingForm').requestSubmit();
+        await waitForState(() => !document.getElementById('gradingPhoto').hidden &&
+          !document.getElementById('gradingZoom').disabled, '合成作业照片尚未解码');
+        const year = document.getElementById('gradingYear');
+        year.value = '5';
+        year.dispatchEvent(new Event('change', { bubbles: true }));
+        const prompt = document.getElementById('gradingPrompt');
+        prompt.value = '写写雨后校园的一处景物。';
+        prompt.dispatchEvent(new Event('input', { bubbles: true }));
+        const submit = document.getElementById('gradingSubmit');
+        await waitForState(() => document.getElementById('gradingConnection').dataset.configured === 'yes' &&
+          !submit.disabled, '离线批改验收接口尚未就绪');
+        document.getElementById('gradingForm').requestSubmit(submit);
+        ` : ''}
       });` : '';
-    const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8').replace('<script>', `<script>
+    const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    const html = (gradingDemo ? page.replaceAll("'/api/grading'", "'/test/grading'") : page).replace('<script>', `<style>
+      body:has(#appShell.grading-active) #testDiagnostics { position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); }
+      #gradingView .fixture-notice { margin:0; padding:4px 22px; background:#312c20; color:#f5dc9a; font:12px/1.5 sans-serif; }
+    </style><script>
       window.turnstile = {
         render(selector, options) {
           const button = document.createElement('button'); button.type = 'button'; button.className = 'action-button';
@@ -150,9 +187,10 @@ createServer(async (incoming, outgoing) => {
       };
       window.addEventListener('DOMContentLoaded', () => {
         const notice = document.createElement('div');
-        notice.textContent = '本地验收：合成数据与模拟 AI';
-        notice.style.cssText = 'background:#fff8e8;color:#785319;padding:8px 12px;margin-bottom:20px;font:12px sans-serif;border:1px solid #e8d8b5;border-radius:8px';
-        document.querySelector('main').prepend(notice);
+        notice.textContent = ${JSON.stringify(gradingDemo ? '离线交互验收 · 合成作业与固定批注' : '本地预览 · 合成账号')};
+        if (${gradingDemo}) notice.className = 'fixture-notice';
+        else notice.style.cssText = 'background:#fff8e8;color:#785319;padding:8px 12px;margin-bottom:20px;font:12px sans-serif;border:1px solid #e8d8b5;border-radius:8px';
+        document.querySelector(${JSON.stringify(gradingDemo ? '#gradingView' : 'main')}).prepend(notice);
         for (const id of ['caseImages', 'answerImages']) {
           const button = document.createElement('button');
           button.type = 'button'; button.className = 'action-button'; button.textContent = '测试：选择合成图片';
@@ -203,10 +241,15 @@ createServer(async (incoming, outgoing) => {
     const diagnosisId = url.pathname.startsWith('/api/diagnoses/') ? decodeURIComponent(parts[3]) : '';
     const imageId = parts[4] === 'images' ? decodeURIComponent(parts[5]) : '';
     const handler = imageId ? diagnosisImage : diagnosisId ? updateDiagnosis : routes[url.pathname][incoming.method];
-    response = await handler({ env, params: { id: diagnosisId, imageId }, request: new Request(url, {
+    const gradingFixture = url.pathname === '/test/grading';
+    response = await handler({ env: gradingFixture ? gradingFixtureEnv : env, params: { id: diagnosisId, imageId }, request: new Request(url, {
       method: incoming.method, headers: { Cookie: 'ledu_session=session-0', 'Content-Type': incoming.headers['content-type'] || 'application/json' },
       body: body.length ? body : undefined
     }) });
+    if (gradingFixture && incoming.method === 'POST' && response.ok) {
+      const { grading } = await response.json();
+      response = Response.json({ grading, source: { label: '离线测试样例' } }, { headers: { 'Cache-Control': 'no-store' } });
+    }
     if (url.pathname === '/api/network/binding' && incoming.method === 'POST' && response.status === 202) {
       setTimeout(async () => {
         const job = (await call(claim, { user_sessions: true }, { worker: true })).data.job;
@@ -230,4 +273,4 @@ createServer(async (incoming, outgoing) => {
   } else response = new Response('Not found', { status: 404 });
   outgoing.writeHead(response.status, Object.fromEntries(response.headers));
   outgoing.end(Buffer.from(await response.arrayBuffer()));
-}).listen(8788, '127.0.0.1', () => console.log('Local acceptance page ready'));
+}).listen(previewPort, '127.0.0.1', () => console.log(`Local acceptance page ready at http://127.0.0.1:${previewPort}`));
