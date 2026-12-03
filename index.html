@@ -227,7 +227,7 @@
     #gradingView :is(h2,h3,p,blockquote) { margin: 0; }
     #gradingView h2 { font: 650 21px/1.4 var(--body); }
     #gradingView h3 { font: 600 16px/1.45 var(--body); }
-    .grading-bar, .grading-actions, .grading-subbar, .grading-options, .grading-status-row, .grading-assistant-head, .grading-toolbar, .grading-page-nav { display: flex; align-items: center; }
+    .grading-bar, .grading-actions, .grading-subbar, .grading-assistant-head, .grading-toolbar, .grading-page-nav { display: flex; align-items: center; }
     .grading-bar { padding: 10px 22px; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--gs-line); background: #102030; }
     .grading-bar .grading-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; }
     .grading-file-label { color: var(--gs-muted); max-width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -240,7 +240,7 @@
     .grading-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0,1fr) minmax(180px, 200px) minmax(245px, 300px); }
     .grading-layout.assistant-closed { grid-template-columns: minmax(0,1fr) minmax(180px, 200px); }
     .grading-work { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0,1fr) auto; }
-    .grading-subbar, .grading-status-row, .grading-assistant-head { gap: 8px; justify-content: space-between; }
+    .grading-subbar, .grading-assistant-head { gap: 8px; justify-content: space-between; }
     .grading-subbar { min-height: 48px; padding: 4px 18px; color: var(--gs-muted); border-bottom: 1px solid #223343; }
     .grading-page-nav { gap: 8px; font-variant-numeric: tabular-nums; }
     .grading-page-nav > output { white-space: nowrap; }
@@ -265,7 +265,7 @@
     .grading-rail { background: var(--gs-panel); padding: 15px; overflow: auto; overscroll-behavior: contain; }
     .grading-rail section + section { padding-top: 15px; margin-top: 15px; border-top: 1px solid var(--gs-line); }
     .grading-rail label, .grading-sidebar label { display: block; margin: 0 0 5px; font-size: 13px; color: var(--gs-muted); }
-    .grading-sidebar form, .grading-notes, .grading-fields { display: grid; gap: 12px; }
+    .grading-notes, .grading-fields { display: grid; gap: 12px; }
     .grading-rail .grading-actions { margin: 9px 0 4px; }
     .grading-mark { height: 40px; width: 40px; border-radius: 50%; font-size: 19px; padding: 0; }
     .grading-mark[data-tool="check"] { color: #a2edbd; }
@@ -273,13 +273,6 @@
     .grading-mark[data-tool="cross"] { color: #ffaaa8; }
     #gradingView :is(input:not([type=file]),select,textarea) { min-height: 38px; color: var(--gs-text); background: #111e2b; border: 1px solid #58687e; border-radius: 6px; padding: 7px 8px; }
     #gradingView textarea::placeholder, #gradingView input::placeholder { color: #acb9ca; }
-    .grading-options { align-items: flex-end; gap: 5px; }
-    .grading-options > div { flex: 1; min-width: 0; }
-    .grading-options select { width: 100%; }
-    .grading-focus { margin: 0; border: 0; padding: 0; }
-    .grading-focus legend { margin: 0 0 6px; padding: 0; font-size: 13px; color: var(--gs-muted); }
-    .grading-focus .grading-actions { gap: 5px; }
-    .grading-focus .grading-tool { font-size: 12px; }
     .grading-sidebar { --as-panel:#242430; --as-line:#494755; --as-text:#f5f2ff; --as-muted:#bbb8c9; display:grid; grid-template-rows:auto minmax(0,1fr) auto; color:var(--as-text); background:linear-gradient(155deg,#191629 0,#10101c 42%,#0c0c14 100%); }
     .grading-assistant-header { padding:9px 13px 4px; }
     .grading-assistant-tools { display:flex; align-items:center; justify-content:space-between; margin-bottom:9px; }
@@ -310,7 +303,6 @@
     .grading-template-details { padding:1px 0; color:#bc91f4; }
     .grading-template-description,.grading-exchange p,#gradingReplyText { white-space:pre-wrap; overflow-wrap:anywhere; }
     #gradingView .grading-template-description { padding:6px 0; color:#e1dbe8; font-size:13px; }
-    #gradingView .grading-settings { border-top:1px solid #3c3749; }
     .grading-exchange { margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid #51495f; }
     .grading-chat { min-width:0; margin:0 7px; overflow:hidden; border:1px solid #3c3948; border-radius:12px 12px 0 0; background:#101018; }
     .grading-sidebar .grading-chat-title { display:block; margin:0; padding:8px 12px; border-bottom:1px solid #44414c; background:#323039; color:var(--as-text); font-weight:650; }
@@ -334,9 +326,6 @@
     #gradingView .notice.error { color: #ffb8aa; }
     #gradingMessage:not(:empty) { padding: 8px 18px; background: #223041; }
     #gradingMessage:empty, #gradingCopyStatus:empty { display: none; }
-    .grading-settings { margin-bottom: 0; }
-    #gradingView summary { min-height: 38px; display: list-item; font-size: 14px; padding: 6px 0; color: #d4c9ef; }
-    #gradingView details[open] > summary { margin-bottom: 8px; }
     .grading-note { min-width: 0; padding: 12px; border: 1px solid #444e67; border-radius: 8px; background: #272d42; overflow-wrap: anywhere; }
     .grading-note.selected { border-color: #bfa5ff; }
     .grading-note strong { font-size: 13px; color: #d5c4ff; }
@@ -345,7 +334,6 @@
     .grading-note p + p { color: #cbd8e6; }
     .grading-note .grading-button { margin-top: 8px; }
     #gradingView .grading-result { display: grid; gap: 10px; }
-    #gradingTranscript { white-space: pre-wrap; color: #e0e6f0; }
     #gradingReference { display: block; margin: 6px 0; font-size: 20px; color: var(--gs-accent); }
     #gradingView .grading-rail .grading-help { margin-top: 6px; }
     .grading-rail .grading-fields { margin-top: 11px; }
@@ -685,7 +673,7 @@
           <div class="grading-heading"><h2 id="gradingTitle">作业批改台</h2><span class="grading-file-label" id="gradingFileLabel"></span><span class="grading-help" id="gradingConnection" role="status"></span></div>
           <div class="grading-actions">
             <button type="button" class="grading-button" id="gradingAssistantToggle" aria-controls="gradingAssistant" aria-expanded="true">AI助手</button>
-            <button type="submit" class="grading-button primary" id="gradingSubmit" form="gradingForm">AI 批改本页</button>
+            <button type="button" class="grading-button primary" id="gradingSubmit">AI 批改本页</button>
             <button type="button" class="grading-tool" id="gradingLogout">退出登录</button>
           </div>
         </header>
@@ -770,47 +758,32 @@
               </div>
               <div class="grading-assistant-head">
                 <h3 id="gradingAssistantTitle"><span class="grading-emblem" aria-hidden="true">✦</span>AI助手</h3>
-                <select name="subject" id="gradingSubject" form="gradingForm" aria-label="学科"><option>语文</option><option>英语</option></select>
+                <select id="gradingSubject" aria-label="学科"><option>语文</option><option>英语</option></select>
               </div>
               <span class="grading-source" id="gradingSource" hidden></span>
             </div>
             <div class="grading-assistant-body">
               <div class="grading-original">
-                <label class="grading-section-title" for="gradingAnswer" id="gradingAnswerLabel">作业原文</label>
-                <textarea maxlength="6000" id="gradingAnswer" form="gradingForm" rows="4" placeholder="输入或粘贴作业原文，也可从照片识别。"></textarea>
+                <label class="grading-section-title" for="gradingAnswer">作答原文</label>
+                <textarea id="gradingAnswer" rows="4" readonly placeholder="选择作业照片并点击「AI 批改本页」，即可查看 AI 识别的原文。"></textarea>
               </div>
               <section aria-labelledby="gradingTemplatesTitle">
                 <h3 class="grading-section-title" id="gradingTemplatesTitle">选择批改要求</h3>
                 <div class="grading-template-panel">
                   <button class="grading-template-add" type="button" id="gradingAddTemplate" aria-controls="gradingTemplateEditor">＋ 新建模板</button>
                   <div class="grading-template-editor" id="gradingTemplateEditor" hidden>
-                    <label for="gradingTemplateName">模板名称</label><input id="gradingTemplateName" maxlength="40" autocomplete="off">
-                    <label for="gradingTemplateBody">批改要求</label><textarea id="gradingTemplateBody" maxlength="1200" rows="3"></textarea>
-                    <p class="grading-help">个人模板可在本页重复使用，刷新或退出后清除。</p>
+                    <label for="gradingTemplateName">模板名称</label><input id="gradingTemplateName" maxlength="40" autocomplete="off" placeholder="例如：英语阅读问答">
+                    <label for="gradingTemplateBody">批改要求</label><textarea id="gradingTemplateBody" maxlength="1200" rows="5" aria-describedby="gradingTemplateGuide" placeholder="例如：你是一位有10年教学经验的小学英语老师。请批改阅读问答，先引用学生原句，再核对答案依据。满分10分。理解4分、依据4分、表达2分。"></textarea>
+                    <p class="grading-help" id="gradingTemplateGuide">可写角色、批改步骤和评分标准。需要参考分时注明满分及分项分值。个人模板可在本页重复使用，刷新或退出后清除。</p>
                     <div class="grading-actions"><button class="grading-button primary" type="button" id="gradingSaveTemplate">保存模板</button><button class="grading-tool" type="button" id="gradingCancelTemplate">取消</button></div>
                   </div>
                   <div class="grading-templates" id="gradingTemplates"></div>
                   <button class="grading-template-more" type="button" id="gradingTemplateMore" aria-controls="gradingTemplates" hidden>更多模板</button>
                 </div>
               </section>
-              <details class="grading-settings" id="gradingSettings">
-                <summary>其他设置</summary>
-                <form id="gradingForm" autocomplete="off" novalidate>
-                  <div class="grading-options">
-                    <div><label for="gradingKind">题型</label><select name="kind" id="gradingKind"><option>作文</option><option>主观题</option></select></div>
-                    <div><label for="gradingYear">年级</label><select name="grade" id="gradingYear" required><option value="1">一年级</option><option value="2">二年级</option><option value="3" selected>三年级</option><option value="4">四年级</option><option value="5">五年级</option><option value="6">六年级</option></select></div>
-                  </div>
-                  <div><label for="gradingPrompt">题目或写作要求</label><textarea id="gradingPrompt" name="prompt" maxlength="2000" rows="2" placeholder="选填，例如写一次难忘的经历"></textarea></div>
-                  <fieldset class="grading-focus"><legend>本次批改侧重点</legend><div class="grading-actions" id="gradingFocus"></div></fieldset>
-                  <div><label for="gradingRubric">评分细则或参考答案</label><textarea id="gradingRubric" name="rubric" maxlength="2000" rows="2" placeholder="选填，按题目给出得分要点"></textarea></div>
-                  <div><label for="gradingMaxScore">本题满分</label><input type="number" inputmode="numeric" min="1" max="100" id="gradingMaxScore" name="maxScore" placeholder="选填"></div>
-                  <button class="grading-tool" type="button" id="gradingNewTextPage" hidden>另建文字作业页</button>
-                </form>
-              </details>
               <section class="grading-result" id="gradingResult" aria-labelledby="gradingResultTitle" hidden>
                 <h3 id="gradingResultTitle" tabindex="-1">本页批改建议</h3>
                 <p class="grading-help" id="gradingReview"></p>
-                <details id="gradingTranscriptDetails"><summary>核对识别原文</summary><p id="gradingTranscript"></p></details>
                 <div class="grading-notes" id="gradingNotes"></div>
               </section>
               <section class="grading-note" id="gradingReply" aria-labelledby="gradingReplyTitle" hidden>
@@ -1117,7 +1090,7 @@
     });
 
     const gradeEl = id => document.getElementById(id);
-    const gradingForm = gradeEl('gradingForm'), gradingSettings = gradeEl('gradingSettings');
+    const gradingSubject = gradeEl('gradingSubject');
     const gradingStage = gradeEl('gradingStage'), gradingCanvas = gradeEl('gradingCanvas');
     const gradingContext = gradingCanvas.getContext('2d'), gradingPhoto = gradeEl('gradingPhoto');
     const gradingAnswer = gradeEl('gradingAnswer'), gradingFile = gradeEl('gradingFile');
@@ -1125,16 +1098,10 @@
     const gradingFeedback = gradeEl('gradingFeedback'), gradingReview = gradeEl('gradingReview');
     const gradingNotes = gradeEl('gradingNotes'), gradingMarkers = gradeEl('gradingMarkers');
     const gradingTeacherScore = gradeEl('gradingTeacherScore'), gradingCopyStatus = gradeEl('gradingCopyStatus');
-    const gradingFocus = gradeEl('gradingFocus'), gradingFollowup = gradeEl('gradingFollowup');
+    const gradingFollowup = gradeEl('gradingFollowup');
     const gradingTypes = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp' };
     const gradingPenColors = { red:'#da244a', blue:'#195ccc' };
     const gradingStamps = { check:['✓','#197948'], partial:['△','#a3570a'], cross:['×','#c42a3f'] };
-    const gradingEmphasis = {
-      '语文作文':['细节描写','结构与顺序','遣词造句','错字与标点'],
-      '英语作文':['内容表达','时态与句型','拼写与标点','段落衔接'],
-      '语文主观题':['答题要点','原文依据','表达完整'],
-      '英语主观题':['理解题意','答案依据','语言准确']
-    };
     let gradingPages = [], gradingPageIndex = -1, gradingImage = null, gradingUrl = '';
     let gradingRequest = null, gradingTool = 'view', gradingStroke = null, gradingZoom = 1;
     let gradingCursor = null, gradingDrawFrame = 0;
@@ -1142,8 +1109,8 @@
     const gradingConnection = gradeEl('gradingConnection');
     const currentGradingPage = () => gradingPages[gradingPageIndex];
 
-    function createGradingPage(file = null) {
-      return {file, text:'', marks:[], result:null, source:null, selected:-1,
+    function createGradingPage(file) {
+      return {file, marks:[], result:null, source:null, selected:-1,
         feedback:'', feedbackEdited:false, score:'', question:'',
         conversation:[], settingsChanged:false};
     }
@@ -1157,16 +1124,15 @@
     function gradingCommandState() {
       const page = currentGradingPage(), busy = Boolean(gradingRequest);
       const unavailable = ['checking','no'].includes(gradingConnection.dataset.configured);
-      const drawing = Boolean(page && (page.file ? gradingImage?.naturalWidth : page.text));
+      const drawing = Boolean(page && gradingImage?.naturalWidth);
       gradeEl('gradingPrev').disabled = busy || gradingPageIndex <= 0;
       gradeEl('gradingNext').disabled = busy || gradingPageIndex >= gradingPages.length - 1;
       gradeEl('gradingRemove').disabled = busy || !page;
-      gradeEl('gradingNewTextPage').hidden = !(page?.file || page?.text.trim());
       gradeEl('gradingPick').disabled = gradingFile.disabled = busy;
       gradeEl('gradingSubmit').disabled = busy || unavailable;
       gradeEl('gradingSubmit').textContent = busy ? '正在批改…' : 'AI 批改本页';
       const send = gradeEl('gradingAsk');
-      send.disabled = busy || unavailable || !(page?.file || page?.text.trim());
+      send.disabled = busy || unavailable || !page;
       send.title = gradingFollowup.value.trim() ? '发送问题' : '按所选模板批改本页';
       send.setAttribute('aria-label', send.title);
       gradingFollowup.disabled = gradeEl('gradingNewChat').disabled = busy;
@@ -1182,11 +1148,9 @@
       });
       gradingFeedback.disabled = gradingTeacherScore.disabled = !page;
       gradeEl('gradingCopy').disabled = !page || !gradingFeedback.value.trim();
-      for (const control of gradingForm.elements) {
-        if (control !== gradeEl('gradingSubmit')) control.disabled = busy;
-      }
+      gradingSubject.disabled = busy;
       updateGradingTemplateAvailability();
-      gradingForm.setAttribute('aria-busy', String(busy));
+      gradeEl('gradingAssistant').setAttribute('aria-busy', String(busy));
     }
 
     async function checkGradingConnection() {
@@ -1220,52 +1184,72 @@
       scheduleGradingDraw();
     }
 
-    function paintGradingEmphasis() {
-      const choices = gradingEmphasis[gradeEl('gradingSubject').value + gradeEl('gradingKind').value];
-      gradeEl('gradingAnswerLabel').textContent = gradeEl('gradingKind').value === '作文' ? '作文原文' : '作答原文';
-      renderGradingTemplates();
-      gradingFocus.replaceChildren(...choices.map(label => {
-        const button = node('button', label, 'grading-tool');
-        button.type = 'button';
-        button.setAttribute('aria-pressed','false');
-        button.addEventListener('click', () => {
-          button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'));
-          gradingSettingsChanged();
-        });
-        return button;
-      }));
-    }
-
     const gradingPresets = {
-      '语文作文': [
-        { name:'针对乐读课内批改要求', body:'先读老师提供的课内题目与本次习作要求，指出一处写得具体的地方，再选一个最影响表达的问题给出改法。区分题目要求和可选建议。' },
-        { name:'小高年级批改要求', body:'围绕习作中心看选材是否相关、详略是否得当。引用一处值得保留的细节，再选一处帮助读者理解人物、事情或景物的修改点，按学生实际年级解释。' },
-        { name:'写景状物', body:'从原文找出观察到的颜色、形状、声音或变化，看描写的顺序是否清楚。选一处值得保留的细节，再针对含糊处提出可操作的建议。' },
-        { name:'想象作文', body:'核对人物、设定和情节前后是否一致。指出一处有意思的想象，必要时提示补充事件之间的联系，保留学生自己的构思。' }
+      '语文': [
+        { name:'写人记事作文', body:[
+          '你是一位有10年教学经验的小学语文老师。请批改一篇写人记事习作。先说清学生写了谁、写了哪件事，再看读者能否跟上事情的经过。',
+          '满分30分。内容12分、结构8分、语言10分。',
+          '内容看人物和事件是否明确、关键经过是否有具体动作或对话；结构看顺序和前后衔接；语言看用词、句子和标点是否准确传意。逐项写出实得分和依据，合计为参考总分，同一问题只扣一次。',
+          '必须逐字引用学生原文，指出哪一笔让人物或事件变得具体。选一处最值得改的地方，告诉学生可以补什么或怎样调整顺序。总评用学生听得懂的话写出一个优点和下一步。',
+          '没有题目时可按记叙习作评价，不判断是否切题。字迹不清的部分交给老师核对；关键内容缺失、无法核定分项时，先给可核对的建议，暂缓总分。'
+        ].join('\n') },
+        { name:'写景状物作文', body:[
+          '你是一位有10年教学经验的小学语文老师。请批改描写景物、植物、动物或物品的习作。先从原稿中找出描写对象和学生观察到的特点。',
+          '满分30分。观察与细节12分、描写顺序8分、语言表达10分。',
+          '观察与细节看特点能否从具体颜色、动作、声音或变化中读出；描写顺序看观察角度的转换是否清楚；语言表达看词句是否贴切。逐项给出实得分和原文证据，合计为参考总分。',
+          '必须引用学生写下的原句，解释它让读者看到或听到什么。挑一处笼统表达，给一个下次观察时能回答的问题。总评点出值得保留的细节和一个改进方向。',
+          '题目未给时按一般描写评价，不推断题目限定；看不清的词不要猜。材料不足以核实分项时请老师补充，暂缓总分。'
+        ].join('\n') },
+        { name:'阅读理解主观题', body:[
+          '你是一位有10年教学经验的小学语文老师。请批改一道阅读理解主观题。先分清阅读材料、设问与学生答案，再逐一核对设问要求的要点。',
+          '满分10分。回应设问4分、材料依据4分、解释表达2分。',
+          '回应设问看对象、范围和要点是否准确；材料依据看理由能否在短文中找到；解释表达看学生是否说清依据与结论的联系。接受有依据的同义表达。给出分项实得分、理由及合计参考分。',
+          '必须引用学生答案中的原词句，再标明相应的材料线索。缺少关键一步时，具体提示该补哪条依据或怎样把理由说完整。总评概括已答对的要点和下一次答题动作。',
+          '题干、关键阅读材料缺失或作答看不清时，只反馈能确认的表达，列出需要补齐的内容，暂缓总分；不要代拟唯一标准答案。'
+        ].join('\n') },
+        { name:'观点与理由主观题', body:[
+          '你是一位有10年教学经验的小学语文老师。请批改表达看法并说明理由的开放题。先辨认题目问什么，再读学生持什么观点、用了什么理由。',
+          '满分10分。观点3分、理由4分、论述连贯3分。',
+          '观点看是否直接回应设问；理由看事例或文本依据是否具体、相关；论述连贯看学生能否解释理由怎样支持观点。尊重不同立场。逐项列实得分和证据，合计为参考总分。',
+          '必须引用学生原文，指出哪句表达了立场、哪句在支持它。挑一个最需要补充的环节，用一个具体问题帮助学生补写。总评指出一个成立之处和下一步。',
+          '题干不全、指定材料缺失或原句看不清时，标明不能判断的部分；证据不足以核定各项时暂缓总分，不替学生补造理由。'
+        ].join('\n') }
       ],
-      '英语作文': [
-        { name:'课堂英语写作', body:'结合题目核对是否表达了主要意思。引用原句肯定一个清楚的表达，再选一个最影响理解的语言问题，说明原因并给出符合年级的改法。' },
-        { name:'经历叙述', body:'检查事件先后和时间线索，依据上下文核对动词时态。引用需要调整的原词并给出完整例句，保留学生原本想表达的意思。' },
-        { name:'人物与事物描写', body:'关注描述对象是否明确、细节是否具体。结合原句核对形容词、代词指代及主谓一致，只指出有上下文依据的问题。' },
-        { name:'书信与邀请', body:'根据题目核对写给谁、为什么写、对方需要知道什么。围绕信息是否齐全、请求是否清楚给出建议，接受合理的称呼与结尾。' }
-      ],
-      '语文主观题': [
-        { name:'阅读理解', body:'按设问核对学生回答的对象、要点和原文依据，接受意思相同的表述。缺少阅读材料时，明确指出哪些判断还需要老师核对。' },
-        { name:'概括主要内容', body:'先辨认题目要求概括的范围，再检查核心人物或对象、事件和结果。区分遗漏的信息与可以省略的细节。' },
-        { name:'词句赏析', body:'对照题目中的词句和学生引用，检查是否说明它在具体语境中的作用。指出有依据的解释，并给出一个可以补充说明的位置。' },
-        { name:'表达观点与理由', body:'检查作答是否直接回应问题、理由能否支持观点。接受合理的不同立场；缺少依据时，提示学生补充哪类事实或文本细节。' }
-      ],
-      '英语主观题': [
-        { name:'英语阅读问答', body:'先核对问句所问的人、事、时间或原因，再对照提供的材料看答案有无依据。接受意思一致的简答或完整句，具体以题目要求为准。' },
-        { name:'看图回答', body:'区分图中可见信息和学生推测，检查回答是否对应问题。对影响意思的用词或句式给出具体修改，并保留合理的不同表达。' },
-        { name:'情景应答', body:'结合题目中的人物关系和场景，核对回答是否完成交际任务。给出合乎语境的表达示例，区分实际错误和可选说法。' },
-        { name:'解释原因与观点', body:'检查观点是否明确、理由是否有关联。需要时示范一个适合本年级的连接词或句式，不以句子长短判断答案好坏。' }
+      '英语': [
+        { name:'日常生活英语作文', body:[
+          '你是一位有10年教学经验的小学英语老师。请批改一篇介绍日常生活或叙述经历的英语短文。先用中文概括学生想说的事，引用和例句保留英文。',
+          '满分20分。内容8分、组织5分、语言7分。',
+          '内容看人物、活动和必要细节能否让读者明白；组织看句子顺序和时间线索；语言看动词形式、主谓一致、拼写和标点是否准确。按原意接受合理表达，分别写出实得分、依据和合计参考分。',
+          '必须引用学生的英文原句。遇到确切错误，解释一处最影响表达的问题，给出保留原意的完整改句；若原句正确，说明可保留之处。总评给出一个优点和一项下次可做的修改。',
+          '缺少题目时不判是否完成指定写作要点。字迹含混不当作拼写错误；材料不足以核定各项时，指出待核处并暂缓总分。'
+        ].join('\n') },
+        { name:'英语看图写话', body:[
+          '你是一位有10年教学经验的小学英语老师。请批改英语看图写话。先区分题图和学生文字，再核对句中的人物、事物、动作及位置是否与图相符。',
+          '满分20分。图意8分、句意连贯5分、语言准确7分。',
+          '图意看是否表达了图中主要信息；句意连贯看句子能否围绕同一画面顺畅展开；语言准确看词语搭配、单复数和动词形式。分项列出实得分及原文或图中依据，再合计参考分。',
+          '必须引用学生的英文原句，用中文说明它对应哪处画面。需要修改时给出一句简明英文示范，保留学生原意；总评写出一个优点和一项具体建议。',
+          '缺少原题图或关键内容看不清时，仅评价可辨认的文字，说明需要补哪部分图片并暂缓总分。题目未限定句数时，不自行设定数量要求。'
+        ].join('\n') },
+        { name:'英语阅读问答', body:[
+          '你是一位有10年教学经验的小学英语老师。请批改一道依据英语短文作答的主观题。先辨认问句所问的人、事、时间或原因，再核对答案依据。',
+          '满分10分。理解题意4分、信息依据4分、表达2分。',
+          '理解题意看是否正面回答问题；信息依据看答案中的事实是否得到短文支持；表达看读者能否准确理解。接受同义表达，题目未要求完整句时可接受合适的短答。分项写实得分和依据，再给合计参考分。',
+          '必须引用学生的英文原答，指出它对应的问句要点和材料线索。若答案需补充，保留正确部分，示范最小修改后的英语回答。总评归纳答对之处并提示下一步。',
+          '没有问句、缺少答题所需短文或原答无法辨认时，指出需要补的材料，暂缓总分。不要虚构文中事实。'
+        ].join('\n') },
+        { name:'英语情景应答', body:[
+          '你是一位有10年教学经验的小学英语老师。请批改英语对话补全或情景应答题。先辨认说话人、交际目的和前后话轮，再看学生的回应能否自然接上。',
+          '满分10分。完成交际任务4分、语境得体3分、语言表达3分。',
+          '完成任务看是否给出所需信息或回应；得体看称呼、语气与上下文是否协调；语言表达看用词和句式是否清楚。对能完成任务的不同说法同样给分。写出分项实得分、依据与合计参考分。',
+          '必须引用学生的英文原话，说明它在对话中起到什么作用。需要调整时给出一个保留学生意图的英文例句；总评点明已完成的交际动作和一项改进。',
+          '缺少关键上句、题干不全或字迹无法确认时，只反馈有依据的部分并说明需补哪一句，暂缓总分。'
+        ].join('\n') }
       ]
     };
     const personalGradingTemplates = new Map(), selectedGradingTemplates = new Map();
     const openGradingTemplateDetails = new Set();
     let lastGradingTemplateContext = '', gradingTemplatesExpanded = false;
-    const gradingTemplateContext = () => gradeEl('gradingSubject').value + gradeEl('gradingKind').value;
+    const gradingTemplateContext = () => gradeEl('gradingSubject').value;
 
     function selectedGradingTemplate(context) {
       return selectedGradingTemplates.has(context) ? selectedGradingTemplates.get(context) : gradingPresets[context][0];
@@ -1431,14 +1415,11 @@
       gradeEl('gradingOriginalTitle').hidden = Boolean(page);
       gradeEl(page ? 'gradingPagePicker' : 'gradingEmptyPicker').append(gradeEl('gradingPick'));
       gradingPhoto.hidden = !page;
-      const original = page?.text || page?.result?.transcript || '';
-      if (gradingAnswer.value !== original) gradingAnswer.value = original;
-      gradingAnswer.placeholder = page?.file ? '批改照片后显示识别原文，可在此校对。' : '输入或粘贴学生原文，也可在画布选择作业照片。';
       gradingFeedback.value = page?.feedback || '';
       gradingTeacherScore.value = page?.score || '';
       gradingTeacherScore.setCustomValidity('');
       gradingFollowup.value = page?.question || '';
-      gradeEl('gradingFileLabel').textContent = page ? page.file?.name || '文字作答' : '';
+      gradeEl('gradingFileLabel').textContent = page?.file.name || '';
       gradeEl('gradingPageNumber').textContent = (index + 1) + ' / ' + gradingPages.length;
       gradingStage.scrollTo(0,0);
       showMessage(gradingMessage); showMessage(gradingCopyStatus);
@@ -1467,8 +1448,8 @@
       gradingRequest?.abort();
       gradingPages.forEach(disposeGradingVoice);
       gradingRequest = null; gradingPages = [];
-      if (clearSettings) { gradingForm.reset(); resetGradingTemplates(); paintGradingEmphasis(); }
-      gradingSettings.open = false; gradingFile.value = '';
+      if (clearSettings) { gradingSubject.selectedIndex = 0; resetGradingTemplates(); renderGradingTemplates(); }
+      gradingFile.value = '';
       openGradingAssistant(true); showGradingPage(-1);
     }
 
@@ -1505,23 +1486,14 @@
       gradingDrawFrame = requestAnimationFrame(() => { gradingDrawFrame = 0; drawGradingCanvas(); });
     }
 
-    function gradingPaperSize(page) {
-      if (page.file) return [gradingImage.naturalWidth, gradingImage.naturalHeight];
-      if (!page.lines) {
-        gradingContext.font = '24px sans-serif';
-        page.lines = wrapGradingText(gradingContext, page.text, 660);
-      }
-      return [760, Math.max(540, 150 + 38 * page.lines.length)];
-    }
-
     function drawGradingCanvas() {
       const page = currentGradingPage(), ctx = gradingContext;
       if (!page || gradingView.hidden || !gradingStage.clientWidth || !gradingStage.clientHeight) return;
-      if (page.file && !gradingImage?.naturalWidth) { gradingCanvas.width = 0; gradingCanvas.height = 0; return; }
-      const [originalWidth, originalHeight] = gradingPaperSize(page);
+      if (!gradingImage?.naturalWidth) { gradingCanvas.width = 0; gradingCanvas.height = 0; return; }
+      const {naturalWidth:originalWidth, naturalHeight:originalHeight} = gradingImage;
       const fitX = Math.max(1, gradingStage.clientWidth - 36) / originalWidth;
       const fitY = Math.max(1, gradingStage.clientHeight - 36) / originalHeight;
-      const scale = (page.file ? Math.min(fitX, fitY) : Math.min(1, fitX)) * gradingZoom;
+      const scale = Math.min(fitX, fitY) * gradingZoom;
       const width = Math.max(1, Math.round(originalWidth * scale)), height = Math.max(1, Math.round(originalHeight * scale));
       const ratio = Math.min(window.devicePixelRatio || 1, 2, 8192 / Math.max(width,height), Math.sqrt(8000000 / (width * height)));
       const pixelsX = Math.max(1, Math.round(width * ratio)), pixelsY = Math.max(1, Math.round(height * ratio));
@@ -1537,16 +1509,7 @@
     }
 
     function paintGradingPage(ctx, page, width, height, interactive) {
-      if (page.file) ctx.drawImage(gradingImage, 0, 0, width, height);
-      else {
-        const [originalWidth, originalHeight] = gradingPaperSize(page);
-        ctx.save(); ctx.scale(width / originalWidth, height / originalHeight);
-        ctx.fillStyle = '#fffdf5'; ctx.fillRect(0, 0, originalWidth, originalHeight);
-        ctx.fillStyle = '#516778'; ctx.font = '18px sans-serif'; ctx.fillText('学生作答', 50, 52);
-        ctx.fillStyle = '#233341'; ctx.font = '24px sans-serif';
-        page.lines.forEach((line, i) => ctx.fillText(line, 50, 108 + i * 38));
-        ctx.restore();
-      }
+      ctx.drawImage(gradingImage, 0, 0, width, height);
       const fromPercent = ([x,y]) => [x * width / 100, y * height / 100];
       for (const mark of page.marks) {
         const [x,y] = fromPercent(mark.points[0]);
@@ -1621,10 +1584,10 @@
 
     async function exportGradingPage() {
       const page = currentGradingPage(), pageNumber = gradingPageIndex + 1;
-      if (!page || (page.file && !gradingImage?.naturalWidth)) return;
+      if (!page || !gradingImage?.naturalWidth) return;
       const sheet = document.createElement('canvas'), ctx = sheet.getContext('2d');
       const width = 1152, margin = 40, innerWidth = width - margin * 2;
-      const [originalWidth, originalHeight] = gradingPaperSize(page);
+      const {naturalWidth:originalWidth, naturalHeight:originalHeight} = gradingImage;
       const paperScale = Math.min(innerWidth / originalWidth, 4300 / originalHeight);
       const paperWidth = Math.max(1, Math.round(originalWidth * paperScale));
       const paperHeight = Math.max(1, Math.round(originalHeight * paperScale));
@@ -1676,6 +1639,11 @@
 
     function renderGradingResult() {
       const page = currentGradingPage(), result = page?.result;
+      const transcript = result?.transcript || '';
+      if (gradingAnswer.value !== transcript) gradingAnswer.value = transcript;
+      gradingAnswer.placeholder = result?.readability === 'unreadable'
+        ? '本页未能识别出作答文字，请换一张清晰的照片。'
+        : '选择作业照片并点击「AI 批改本页」，即可查看 AI 识别的原文。';
       gradingResult.hidden = !result;
       const conversation = page?.conversation || [];
       const latest = conversation.at(-1);
@@ -1698,17 +1666,14 @@
       gradingNotes.replaceChildren();
       gradingMarkers.replaceChildren();
       if (!result) {
-        gradingReview.textContent = gradeEl('gradingTranscript').textContent = '';
-        gradeEl('gradingTranscriptDetails').open = false;
+        gradingReview.textContent = '';
         scheduleGradingDraw();
         return;
       }
-      const readability = {clear:'', partial:'部分文字辨认不清，请核对原文。', unreadable:'照片无法辨认，请重新拍摄或录入文字。'};
-      gradingReview.textContent = [page.settingsChanged ? '设置已修改，以下为上次结果。' : '',
+      const readability = {clear:'', partial:'部分文字辨认不清，请对照照片核对。', unreadable:'照片无法辨认，请重新拍摄。'};
+      gradingReview.textContent = [page.settingsChanged ? '批改要求已变更，以下为上次结果。' : '',
         readability[result.readability], result.reviewNote,
         result.scoreReason, result.comments.some(note => note.location) ? '照片上的编号标示 AI 估计的位置。' : ''].filter(Boolean).join(' ');
-      gradeEl('gradingTranscriptDetails').hidden = !result.transcript;
-      gradeEl('gradingTranscript').textContent = result.transcript || '';
       result.comments.forEach((comment,index) => {
         const number = index + 1;
         const note = node('article', '', 'grading-note');
@@ -1759,29 +1724,6 @@
     gradingStage.addEventListener('drop', event => {
       event.preventDefault();
       appendGradingPhotos([...event.dataTransfer.files]);
-    });
-    gradeEl('gradingNewTextPage').addEventListener('click', () => {
-      gradingPages.push(createGradingPage());
-      showGradingPage(gradingPages.length - 1);
-      gradingAnswer.focus();
-    });
-    gradingAnswer.addEventListener('input', () => {
-      let page = currentGradingPage();
-      if (!page) {
-        if (!gradingAnswer.value) return;
-        page = createGradingPage();
-        page.text = gradingAnswer.value;
-        gradingPages.push(page);
-        showGradingPage(gradingPages.length - 1);
-        return;
-      }
-      page.text = gradingAnswer.value;
-      page.lines = null;
-      page.result = page.source = null;
-      page.conversation = [];
-      if (!page.feedbackEdited) gradingFeedback.value = page.feedback = '';
-      page.selected = -1;
-      renderGradingResult(); gradingCommandState();
     });
     gradeEl('gradingLogout').addEventListener('click', () => gradeEl('logoutButton').click());
     gradingFeedback.addEventListener('input', () => {
@@ -1911,9 +1853,8 @@
       scheduleGradingDraw();
     });
 
-    gradeEl('gradingAssistant').addEventListener('input', event => {
-      if (event.target.form !== gradingForm || event.target === gradingAnswer) return;
-      if ([gradeEl('gradingSubject'),gradeEl('gradingKind')].includes(event.target)) paintGradingEmphasis();
+    gradingSubject.addEventListener('input', () => {
+      renderGradingTemplates();
       gradingSettingsChanged();
     });
     async function requestGrading(followup = '') {
@@ -1923,26 +1864,15 @@
         return;
       }
       const page = currentGradingPage();
-      if (!page || (!page.file && !page.text.trim())) {
-        showMessage(gradingMessage, '请先添加作业照片或录入学生作答。', 'error');
-        if (page) {
-          openGradingAssistant(true);
-          gradingSettings.open = true;
-          gradingAnswer.focus();
-        } else gradeEl('gradingPick').focus();
+      if (!page) {
+        showMessage(gradingMessage, '请先选择作业照片。', 'error');
+        gradeEl('gradingPick').focus();
         return;
       }
-      if (!gradingForm.checkValidity()) {
-        openGradingAssistant(true);
-        gradingSettings.open = true;
-        gradingForm.reportValidity();
-        return;
-      }
-      const body = new FormData(gradingForm);
-      if (page.file) body.append('images',page.file);
-      if (page.text) body.set('answer',page.text);
+      const body = new FormData();
+      body.append('images',page.file);
+      body.set('subject',gradingSubject.value);
       body.set('template', currentGradingTemplateText());
-      body.set('focus',[...gradingFocus.querySelectorAll('[aria-pressed="true"]')].map(el => el.textContent).join('、'));
       if (followup) {
         body.set('followup',followup);
         body.set('previousSummary',page.result?.summary || '');
@@ -1970,14 +1900,11 @@
         page.result = grading;
         page.source = source;
         page.selected = -1;
-        if (page.file && !page.text) gradingAnswer.value = grading.transcript || '';
         page.settingsChanged = false;
         if (!page.feedbackEdited) page.feedback = grading.summary || '';
         gradingFollowup.value = page.question;
         gradingFeedback.value = page.feedback;
         gradingPhoto.hidden = false;
-        gradingSettings.open = false;
-        gradeEl('gradingTranscriptDetails').open = grading.readability === 'partial';
         openGradingAssistant(true);
         setGradingTool('view');
         renderGradingResult();
@@ -1989,7 +1916,7 @@
         if (gradingRequest === controller) { gradingRequest = null; gradingCommandState(); }
       }
     }
-    gradingForm.addEventListener('submit', event => { event.preventDefault(); requestGrading(); });
+    gradeEl('gradingSubmit').addEventListener('click', () => requestGrading());
     gradeEl('gradingAsk').addEventListener('click', () => requestGrading(gradingFollowup.value.trim()));
     gradingFollowup.addEventListener('keydown', event => {
       if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
@@ -2007,7 +1934,7 @@
       }
     });
     new ResizeObserver(scheduleGradingDraw).observe(gradingStage);
-    paintGradingEmphasis();
+    renderGradingTemplates();
     showGradingPage(-1);
 
     function loadTurnstile() {

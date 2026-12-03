@@ -15,8 +15,8 @@ import { onRequestGet as gradingStatus, onRequestPost as grade } from '../functi
 const previewPort = Number(process.env.LEDU_PREVIEW_PORT || 8788);
 const arkMode = process.argv.includes('--ark-samples');
 const arkSamples = [
-  { file: 'chinese-composition.png', label: '三年级语文作文', subject: '语文', kind: '作文', grade: '3' },
-  { file: 'english-answer.png', label: '五年级英语主观题', subject: '英语', kind: '主观题', grade: '5' }
+  { file: 'chinese-composition.png', label: '语文作文样张', subject: '语文' },
+  { file: 'english-answer.png', label: '英语作答样张', subject: '英语' }
 ];
 const samplePath = '/test/ark-samples/';
 const samplePhotos = new Map(arkMode ? arkSamples.map(({ file }) => [
@@ -45,14 +45,20 @@ const gradingFixtureEnv = { ...env,
   GRADING_FETCH: async (_, options) => {
     if (failNextGrading) { failNextGrading = false; return new Response(null, { status: 429 }); }
     const { content } = JSON.parse(options.body).input[0];
-    const { answer, kind, followup } = JSON.parse(content[0].text);
-    if (followup) return Response.json({ status: 'completed', output_text: '离线追问样例。可以让学生再读一遍结尾，找出最想写下的一个细节。' });
-    const transcript = answer || syntheticEssay;
-    const quote = answer ? answer.slice(0, 40) : '风从树梢跑过，把水里的云吹皱了。';
-    const comments = [{ kind: '亮点', quote, feedback: kind === '作文' ? '写出了具体的画面，让读者能跟着你观察。' : '作答使用了一个完整的表达。', suggestion: '', location: [86, 30] }];
-    if (!answer) comments.push({ kind: '建议', quote: '上课铃响了，我就回教室了。', feedback: '这句交代了离开的时间，结尾可以回到你最难忘的画面。', suggestion: '试着补一句离开前看见的水洼或叶子。', location: [84, 59] });
-    const value = { readability: 'clear', transcript, comments, score: null, scoreReason: '',
-      summary: kind === '作文' ? '你写出了雨后操场的画面。试着在结尾留下一处你最难忘的细节。' : '请核对题目要求和作答要点，再补一句理由。',
+    const { subject, followup } = JSON.parse(content[0].text);
+    const english = subject === '英语';
+    if (followup) return Response.json({ status: 'completed', output_text: english
+      ? '离线追问样例。可以请学生指出 yesterday，再核对 find 的过去式。'
+      : '离线追问样例。可以让学生再读一遍结尾，找出最想写下的一个细节。' });
+    const transcript = english ? 'I find a purple key under the green bench yesterday.\nIt had a tiny star on it, so I took it to the school office.' : syntheticEssay;
+    const comments = english ? [
+      { kind: '建议', quote: 'I find a purple key', feedback: '回答的是昨天发生的事。', suggestion: '将 find 改为 found。', location: [13, 54] }
+    ] : [
+      { kind: '亮点', quote: '风从树梢跑过，把水里的云吹皱了。', feedback: '写出了具体的画面，让读者能跟着你观察。', suggestion: '', location: [86, 30] },
+      { kind: '建议', quote: '上课铃响了，我就回教室了。', feedback: '这句交代了离开的时间，结尾可以回到你最难忘的画面。', suggestion: '试着补一句离开前看见的水洼或叶子。', location: [84, 59] }
+    ];
+    const value = { readability: 'clear', transcript, comments, scoreSupported: false, score: null, scoreReason: '',
+      summary: english ? '你交代了发现钥匙的地点和后续做法。再检查一下时间词与动词过去式。' : '你写出了雨后操场的画面。试着在结尾留下一处你最难忘的细节。',
       reviewNote: '离线样例中的固定批注，仅用于检查画布。' };
     return Response.json({ status: 'completed', output: [{ type: 'message', role: 'assistant',
       content: [{ type: 'output_text', text: JSON.stringify(value) }] }] });
@@ -124,7 +130,7 @@ async function handleArkGrading(incoming) {
   if (!post) return gradingStatus({ env: arkEnv, request: new Request(url, { headers }) });
   if (!authenticated) return Response.json({ error: '请先登录。' }, { status: 401 });
   headers['Content-Type'] = incoming.headers['content-type'] || '';
-  const sampleOnly = () => Response.json({ error: '此验收仅接受一张指定合成照片，请保持学生作答文本为空。' }, { status: 400 });
+  const sampleOnly = () => Response.json({ error: '此验收仅支持通过指定合成照片识别作答。' }, { status: 400 });
   if (!headers['Content-Type'].startsWith('multipart/form-data;')) return sampleOnly();
   const limit = Math.min(5 * 1024 * 1024, Math.max(...allowedPhotos.map(photo => photo.length))) + 65536;
   const tooLarge = () => Response.json({ error: '验收图片请求过大。' }, { status: 413 });
@@ -157,18 +163,14 @@ function showArkSamples(notice, samples, path) {
   notice.className = 'fixture-notice ark-samples';
   notice.replaceChildren(message);
   const fileLabel = byId('gradingFileLabel');
-  function restorePhotoSettings() {
+  function restorePhotoSubject() {
     const sample = samples.find(item => item.file === fileLabel.textContent);
-    if (!sample) return;
-    byId('gradingSubject').value = sample.subject;
-    byId('gradingKind').value = sample.kind;
-    byId('gradingYear').value = sample.grade;
-    byId('gradingPrompt').value = '按图片中的题目和学生作答批改';
-    byId('gradingRubric').value = '';
-    byId('gradingMaxScore').value = '';
-    paintGradingEmphasis();
+    const subject = byId('gradingSubject');
+    if (!sample || subject.value === sample.subject) return;
+    subject.value = sample.subject;
+    subject.dispatchEvent(new Event('input', { bubbles: true }));
   }
-  new MutationObserver(restorePhotoSettings).observe(fileLabel, { childList: true });
+  new MutationObserver(restorePhotoSubject).observe(fileLabel, { childList: true });
   for (const sample of samples) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -269,16 +271,13 @@ createServer(async (incoming, outgoing) => {
         field.dispatchEvent(new Event('change', {bubbles:true}));
         await waitForState(() => !document.getElementById('gradingPhoto').hidden &&
           !document.getElementById('gradingZoom').disabled, '合成作业照片尚未解码');
-        const year = document.getElementById('gradingYear');
-        year.value = '5';
-        year.dispatchEvent(new Event('change', { bubbles: true }));
-        const prompt = document.getElementById('gradingPrompt');
-        prompt.value = '写写雨后校园的一处景物。';
-        prompt.dispatchEvent(new Event('input', { bubbles: true }));
+        const sceneTemplate = [...document.querySelectorAll('#gradingTemplates .grading-template-card')]
+          .find(button => button.querySelector('.grading-template-name')?.textContent === '写景状物作文');
+        if (sceneTemplate?.getAttribute('aria-pressed') === 'false') sceneTemplate.click();
         const submit = document.getElementById('gradingSubmit');
         await waitForState(() => document.getElementById('gradingConnection').dataset.configured === 'yes' &&
           !submit.disabled, '离线批改验收接口尚未就绪');
-        document.getElementById('gradingForm').requestSubmit(submit);
+        submit.click();
         ` : ''}
       });` : '';
     const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');

@@ -135,10 +135,73 @@ test('grading requires a session and HTTPS configuration and rejects invalid inp
   }
   env.GRADING_API_URL = 'https://gateway.test/company/vision';
   assert.deepEqual((await status()).data, { configured: true });
-  for (const overrides of [{ subject: '数学' }, { answer: ' ' }, { grade: [1] }, { maxScore: true }, { images: [{}] },
+  for (const overrides of [{ subject: '数学' }, { answer: ' ' }, { grade: [1] }, { grade: 7 }, { grade: null },
+    { grade: '' }, { kind: '选择题' }, { kind: '' }, { kind: null }, { maxScore: true }, { images: [{}] },
     { template: 'a'.repeat(2001) }, { template: {} }, { focus: 'a'.repeat(201) }, { followup: 'b'.repeat(601) },
     { previousSummary: 'c'.repeat(1201) }, { followup: {} }]) {
     assert.equal((await run({ ...input, ...overrides })).status, 400);
+  }
+});
+
+test('a photo and a grading template reach either provider without an invented year or question type', async t => {
+  const { env } = await fixture(t);
+  const scoringTemplate = '你是小学英语老师。满分10分。理解题意4分、信息依据4分、表达2分。';
+  const run = async () => {
+    const body = new FormData();
+    body.set('subject', '英语');
+    body.set('template', scoringTemplate);
+    body.append('images', new File([Buffer.from(png, 'base64')], 'work.png', { type: 'image/png' }));
+    return onRequestPost({ env, request: new Request('https://test.invalid/api/grading', {
+      method: 'POST', headers: { Cookie: 'ledu_session=session-0' }, body
+    }) });
+  };
+  for (const provider of ['group', 'ark']) {
+    const fetcher = async (_, request) => {
+      const payload = JSON.parse(request.body);
+      const [message, image] = payload.input[0].content;
+      const instructions = payload.instructions || message.text;
+      assert.match(instructions, /教师身份和提示词/);
+      assert.match(instructions, /transcript 只逐字转写照片中学生自己的作答/);
+      const task = JSON.parse(message.text.split('\n\n').at(-1));
+      assert.equal(task.subject, '英语');
+      assert.equal(task.template, scoringTemplate);
+      assert.ok(!('grade' in task) && !('kind' in task));
+      assert.equal(image.image_url, 'data:image/png;base64,' + png);
+      return Response.json({ output_text: JSON.stringify({ ...result, score: 8, scoreSupported: true }) });
+    };
+    configure(env, fetcher);
+    Object.assign(env, { GRADING_PROVIDER: provider, ARK_API_KEY: 'ark-fixture-only', ARK_FETCH: fetcher });
+    const response = await run();
+    assert.equal(response.status, 200);
+    const { grading } = await response.json();
+    assert.deepEqual([grading.score, grading.maxScore, grading.scoreReason], [8, 10, result.scoreReason]);
+  }
+});
+
+test('template scores require named allocations adding to the total and sufficient evidence', async t => {
+  const { env, call } = await fixture(t);
+  const criteria = '满分30分。内容12分、结构8分、语言10分。';
+  const sample = { ...result, score: 24, scoreReason: '内容10分、结构6分、语言8分。', scoreSupported: true };
+  const grade = async (requirements, model = sample) => {
+    configure(env, () => Response.json({ output_text: JSON.stringify(model) }));
+    const response = await call(onRequestPost, { subject: '语文', template: requirements, answer: '我帮同学找到了铅笔。' });
+    assert.equal(response.status, 200);
+    return response.data.grading;
+  };
+  const supported = await grade(criteria);
+  assert.deepEqual([supported.score, supported.maxScore, supported.scoreReason], [24, 30, sample.scoreReason]);
+  const deductions = await grade('满分为：３０分。内容（12分）、结构（8分）、语言（10分）。错别字每处扣1分。');
+  assert.equal(deductions.score, 24);
+  for (const requirements of ['仅指出一个优点和下一步。', '满分30分。请给总分。', '内容12分、结构8分、语言10分。',
+    '满分30分。内容10分、结构10分。', '满分30分。内容10分、内容20分。', '满分30分。总分40分。内容15分、语言15分。']) {
+    const withheld = await grade(requirements);
+    assert.deepEqual([withheld.score, withheld.maxScore, withheld.scoreReason], [null, null, '']);
+    assert.equal(withheld.summary, result.summary);
+  }
+  for (const overrides of [{ scoreSupported: false }, { scoreSupported: undefined }, { readability: 'partial' },
+    { readability: 'unreadable' }, { scoreReason: '' }, { score: 31 }]) {
+    const withheld = await grade(criteria, { ...sample, ...overrides });
+    assert.deepEqual([withheld.score, withheld.maxScore, withheld.scoreReason], [null, 30, '']);
   }
 });
 
