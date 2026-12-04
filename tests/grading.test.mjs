@@ -362,8 +362,93 @@ test('a regrade, refusal, incomplete or blank followup produces no reply and no 
     const { status, data } = await call(onRequestPost, { ...input, followup: '请给一个例句。' });
     assert.equal(status, 502);
     assert.deepEqual(Object.keys(data), ['error']);
+    assert.match(data.error, /未返回可显示的完整回答/);
     assert.match(data.error, /作业保留在本页/);
     assert.doesNotMatch(data.error, /private upstream detail/);
+  }
+});
+
+test('Ark retries one pre-connection failure within the original deadline and the group provider never retries', async t => {
+  const { env, call } = await fixture(t);
+  const ask = () => call(onRequestPost, { ...input, followup: '请赏析一句原文。' });
+  env.ARK_API_KEY = 'ark-fixture-only';
+  for (const code of ['UND_ERR_CONNECT_TIMEOUT', 'EAI_AGAIN']) {
+    let attempts = [];
+    const fail = (_url, options) => {
+      attempts.push(options);
+      throw new TypeError('upstream network detail', { cause: { code } });
+    };
+    env.GRADING_PROVIDER = 'ark';
+    env.ARK_FETCH = (url, options) => {
+      if (!attempts.length) return fail(url, options);
+      attempts.push(options);
+      return Response.json({ output_text: '原句写清楚了具体动作。' });
+    };
+    const recovered = await ask();
+    assert.equal(recovered.status, 200);
+    assert.equal(recovered.data.reply, '原句写清楚了具体动作。');
+    assert.equal(attempts.length, 2);
+    assert.equal(attempts[0].signal, attempts[1].signal);
+    assert.equal(attempts[0].body, attempts[1].body);
+
+    attempts = [];
+    env.ARK_FETCH = fail;
+    const unavailable = await ask();
+    assert.equal(attempts.length, 2);
+    assert.equal(unavailable.status, code === 'UND_ERR_CONNECT_TIMEOUT' ? 504 : 502);
+    assert.match(unavailable.data.error, code === 'UND_ERR_CONNECT_TIMEOUT' ? /建立到火山方舟的连接超时/ : /网络连接失败/);
+
+    attempts = [];
+    env.GRADING_PROVIDER = 'group';
+    configure(env, fail);
+    assert.equal((await ask()).status, code === 'UND_ERR_CONNECT_TIMEOUT' ? 504 : 502);
+    assert.equal(attempts.length, 1);
+  }
+
+  const deadline = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', duration => {
+    assert.equal(duration, 60000);
+    return deadline.signal;
+  });
+  let count = 0;
+  env.GRADING_PROVIDER = 'ark';
+  env.ARK_FETCH = () => {
+    count++;
+    deadline.abort();
+    throw new TypeError('network detail', { cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } });
+  };
+  assert.equal((await ask()).status, 504);
+  assert.equal(count, 1);
+});
+
+test('assistant reports other errors without replaying a model POST or leaking upstream details', async t => {
+  const { env, call } = await fixture(t);
+  const problem = 'private-upstream-detail';
+  const cases = [
+    [() => { throw new TypeError(problem); }, 502, /发送请求时网络连接失败/],
+    [() => { throw new DOMException(problem, 'TimeoutError'); }, 504, /等待.*回复超时/],
+    [() => { throw new TypeError(problem, { cause: { code: 'ETIMEDOUT' } }); }, 504, /等待.*回复超时/],
+    [() => { throw new TypeError(problem, { cause: { code: 'UND_ERR_HEADERS_TIMEOUT' } }); }, 504, /等待.*回复超时/],
+    [() => { throw new TypeError(problem, { cause: { code: 'ECONNRESET' } }); }, 502, /网络连接失败/],
+    [() => new Response(new ReadableStream({ start(controller) { controller.error(new Error(problem)); } })), 502, /接收.*回复时连接中断/],
+    [() => new Response(problem, { status: 503 }), 502, /服务暂时出错（HTTP 503）/],
+    [() => new Response(problem, { status: 504 }), 504, /返回超时（HTTP 504）/],
+    [() => new Response(problem, { status: 400 }), 502, /未接受本次请求（HTTP 400）/],
+    [() => new Response(problem), 502, /未返回可显示的完整回答/]
+  ];
+  env.GRADING_PROVIDER = 'ark';
+  env.ARK_API_KEY = 'ark-fixture-only';
+  for (const [fetcher, expectedStatus, message] of cases) {
+    let attempts = 0;
+    env.ARK_FETCH = () => { attempts++; return fetcher(); };
+    const { status, data } = await call(onRequestPost, { ...input, followup: '请赏析一句原文。' });
+    assert.equal(attempts, 1);
+    assert.equal(status, expectedStatus);
+    assert.deepEqual(Object.keys(data), ['error']);
+    assert.match(data.error, message);
+    assert.match(data.error, /火山方舟/);
+    assert.match(data.error, /作业保留在本页，可重新发送刚才的问题/);
+    assert.doesNotMatch(data.error, /private-upstream-detail|ark-fixture-only/);
   }
 });
 
@@ -380,6 +465,7 @@ test('refusal, incomplete status, invalid JSON and missing fields never surface 
     const { status, data } = await call(onRequestPost, input);
     assert.equal(status, 502);
     assert.deepEqual(Object.keys(data), ['error']);
+    assert.match(data.error, /未返回可读取的完整批改结果/);
     assert.doesNotMatch(data.error, /private upstream detail/);
   }
 });

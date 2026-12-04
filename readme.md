@@ -18,14 +18,13 @@
 
 在项目目录运行 `node tests/preview-server.mjs`，打开[本机工作台](http://127.0.0.1:8788/?grading=workbench)。常规预览如实显示模型未连接。[离线验收页](http://127.0.0.1:8788/test/grading-demo)使用固定测试结果检查批注定位与画布交互。
 
-经授权，可用既有火山方舟账户对两张合成作业测试识图。在 PowerShell 项目目录执行以下命令，打开[方舟本机验收工作台](http://127.0.0.1:8789/?grading=workbench)，选择语文或英语样张，再点「AI 批改本页」。每次提交使用方舟额度。该入口仅绑定本机，启动时通过环境注入已有的 `ARK_API_KEY`。两张合成样张位于 `artifacts/grading-ark-2026-12-02/`。集团 Token Plan 与方舟使用各自的服务端配置。
+经授权，可用既有火山方舟账户对两张合成作业测试识图。打开[方舟本机验收工作台](http://127.0.0.1:8790/?grading=workbench)，选择语文或英语样张，可以直接点「佳句赏析」后发送，也可点「AI 批改本页」。每次提交使用方舟额度。如需重开服务，在 Windows PowerShell 项目目录运行下面的命令。启动脚本按 Windows 为方舟配置的网络路径连接，已在本机 Node 24.19 上验证。两张合成样张位于 `artifacts/grading-ark-2026-12-02/`。
 
 ```powershell
-$env:LEDU_PREVIEW_PORT = '8789'
-node --env-file=.dev.vars tests/preview-server.mjs --ark-samples
+.\tests\start-ark-preview.ps1 -Port 8790
 ```
 
-如要用另做的合成作业盲测，在启动命令后附上 `"--sample=D:\验收\新作业.png"`，然后在工作台点「选择照片」打开该文件。这个参数只限定本机验收的图片，正式应用沿用图片格式及每张 5MB 的校验。方舟验收使用 `GRADING_PROVIDER=ark`，可通过 `ARK_GRADING_MODEL` 指定该账户已开通的视觉模型。
+如要用另做的合成作业盲测，在启动命令后加上 `-Sample "D:\验收\新作业.png"`，然后在工作台点「选择照片」打开该文件。这个参数只限定本机验收的图片，正式应用沿用图片格式及每张 5MB 的校验。方舟验收使用 `GRADING_PROVIDER=ark`，从已有服务端配置载入 `ARK_API_KEY`，可通过 `ARK_GRADING_MODEL` 指定视觉模型。若提示连接或回复超时，可以在原页重新发送，已选照片和输入的问题会保留。
 
 ## 教学诊断体验评审
 

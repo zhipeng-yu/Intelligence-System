@@ -152,6 +152,18 @@ function gradingProvider(env) {
   return { label: '模型网关', endpoint: endpoint.href, model: env.GRADING_MODEL.trim(), key: env.GRADING_API_KEY.trim(), fetcher: env.GRADING_FETCH || fetch };
 }
 
+async function fetchGradingResponse({ endpoint, fetcher }, options, isArk) {
+  try {
+    return await fetcher(endpoint, options);
+  } catch (error) {
+    // DNS resolution and connection establishment fail before the model POST is sent.
+    const code = error?.cause?.code || error?.code;
+    if (!isArk || options.signal.aborted || error?.name === 'TimeoutError' || error?.name === 'AbortError' ||
+        !['EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT'].includes(code)) throw error;
+    return fetcher(endpoint, options);
+  }
+}
+
 export const onRequestGet = withUser(async ({ env }) => {
   const status = { configured: Boolean(gradingProvider(env)) };
   if (env.GRADING_PROVIDER === 'ark') status.provider = '火山方舟';
@@ -188,21 +200,30 @@ export const onRequestPost = withUser(async ({ env, request }) => {
   if (input.followup && history.length) input.history = history;
   if (!input.answer && !upload) return json({ error: '请上传作业照片或输入学生作答。' }, 400);
 
+  const service = isArk ? provider.label : 'Token Plan';
+  const retryHint = input.followup ? '作业保留在本页，可重新发送刚才的问题。' : '作业保留在本页，可再次点击「AI 批改本页」。';
+  const userInput = JSON.stringify(input);
+  const instructions = input.followup ? followupInstructions : commonInstructions + '\n' + (isArk ? arkCoordinates : groupCoordinates);
+  const content = [{ type: 'input_text', text: isArk ? instructions + '\n\n' + userInput : userInput }];
+  if (upload) {
+    try {
+      content.push({ type: 'input_image', image_url: await imageDataUrl(upload.file, upload.mime) });
+    } catch {
+      return json({ error: '本页照片读取失败，请重新选择照片。' }, 400);
+    }
+  }
+
+  const deadline = AbortSignal.timeout(60000);
+  let response, responseText;
   try {
-    const userInput = JSON.stringify(input);
-    const instructions = input.followup ? followupInstructions : commonInstructions + '\n' + (isArk ? arkCoordinates : groupCoordinates);
-    const content = [{ type: 'input_text', text: isArk ? instructions + '\n\n' + userInput : userInput }];
-    if (upload) content.push({ type: 'input_image', image_url: await imageDataUrl(upload.file, upload.mime) });
-    const { fetcher } = provider;
-    const response = await fetcher(provider.endpoint, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60000),
+    response = await fetchGradingResponse(provider, {
+      method: 'POST', redirect: 'error', signal: deadline,
       headers: { Authorization: `Bearer ${provider.key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: provider.model, input: [{ role: 'user', content }], store: false, max_output_tokens: input.followup ? 8192 : 6500,
         ...(isArk ? { thinking: { type: 'disabled' } } : { instructions })
       })
-    });
-    const service = isArk ? provider.label : 'Token Plan';
+    }, isArk);
     if (response.status === 429) return json({ error: `${service} 当前限流或额度不足，请稍后重试或联系管理员。` }, 429);
     if ([401, 403].includes(response.status)) return json({ error: `${service} 接入权限异常，请联系管理员。` }, 502);
     if (isArk && [400, 404].includes(response.status)) {
@@ -211,8 +232,29 @@ export const onRequestPost = withUser(async ({ env, request }) => {
         return json({ error: '火山方舟当前批改模型不可用，请管理员在方舟确认已开通的视觉模型并更新 ARK_GRADING_MODEL。' }, 503);
       }
     }
-    if (!response.ok) throw new Error('Grading upstream request failed');
-    const data = await response.json();
+    if (response.status === 408 || response.status === 504) {
+      return json({ error: `${service} 返回超时（HTTP ${response.status}）。${retryHint}` }, 504);
+    }
+    if (!response.ok) {
+      const failure = response.status >= 500 ? '服务暂时出错' : '未接受本次请求';
+      return json({ error: `${service}${failure}（HTTP ${response.status}）。${retryHint}` }, 502);
+    }
+    responseText = await response.text();
+  } catch (error) {
+    const code = error?.cause?.code || error?.code;
+    if (!response && code === 'UND_ERR_CONNECT_TIMEOUT') {
+      return json({ error: `建立到${service}的连接超时。${retryHint}` }, 504);
+    }
+    if (deadline.aborted || error?.name === 'TimeoutError' ||
+        ['ETIMEDOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'].includes(code)) {
+      return json({ error: `等待${service}回复超时。${retryHint}` }, 504);
+    }
+    const failure = response ? `接收${service}回复时连接中断。` : `批改服务向${service}发送请求时网络连接失败。`;
+    return json({ error: failure + retryHint }, 502);
+  }
+
+  try {
+    const data = JSON.parse(responseText);
     const source = { label: provider.label, model: boundedText(data.model, 180) || provider.model };
     if (input.followup) {
       const reply = resultText(data).trim();
@@ -221,6 +263,7 @@ export const onRequestPost = withUser(async ({ env, request }) => {
     }
     return json({ grading: parseResult(data, input, Boolean(upload), isArk), source });
   } catch {
-    return json({ error: input.followup ? 'AI助手暂时无法回答，作业保留在本页，请稍后重试。' : 'AI 批改暂时无法完成。作业保留在本页，请稍后重试。' }, 502);
+    const expected = input.followup ? '可显示的完整回答' : '可读取的完整批改结果';
+    return json({ error: `${service} 已响应，但未返回${expected}。${retryHint}` }, 502);
   }
 });
