@@ -258,16 +258,24 @@
     .grading-empty .sheet-icon i { height: 2px; background: #62839a; }
     .grading-empty .sheet-icon i:last-child { width: 67%; }
     .grading-empty h3 { color: var(--gs-text); }
-    .grading-toolbar { flex-wrap: wrap; justify-content: center; gap: 6px; padding: 7px 10px; border-top: 1px solid var(--gs-line); background: #152332; }
+    .grading-canvas-footer { padding: 7px 10px; border-top: 1px solid var(--gs-line); background: #152332; text-align: center; }
+    .grading-toolbar { flex-wrap: wrap; justify-content: center; gap: 6px; }
+    .grading-toolbar .grading-actions { gap: 4px; }
+    .grading-page-score { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+    #gradingView #gradingTeacherScore { width: 68px; }
     .grading-tool { min-height: 36px; padding: 6px 10px; }
     .grading-swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--swatch); }
     .grading-rail, .grading-sidebar { min-width: 0; min-height: 0; border-left: 1px solid var(--gs-line); }
-    .grading-rail { background: var(--gs-panel); padding: 15px; overflow: auto; overscroll-behavior: contain; }
-    .grading-rail section + section { padding-top: 15px; margin-top: 15px; border-top: 1px solid var(--gs-line); }
-    .grading-rail label, .grading-sidebar label { display: block; margin: 0 0 5px; font-size: 13px; color: var(--gs-muted); }
-    .grading-notes, .grading-fields { display: grid; gap: 12px; }
-    .grading-rail .grading-actions { margin: 9px 0 4px; }
-    .grading-mark { height: 40px; width: 40px; border-radius: 50%; font-size: 19px; padding: 0; }
+    .grading-rail { display: grid; align-content: start; gap: 10px; padding: 10px; background: var(--gs-bg); overflow: auto; overscroll-behavior: contain; }
+    .grading-rail section { display: grid; align-content: start; min-width: 0; gap: 8px; padding: 11px; background: var(--gs-panel); border-radius: 6px; }
+    .grading-rail .grading-actions { justify-content: flex-end; }
+    .grading-rail .grading-tool { background: transparent; border-color: transparent; color: var(--gs-accent); padding: 5px; }
+    .grading-rail .grading-tool:hover { background: var(--gs-panel-alt); }
+    #gradingView #gradingFeedback { display: block; }
+    #gradingVoicePlayer { width: 100%; }
+    .grading-sidebar label { display: block; margin: 0 0 5px; font-size: 13px; color: var(--gs-muted); }
+    .grading-notes { display: grid; gap: 12px; }
+    .grading-mark { height: 36px; width: 36px; border-radius: 50%; font-size: 19px; padding: 0; }
     .grading-mark[data-tool="check"] { color: #a2edbd; }
     .grading-mark[data-tool="partial"] { color: #f7ce8b; }
     .grading-mark[data-tool="cross"] { color: #ffaaa8; }
@@ -334,9 +342,7 @@
     .grading-note p + p { color: #cbd8e6; }
     .grading-note .grading-button { margin-top: 8px; }
     #gradingView .grading-result { display: grid; gap: 10px; }
-    #gradingReference { display: block; margin: 6px 0; font-size: 20px; color: var(--gs-accent); }
-    #gradingView .grading-rail .grading-help { margin-top: 6px; }
-    .grading-rail .grading-fields { margin-top: 11px; }
+    #gradingReference { font-size: 20px; color: var(--gs-accent); }
     @media (min-width:781px) and (max-height:900px) {
       .grading-assistant-header { padding-top:5px; }
       .grading-assistant-tools { margin-bottom:3px; }
@@ -358,7 +364,6 @@
     @media (max-width: 1040px) {
       .grading-layout { grid-template-columns: minmax(0,1fr) 170px 245px; }
       .grading-layout.assistant-closed { grid-template-columns: minmax(0,1fr) 170px; }
-      .grading-rail { padding: 12px; }
     }
     @media (max-width: 780px) {
       #appShell.grading-active .sidebar { padding: 0 10px; gap: 10px; }
@@ -374,8 +379,7 @@
       .grading-subbar { padding: 4px 10px; }
       .grading-work { grid-template-rows: auto minmax(260px,56dvh) auto; }
       .grading-rail,.grading-sidebar { border-left: 0; border-top: 1px solid var(--gs-line); }
-      .grading-rail { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 15px; }
-      .grading-rail section + section { margin: 0; padding: 0; border: 0; }
+      .grading-rail { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
       .grading-sidebar { grid-template-rows:auto auto auto; }
       .grading-assistant-body { overflow:visible; }
       .grading-chat { margin-bottom:8px; border-radius:12px; }
@@ -705,45 +709,42 @@
                 </div>
               </div>
             </div>
-            <div class="grading-toolbar" aria-label="画布工具">
-              <button type="button" class="grading-tool" data-tool="view" aria-pressed="true">查看</button>
-              <button type="button" class="grading-tool" data-tool="red" aria-pressed="false"><span class="grading-swatch" style="--swatch:#fc6777" aria-hidden="true"></span>红笔</button>
-              <button type="button" class="grading-tool" data-tool="blue" aria-pressed="false"><span class="grading-swatch" style="--swatch:#81acff" aria-hidden="true"></span>蓝笔</button>
-              <button type="button" class="grading-tool" id="gradingUndo" disabled>撤销一笔</button>
-              <button type="button" class="grading-tool" id="gradingZoom" aria-pressed="false" disabled>放大</button>
+            <div class="grading-canvas-footer">
+              <div class="grading-toolbar" role="group" aria-label="画布工具">
+                <button type="button" class="grading-tool" data-tool="view" aria-pressed="true">查看</button>
+                <button type="button" class="grading-tool" data-tool="red" aria-pressed="false"><span class="grading-swatch" style="--swatch:#fc6777" aria-hidden="true"></span>红笔</button>
+                <button type="button" class="grading-tool" data-tool="blue" aria-pressed="false"><span class="grading-swatch" style="--swatch:#81acff" aria-hidden="true"></span>蓝笔</button>
+                <div class="grading-actions" role="group" aria-label="快捷批注">
+                  <button type="button" class="grading-tool grading-mark" data-tool="check" aria-pressed="false" aria-label="正确标记" title="正确">✓</button>
+                  <button type="button" class="grading-tool grading-mark" data-tool="partial" aria-pressed="false" aria-label="部分正确标记" title="部分正确">△</button>
+                  <button type="button" class="grading-tool grading-mark" data-tool="cross" aria-pressed="false" aria-label="错误标记" title="错误">×</button>
+                </div>
+                <button type="button" class="grading-tool" id="gradingUndo" disabled>撤销一笔</button>
+                <button type="button" class="grading-tool" id="gradingZoom" aria-pressed="false" disabled>放大</button>
+                <label class="grading-page-score">本页得分<input id="gradingTeacherScore" type="number" min="0" max="100" step="0.5" placeholder="待评" disabled></label>
+                <button class="grading-tool" id="gradingExport" type="button" disabled>导出本页 PNG</button>
+              </div>
+              <p class="grading-help" id="gradingToolHint" hidden>选择标记后，点按原稿上的对应位置。</p>
+              <p class="notice" id="gradingExportStatus" role="status"></p>
             </div>
           </section>
-          <aside class="grading-rail" aria-label="教师评阅">
-            <section>
-              <h3>教师评阅</h3>
-              <p class="grading-help" id="gradingScore" hidden></p><output id="gradingReference" hidden></output>
-              <div class="grading-fields">
-                <div><label for="gradingTeacherScore">本页得分</label><input id="gradingTeacherScore" type="number" min="0" max="100" step="0.5" placeholder="待评分" disabled></div>
-                <div><label for="gradingFeedback">文字点评</label><textarea id="gradingFeedback" maxlength="1200" rows="4" autocomplete="off" placeholder="填写或修改给学生的评语" disabled></textarea></div>
-              </div>
+          <aside class="grading-rail" aria-label="教师点评">
+            <section aria-labelledby="gradingFeedbackTitle">
+              <h3 id="gradingFeedbackTitle"><label for="gradingFeedback">文字点评</label></h3>
+              <textarea id="gradingFeedback" maxlength="1200" rows="4" autocomplete="off" placeholder="填写给学生的评语…" disabled></textarea>
               <div class="grading-actions">
                 <button class="grading-tool" id="gradingCopy" type="button" disabled>复制评语</button>
-                <button class="grading-tool" id="gradingExport" type="button" disabled>导出本页 PNG</button>
               </div>
               <p class="notice" id="gradingCopyStatus" role="status"></p>
             </section>
             <section aria-labelledby="gradingVoiceTitle">
               <h3 id="gradingVoiceTitle">语音点评</h3>
+              <p id="gradingVoiceStatus" class="grading-help" role="status">录音仅在当前网页保留。</p>
+              <audio id="gradingVoicePlayer" aria-label="试听本页语音点评" controls preload="none" hidden></audio>
               <div class="grading-actions">
                 <button type="button" class="grading-tool" id="gradingVoiceRecord" disabled>开始录音</button>
                 <button type="button" class="grading-tool" id="gradingVoiceRemove" hidden>移除录音</button>
               </div>
-              <audio id="gradingVoicePlayer" aria-label="试听本页语音点评" controls preload="none" hidden style="width:100%;margin-top:8px"></audio>
-              <p id="gradingVoiceStatus" class="grading-help" role="status">录音仅在当前网页保留。</p>
-            </section>
-            <section>
-              <h3>快捷批注</h3>
-              <div class="grading-actions">
-                <button type="button" class="grading-tool grading-mark" data-tool="check" aria-pressed="false" aria-label="正确标记" title="正确">✓</button>
-                <button type="button" class="grading-tool grading-mark" data-tool="partial" aria-pressed="false" aria-label="部分正确标记" title="部分正确">△</button>
-                <button type="button" class="grading-tool grading-mark" data-tool="cross" aria-pressed="false" aria-label="错误标记" title="错误">×</button>
-              </div>
-              <p class="grading-help" id="gradingToolHint">选择标记后，点按原稿上的对应位置。</p>
             </section>
           </aside>
           <aside class="grading-sidebar" id="gradingAssistant" aria-labelledby="gradingAssistantTitle">
@@ -783,6 +784,7 @@
               </section>
               <section class="grading-result" id="gradingResult" aria-labelledby="gradingResultTitle" hidden>
                 <h3 id="gradingResultTitle" tabindex="-1">本页批改建议</h3>
+                <div id="gradingScore" class="grading-help" hidden>AI 参考分　<output id="gradingReference" aria-label="AI 参考分"></output></div>
                 <p class="grading-help" id="gradingReview"></p>
                 <div class="grading-notes" id="gradingNotes"></div>
               </section>
@@ -1177,7 +1179,9 @@
       gradingStroke = gradingCursor = null;
       gradingCanvas.classList.toggle('drawing', tool !== 'view');
       gradingMarkers.hidden = tool !== 'view';
-      gradeEl('gradingToolHint').textContent = tool === 'view' ? '选择标记后，点按原稿上的对应位置。'
+      const hint = gradeEl('gradingToolHint');
+      hint.hidden = tool === 'view';
+      hint.textContent = tool === 'view' ? '选择标记后，点按原稿上的对应位置。'
         : gradingPenColors[tool] ? '拖动绘制。键盘可用方向键移动，回车起笔或收笔。'
         : '在画布上点击盖章，或用方向键定位后按回车。';
       gradingCommandState();
@@ -1422,7 +1426,7 @@
       gradeEl('gradingFileLabel').textContent = page?.file.name || '';
       gradeEl('gradingPageNumber').textContent = (index + 1) + ' / ' + gradingPages.length;
       gradingStage.scrollTo(0,0);
-      showMessage(gradingMessage); showMessage(gradingCopyStatus);
+      showMessage(gradingMessage); showMessage(gradingCopyStatus); showMessage(gradeEl('gradingExportStatus'));
       gradingZoom = 1;
       if (page?.file) {
         const img = new Image();
@@ -1630,11 +1634,11 @@
       link.href = url; link.download = '作业批改-第' + pageNumber + '页.png';
       document.body.append(link); link.click(); link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url),1000);
-      showMessage(gradingCopyStatus,'已生成本页批改图。','success');
+      showMessage(gradeEl('gradingExportStatus'),'已生成本页批改图。','success');
     }
 
     gradeEl('gradingExport').addEventListener('click', () => {
-      exportGradingPage().catch(() => showMessage(gradingCopyStatus,'生成 PNG 失败，请重试。','error'));
+      exportGradingPage().catch(() => showMessage(gradeEl('gradingExportStatus'),'生成 PNG 失败，请重试。','error'));
     });
 
     function renderGradingResult() {
@@ -1659,10 +1663,8 @@
       const sourceLabel = [source?.label, source?.model].filter(Boolean).join(' · ');
       gradeEl('gradingSource').textContent = sourceLabel;
       gradeEl('gradingSource').hidden = !sourceLabel;
-      const score = gradeEl('gradingScore'), reference = gradeEl('gradingReference');
-      score.hidden = reference.hidden = result?.score == null;
-      score.textContent = reference.hidden ? '' : 'AI 参考分';
-      reference.textContent = reference.hidden ? '' : result.score + ' / ' + result.maxScore;
+      gradeEl('gradingScore').hidden = result?.score == null;
+      gradeEl('gradingReference').textContent = result?.score == null ? '' : result.score + ' / ' + result.maxScore;
       gradingNotes.replaceChildren();
       gradingMarkers.replaceChildren();
       if (!result) {
