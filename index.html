@@ -239,16 +239,19 @@
     #gradingView .grading-button[aria-pressed="true"], #gradingView .grading-tool[aria-pressed="true"] { border-color: #78c4bb; color: #abf4e3; background: #234140; }
     .grading-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0,1fr) minmax(180px, 200px) minmax(245px, 300px); }
     .grading-layout.assistant-closed { grid-template-columns: minmax(0,1fr) minmax(180px, 200px); }
-    .grading-work { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0,1fr) auto; }
+    .grading-work { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0,1fr) auto; background: #030d1f; }
     .grading-subbar, .grading-assistant-head { gap: 8px; justify-content: space-between; }
-    .grading-subbar { min-height: 48px; padding: 4px 18px; color: var(--gs-muted); border-bottom: 1px solid #223343; }
+    .grading-subbar { min-height: 48px; padding: 4px 12px; flex-wrap: wrap; color: var(--gs-muted); border-bottom: 1px solid #223343; background: #0d1824; }
+    .grading-page-actions { display: flex; align-items: center; gap: 7px; }
+    .grading-page-actions svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
     .grading-page-nav { gap: 8px; font-variant-numeric: tabular-nums; }
     .grading-page-nav > output { white-space: nowrap; }
     .grading-page-nav button { width: 36px; padding: 0; font-size: 21px; }
-    .grading-scroll { min-width: 0; min-height: 0; overflow: auto; position: relative; background: #0b1520; overscroll-behavior: contain; }
+    .grading-scroll { min-width: 0; min-height: 0; overflow: auto; position: relative; overscroll-behavior: contain; }
     .grading-mat { display: grid; place-items: center; width: max-content; min-width: 100%; min-height: 100%; padding: 16px; }
     .grading-photo { position: relative; box-shadow: 0 10px 38px #0007; }
-    #gradingCanvas { display: block; background: #f8f3df; }
+    #gradingCanvas { display: block; background: #f8f3df; cursor: grab; touch-action: pan-x pan-y; }
+    #gradingCanvas:active { cursor: grabbing; }
     #gradingCanvas.drawing { cursor: crosshair; touch-action: none; }
     #gradingMarkers { position: absolute; inset: 0; pointer-events: none; }
     .grading-pin { position: absolute; transform: translate(-50%,-50%); width: 36px; height: 36px; border: 0; border-radius: 50%; padding: 0; background: transparent; pointer-events: auto; }
@@ -258,15 +261,32 @@
     .grading-empty .sheet-icon i { height: 2px; background: #62839a; }
     .grading-empty .sheet-icon i:last-child { width: 67%; }
     .grading-empty h3 { color: var(--gs-text); }
-    .grading-canvas-footer { padding: 7px 10px; border-top: 1px solid var(--gs-line); background: #152332; text-align: center; }
-    .grading-toolbar { flex-wrap: wrap; justify-content: center; gap: 6px; }
-    .grading-toolbar .grading-actions { gap: 4px; }
+    .grading-canvas-footer { display: grid; justify-items: center; position: relative; padding: 0 8px 8px; }
+    .grading-toolbar { position: relative; max-width: 100%; flex-wrap: wrap; justify-content: center; gap: 1px; padding: 3px 6px; background: #03142a; border: 1px solid #192e49; border-radius: 5px; }
+    .grading-pen-control { display: flex; position: relative; justify-content: center; }
+    .grading-toolbar button, .grading-stamps button { display: inline-grid; place-items: center; padding: 0; border: 0; }
+    .grading-canvas-action { min-width: 34px; height: 34px; background: transparent; color: #b8c7da; border-radius: 3px; }
+    .grading-canvas-action svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+    .grading-canvas-action:hover:enabled { background: #102846; color: #fff; }
+    .grading-canvas-action[aria-pressed=true] { color: #55a7ff; background: #102a4d; }
+    .grading-canvas-action#gradingFit { padding: 0 6px; font-size: 12px; }
+    .grading-divider { width: 1px; height: 16px; margin: 0 3px; background: #283d56; }
+    .grading-pen-palette { position: absolute; z-index: 3; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); display: flex; width: max-content; max-width: calc(100vw - 20px); align-items: center; justify-content: center; padding: 4px 7px; border-radius: 4px; background: #17396c; box-shadow: 0 4px 14px #02091570; }
+    .grading-pen-palette::after { content: ''; position: absolute; top: 100%; left: 50%; border: 5px solid transparent; border-bottom: 0; border-top-color: #17396c; }
+    .grading-pen-palette .grading-divider { background: #466188; }
+    .grading-pen-palette button { width: 24px; height: 28px; background: transparent; border-radius: 3px; }
+    .grading-pen-palette button:hover { background: #315585; }
+    .grading-pen-palette button::before { content: ''; display: block; }
+    .grading-pen-palette [data-width]::before { width: var(--dot); height: var(--dot); background: #01050c; border-radius: 50%; }
+    .grading-pen-palette [data-color]::before { width: 12px; height: 12px; background: var(--swatch); }
+    .grading-pen-palette [aria-pressed=true]::before { outline: 2px solid #fff; outline-offset: 1px; }
+    #gradingToolHint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .grading-page-score { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
     #gradingView #gradingTeacherScore { width: 68px; }
     .grading-tool { min-height: 36px; padding: 6px 10px; }
-    .grading-swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--swatch); }
-    .grading-rail, .grading-sidebar { min-width: 0; min-height: 0; border-left: 1px solid var(--gs-line); }
-    .grading-rail { display: grid; align-content: start; gap: 10px; padding: 10px; background: var(--gs-bg); overflow: auto; overscroll-behavior: contain; }
+    .grading-margin, .grading-sidebar { min-width: 0; min-height: 0; border-left: 1px solid var(--gs-line); }
+    .grading-margin { display: flex; flex-direction: column; background: #030d1f; }
+    .grading-rail { flex: 1; min-height: 0; display: grid; align-content: start; gap: 10px; padding: 10px; overflow: auto; overscroll-behavior: contain; }
     .grading-rail section { display: grid; align-content: start; min-width: 0; gap: 8px; padding: 11px; background: var(--gs-panel); border-radius: 6px; }
     .grading-rail .grading-actions { justify-content: flex-end; }
     .grading-rail .grading-tool { background: transparent; border-color: transparent; color: var(--gs-accent); padding: 5px; }
@@ -275,10 +295,16 @@
     #gradingVoicePlayer { width: 100%; }
     .grading-sidebar label { display: block; margin: 0 0 5px; font-size: 13px; color: var(--gs-muted); }
     .grading-notes { display: grid; gap: 12px; }
-    .grading-mark { height: 36px; width: 36px; border-radius: 50%; font-size: 19px; padding: 0; }
-    .grading-mark[data-tool="check"] { color: #a2edbd; }
-    .grading-mark[data-tool="partial"] { color: #f7ce8b; }
-    .grading-mark[data-tool="cross"] { color: #ffaaa8; }
+    .grading-stamps { display: flex; align-items: center; justify-content: space-evenly; gap: 6px; padding: 8px 6px 12px; }
+    .grading-stamps button { width: 44px; height: 44px; border-radius: 50%; background: transparent; }
+    .grading-stamps svg { width: 31px; height: 31px; padding: 5px; border: 3px solid #102745; border-radius: 50%; background: white; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+    .grading-stamps button:hover:enabled svg, .grading-stamps [aria-pressed=true] svg { box-shadow: 0 0 0 2px currentColor; }
+    .grading-stamps [data-tool=check] { color: #12ad39; }
+    .grading-stamps [data-tool=partial] { color: #fa890c; }
+    .grading-stamps [data-tool=cross] { color: #ff485c; }
+    #gradingTextEditor { width: min(360px, calc(100% - 32px)); background: #112238; color: var(--gs-text); border: 1px solid #365477; border-radius: 8px; }
+    #gradingTextEditor form { display: grid; gap: 14px; padding: 18px; }
+    #gradingTextEditor .grading-actions { justify-content: flex-end; }
     #gradingView :is(input:not([type=file]),select,textarea) { min-height: 38px; color: var(--gs-text); background: #111e2b; border: 1px solid #58687e; border-radius: 6px; padding: 7px 8px; }
     #gradingView textarea::placeholder, #gradingView input::placeholder { color: #acb9ca; }
     .grading-sidebar { --as-panel:#242430; --as-line:#494755; --as-text:#f5f2ff; --as-muted:#bbb8c9; display:grid; grid-template-rows:auto minmax(0,1fr) auto; color:var(--as-text); background:linear-gradient(155deg,#191629 0,#10101c 42%,#0c0c14 100%); }
@@ -378,7 +404,8 @@
       .grading-layout, .grading-layout.assistant-closed { grid-template-columns: minmax(0,1fr); }
       .grading-subbar { padding: 4px 10px; }
       .grading-work { grid-template-rows: auto minmax(260px,56dvh) auto; }
-      .grading-rail,.grading-sidebar { border-left: 0; border-top: 1px solid var(--gs-line); }
+      .grading-margin,.grading-sidebar { border-left: 0; border-top: 1px solid var(--gs-line); }
+      .grading-stamps { order: -1; justify-content: flex-end; gap: 6px; padding: 3px 10px; }
       .grading-rail { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
       .grading-sidebar { grid-template-rows:auto auto auto; }
       .grading-assistant-body { overflow:visible; }
@@ -388,8 +415,16 @@
       #gradingView #gradingAsk { width:44px; }
       #gradingView #gradingFollowup { padding-right:48px; }
       #gradingView button { min-height: 44px; }
-      .grading-toolbar { justify-content: flex-start; }
+      .grading-toolbar { width: max-content; }
+      .grading-pen-palette button { width: clamp(22px,7vw,32px); }
+      .grading-page-actions { margin-left: auto; }
       .grading-empty { padding: 14px; }
+    }
+    @media (max-width: 480px) {
+      .grading-toolbar { display: grid; width: 100%; grid-template-columns: repeat(10,minmax(0,1fr)); gap: 0; padding: 2px; }
+      .grading-toolbar > .grading-divider { display: none; }
+      .grading-toolbar .grading-canvas-action { width: 100%; min-width: 0; }
+      .grading-pen-control { position: static; }
     }
     @media (max-width: 1100px) {
       .app-shell { grid-template-columns: 190px minmax(0,1fr); }
@@ -691,7 +726,11 @@
                 <output id="gradingPageNumber" aria-live="polite">0 / 0</output>
                 <button class="grading-tool" id="gradingNext" type="button" aria-label="下一页" disabled>›</button>
               </div>
-              <button class="grading-tool" id="gradingRemove" type="button" disabled>移除本页</button>
+              <div class="grading-page-actions">
+                <label class="grading-page-score">本页得分<input id="gradingTeacherScore" type="number" min="0" max="100" step="0.5" placeholder="待评" disabled></label>
+                <button class="grading-tool" id="gradingExport" type="button" aria-label="导出本页 PNG" title="导出本页 PNG" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></button>
+                <button class="grading-tool" id="gradingRemove" type="button" aria-label="移除本页" title="移除本页" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18m-13 0V3h8v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></button>
+              </div>
             </div>
             <div class="grading-scroll" id="gradingStage" tabindex="0" aria-label="学生作答画布">
               <div class="grading-mat">
@@ -711,42 +750,65 @@
             </div>
             <div class="grading-canvas-footer">
               <div class="grading-toolbar" role="group" aria-label="画布工具">
-                <button type="button" class="grading-tool" data-tool="view" aria-pressed="true">查看</button>
-                <button type="button" class="grading-tool" data-tool="red" aria-pressed="false"><span class="grading-swatch" style="--swatch:#fc6777" aria-hidden="true"></span>红笔</button>
-                <button type="button" class="grading-tool" data-tool="blue" aria-pressed="false"><span class="grading-swatch" style="--swatch:#81acff" aria-hidden="true"></span>蓝笔</button>
-                <div class="grading-actions" role="group" aria-label="快捷批注">
-                  <button type="button" class="grading-tool grading-mark" data-tool="check" aria-pressed="false" aria-label="正确标记" title="正确">✓</button>
-                  <button type="button" class="grading-tool grading-mark" data-tool="partial" aria-pressed="false" aria-label="部分正确标记" title="部分正确">△</button>
-                  <button type="button" class="grading-tool grading-mark" data-tool="cross" aria-pressed="false" aria-label="错误标记" title="错误">×</button>
+                <button type="button" class="grading-canvas-action" id="gradingZoom" title="放大" aria-label="放大" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12h8m-4-4v8"/></svg></button>
+                <button type="button" class="grading-canvas-action" id="gradingZoomOut" title="缩小" aria-label="缩小" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg></button>
+                <span class="grading-divider" aria-hidden="true"></span>
+                <button type="button" class="grading-canvas-action" data-tool="view" aria-pressed="true" title="查看或平移" aria-label="查看或平移" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12V7a1.5 1.5 0 0 1 3 0v4-6a1.5 1.5 0 0 1 3 0v6-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v5c0 4-2 7-6 7h-1c-2.2 0-3.7-.9-5.2-2.9l-4.2-5.7a1.6 1.6 0 0 1 2.5-2L8 13"/></svg></button>
+                <button type="button" class="grading-canvas-action" data-tool="text" aria-pressed="false" title="文字批注" aria-label="文字批注" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V4h16v3m-8-3v16m-4 0h8"/></svg></button>
+                <div class="grading-pen-control">
+                  <button type="button" class="grading-canvas-action" id="gradingPen" data-tool="pen" aria-pressed="false" aria-expanded="false" aria-controls="gradingPenPalette" title="画笔" aria-label="画笔" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 20 1.2-5.2L16.5 3.5a2.1 2.1 0 0 1 3 3L8.2 17.8 4 20Zm10.6-14.6 3 3M5.2 14.8l3 3"/></svg></button>
+                  <div id="gradingPenPalette" class="grading-pen-palette" role="group" aria-label="画笔粗细和颜色" hidden>
+                    <button type="button" data-width="2" aria-label="极细笔" title="极细笔" aria-pressed="false" style="--dot:3px"></button>
+                    <button type="button" data-width="4" aria-label="细笔" title="细笔" aria-pressed="true" style="--dot:5px"></button>
+                    <button type="button" data-width="6" aria-label="中笔" title="中笔" aria-pressed="false" style="--dot:8px"></button>
+                    <button type="button" data-width="9" aria-label="粗笔" title="粗笔" aria-pressed="false" style="--dot:11px"></button>
+                    <span class="grading-divider" aria-hidden="true"></span>
+                    <button type="button" data-color="#fb140e" aria-label="红色" title="红色" aria-pressed="true" style="--swatch:#fb140e"></button>
+                    <button type="button" data-color="#fd830b" aria-label="橙色" title="橙色" aria-pressed="false" style="--swatch:#fd830b"></button>
+                    <button type="button" data-color="#feeb0a" aria-label="黄色" title="黄色" aria-pressed="false" style="--swatch:#feeb0a"></button>
+                    <button type="button" data-color="#1e75f0" aria-label="蓝色" title="蓝色" aria-pressed="false" style="--swatch:#1e75f0"></button>
+                    <button type="button" data-color="#a500ff" aria-label="紫色" title="紫色" aria-pressed="false" style="--swatch:#a500ff"></button>
+                    <button type="button" data-color="#16d947" aria-label="绿色" title="绿色" aria-pressed="false" style="--swatch:#16d947"></button>
+                    <button type="button" data-color="#000000" aria-label="黑色" title="黑色" aria-pressed="false" style="--swatch:#000000"></button>
+                  </div>
                 </div>
-                <button type="button" class="grading-tool" id="gradingUndo" disabled>撤销一笔</button>
-                <button type="button" class="grading-tool" id="gradingZoom" aria-pressed="false" disabled>放大</button>
-                <label class="grading-page-score">本页得分<input id="gradingTeacherScore" type="number" min="0" max="100" step="0.5" placeholder="待评" disabled></label>
-                <button class="grading-tool" id="gradingExport" type="button" disabled>导出本页 PNG</button>
+                <button type="button" class="grading-canvas-action" data-tool="arrow" aria-pressed="false" title="箭头批注" aria-label="箭头批注" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 19 14-14M11 5h8v8"/></svg></button>
+                <button type="button" class="grading-canvas-action" data-tool="eraser" aria-pressed="false" title="橡皮擦" aria-label="橡皮擦" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3.8 12.6 8.8-8.8a1.8 1.8 0 0 1 2.5 0l5 5a1.8 1.8 0 0 1 0 2.5L12.4 19H8.3l-4.5-4a1.7 1.7 0 0 1 0-2.4Zm3.7-3.7 7.6 7.6M12 19h9"/></svg></button>
+                <span class="grading-divider" aria-hidden="true"></span>
+                <button type="button" class="grading-canvas-action" id="gradingUndo" title="撤销" aria-label="撤销" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h11a6.5 6.5 0 0 1 0 13" transform="translate(0 -2)"/><path d="M7 3 3 7l4 4"/></svg></button>
+                <button type="button" class="grading-canvas-action" id="gradingRedo" title="重做" aria-label="重做" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 7H10a6.5 6.5 0 0 0 0 13m7-17 4 4-4 4"/></svg></button>
+                <button type="button" class="grading-canvas-action" id="gradingFit" title="重置视图，适应画布" aria-label="重置视图，适应画布" disabled>重置</button>
               </div>
               <p class="grading-help" id="gradingToolHint" hidden>选择标记后，点按原稿上的对应位置。</p>
               <p class="notice" id="gradingExportStatus" role="status"></p>
             </div>
           </section>
-          <aside class="grading-rail" aria-label="教师点评">
-            <section aria-labelledby="gradingFeedbackTitle">
-              <h3 id="gradingFeedbackTitle"><label for="gradingFeedback">文字点评</label></h3>
-              <textarea id="gradingFeedback" maxlength="1200" rows="4" autocomplete="off" placeholder="填写给学生的评语…" disabled></textarea>
-              <div class="grading-actions">
-                <button class="grading-tool" id="gradingCopy" type="button" disabled>复制评语</button>
-              </div>
-              <p class="notice" id="gradingCopyStatus" role="status"></p>
-            </section>
-            <section aria-labelledby="gradingVoiceTitle">
-              <h3 id="gradingVoiceTitle">语音点评</h3>
-              <p id="gradingVoiceStatus" class="grading-help" role="status">录音仅在当前网页保留。</p>
-              <audio id="gradingVoicePlayer" aria-label="试听本页语音点评" controls preload="none" hidden></audio>
-              <div class="grading-actions">
-                <button type="button" class="grading-tool" id="gradingVoiceRecord" disabled>开始录音</button>
-                <button type="button" class="grading-tool" id="gradingVoiceRemove" hidden>移除录音</button>
-              </div>
-            </section>
-          </aside>
+          <div class="grading-margin">
+            <aside class="grading-rail" aria-label="教师点评">
+              <section aria-labelledby="gradingFeedbackTitle">
+                <h3 id="gradingFeedbackTitle"><label for="gradingFeedback">文字点评</label></h3>
+                <textarea id="gradingFeedback" maxlength="1200" rows="4" autocomplete="off" placeholder="填写给学生的评语…" disabled></textarea>
+                <div class="grading-actions">
+                  <button class="grading-tool" id="gradingCopy" type="button" disabled>复制评语</button>
+                </div>
+                <p class="notice" id="gradingCopyStatus" role="status"></p>
+              </section>
+              <section aria-labelledby="gradingVoiceTitle">
+                <h3 id="gradingVoiceTitle">语音点评</h3>
+                <p id="gradingVoiceStatus" class="grading-help" role="status">录音仅在当前网页保留。</p>
+                <audio id="gradingVoicePlayer" aria-label="试听本页语音点评" controls preload="none" hidden></audio>
+                <div class="grading-actions">
+                  <button type="button" class="grading-tool" id="gradingVoiceRecord" disabled>开始录音</button>
+                  <button type="button" class="grading-tool" id="gradingVoiceRemove" hidden>移除录音</button>
+                </div>
+              </section>
+            </aside>
+            <div class="grading-stamps" role="group" aria-label="正误标记">
+              <button type="button" data-tool="check" aria-pressed="false" aria-label="正确标记" title="正确" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 5"/></svg></button>
+              <button type="button" data-tool="partial" aria-pressed="false" aria-label="部分正确标记" title="部分正确" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 5m-10 4 7 9"/></svg></button>
+              <button type="button" data-tool="cross" aria-pressed="false" aria-label="错误标记" title="错误" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+            </div>
+          </div>
           <aside class="grading-sidebar" id="gradingAssistant" aria-labelledby="gradingAssistantTitle">
             <div class="grading-assistant-header">
               <div class="grading-assistant-tools">
@@ -819,6 +881,16 @@
             </div>
           </aside>
         </div>
+        <dialog id="gradingTextEditor" aria-labelledby="gradingMarkLabel">
+          <form>
+            <label id="gradingMarkLabel" for="gradingMarkText">文字批注</label>
+            <textarea id="gradingMarkText" rows="3" maxlength="160" required placeholder="输入写在原稿上的批注"></textarea>
+            <div class="grading-actions">
+              <button class="grading-tool" type="button" id="gradingTextCancel">取消</button>
+              <button class="grading-button primary" type="submit">写入原稿</button>
+            </div>
+          </form>
+        </dialog>
       </section>
 
       <footer class="footer">
@@ -1102,17 +1174,20 @@
     const gradingTeacherScore = gradeEl('gradingTeacherScore'), gradingCopyStatus = gradeEl('gradingCopyStatus');
     const gradingFollowup = gradeEl('gradingFollowup');
     const gradingTypes = { 'image/jpeg':'jpg', 'image/png':'png', 'image/webp':'webp' };
-    const gradingPenColors = { red:'#da244a', blue:'#195ccc' };
-    const gradingStamps = { check:['✓','#197948'], partial:['△','#a3570a'], cross:['×','#c42a3f'] };
+    const gradingPen = gradeEl('gradingPen'), gradingPalette = gradeEl('gradingPenPalette');
+    const gradingTextEditor = gradeEl('gradingTextEditor'), gradingMarkText = gradeEl('gradingMarkText');
+    const gradingStamps = { check:'#129540', partial:'#ed861c', cross:'#e84353' };
+    const gradingZoomSteps = [.5, .75, 1, 1.25, 1.5, 2, 3];
+    let gradingInk = gradingPalette.querySelector('[data-color]').dataset.color, gradingWidth = 4;
     let gradingPages = [], gradingPageIndex = -1, gradingImage = null, gradingUrl = '';
     let gradingRequest = null, gradingTool = 'view', gradingStroke = null, gradingZoom = 1;
-    let gradingCursor = null, gradingDrawFrame = 0;
+    let gradingCursor = null, gradingDrawFrame = 0, gradingPan = null, gradingTextAnchor = null;
     let gradingConnectionSequence = 0;
     const gradingConnection = gradeEl('gradingConnection');
     const currentGradingPage = () => gradingPages[gradingPageIndex];
 
     function createGradingPage(file) {
-      return {file, marks:[], result:null, source:null, selected:-1,
+      return {file, marks:[], undo:[], redo:[], result:null, source:null, selected:-1,
         feedback:'', feedbackEdited:false, score:'', question:'',
         conversation:[], settingsChanged:false};
     }
@@ -1139,11 +1214,12 @@
       send.setAttribute('aria-label', send.title);
       gradingFollowup.disabled = gradeEl('gradingNewChat').disabled = busy;
       for (const button of gradeEl('gradingAssistant').querySelectorAll('[data-action]')) button.disabled = busy;
-      gradeEl('gradingZoom').disabled = !drawing;
+      gradeEl('gradingZoom').disabled = !drawing || gradingZoom === gradingZoomSteps.at(-1);
+      gradeEl('gradingZoomOut').disabled = !drawing || gradingZoom === gradingZoomSteps[0];
+      gradeEl('gradingFit').disabled = !drawing;
       gradeEl('gradingExport').disabled = !drawing || busy;
-      gradeEl('gradingZoom').textContent = gradingZoom === 1 ? '放大' : '适应画面';
-      gradeEl('gradingZoom').setAttribute('aria-pressed', String(gradingZoom !== 1));
-      gradeEl('gradingUndo').disabled = !drawing || !page.marks.length;
+      gradeEl('gradingUndo').disabled = !drawing || !page.undo.length;
+      gradeEl('gradingRedo').disabled = !drawing || !page.redo.length;
       gradingView.querySelectorAll('[data-tool]').forEach(button => {
         button.disabled = !drawing;
         button.setAttribute('aria-pressed', String(button.dataset.tool === gradingTool));
@@ -1174,16 +1250,31 @@
       gradingCommandState();
     }
 
+    function showGradingPalette(open) {
+      gradingPalette.hidden = !open;
+      gradingPen.setAttribute('aria-expanded', String(open));
+      gradingPalette.querySelectorAll('button').forEach(option => {
+        const selected = option.dataset.color === gradingInk || Number(option.dataset.width) === gradingWidth;
+        option.setAttribute('aria-pressed', String(selected));
+      });
+    }
+
     function setGradingTool(tool) {
       gradingTool = tool;
-      gradingStroke = gradingCursor = null;
+      gradingStroke = gradingCursor = gradingPan = null;
+      showGradingPalette(false);
       gradingCanvas.classList.toggle('drawing', tool !== 'view');
       gradingMarkers.hidden = tool !== 'view';
       const hint = gradeEl('gradingToolHint');
       hint.hidden = tool === 'view';
-      hint.textContent = tool === 'view' ? '选择标记后，点按原稿上的对应位置。'
-        : gradingPenColors[tool] ? '拖动绘制。键盘可用方向键移动，回车起笔或收笔。'
-        : '在画布上点击盖章，或用方向键定位后按回车。';
+      const hints = {
+        view:'放大后可拖动原稿，或用方向键移动视图。',
+        pen:'拖动绘制。键盘可用方向键移动，回车起笔或收笔。',
+        arrow:'拖动绘制箭头。键盘用回车定起点，方向键移动，再按回车定终点。',
+        text:'点击原稿添加文字，或用方向键定位后按回车。',
+        eraser:'点击要擦除的教师批注，或用方向键定位后按回车。'
+      };
+      hint.textContent = hints[tool] || '在画布上点击盖章，或用方向键定位后按回车。';
       gradingCommandState();
       scheduleGradingDraw();
     }
@@ -1410,6 +1501,8 @@
     }
 
     function showGradingPage(index) {
+      if (gradingTextEditor.open) gradingTextEditor.close();
+      gradingTextAnchor = null;
       releaseGradingPhoto();
       if (gradingPageIndex === -1 && index === 0) gradingPages[0].question = gradingFollowup.value;
       gradingPageIndex = index;
@@ -1512,28 +1605,69 @@
       paintGradingPage(ctx, page, width, height, true);
     }
 
+    // Draw, export and erase against the same geometry in the target canvas's coordinates.
+    function gradingMarkShape(ctx, mark, width, height) {
+      const scale = Math.min(width,height);
+      const px = point => [point[0] * width / 100, point[1] * height / 100];
+      const [x,y] = px(mark.points[0]);
+      if (mark.tool === 'text') {
+        const fontSize = scale * .036, lineHeight = fontSize * 1.3;
+        ctx.font = '600 ' + fontSize + 'px sans-serif';
+        const lines = wrapGradingText(ctx, mark.text, width * .85);
+        const boxWidth = Math.max(...lines.map(line => ctx.measureText(line).width));
+        const boxHeight = lines.length * lineHeight;
+        return { x:Math.max(0,Math.min(x,width-boxWidth)), y:Math.max(0,Math.min(y,height-boxHeight)),
+          boxWidth, boxHeight, lineHeight, lines };
+      }
+      const path = new Path2D();
+      if (gradingStamps[mark.tool]) {
+        const r = scale * .026;
+        if (mark.tool === 'cross') {
+          path.moveTo(x-r,y-r); path.lineTo(x+r,y+r);
+          path.moveTo(x+r,y-r); path.lineTo(x-r,y+r);
+        } else {
+          path.moveTo(x-r,y); path.lineTo(x-r*.3,y+r*.7); path.lineTo(x+r,y-r*.8);
+          if (mark.tool === 'partial') {
+            path.moveTo(x-r*.05,y-r*.65); path.lineTo(x+r*.9,y+r*.6);
+          }
+        }
+        return {path, weight:r*.34};
+      }
+      const weight = scale * mark.width / 1000;
+      path.moveTo(x,y);
+      if (mark.tool === 'arrow' && mark.points.length > 1) {
+        const [tx,ty] = px(mark.points[1]), angle = Math.atan2(ty-y,tx-x);
+        const head = Math.min(Math.hypot(tx-x,ty-y)*.55, Math.max(weight*4,scale*.024));
+        path.lineTo(tx,ty);
+        for (const turn of [-.55,.55]) {
+          path.moveTo(tx,ty); path.lineTo(tx-head*Math.cos(angle+turn),ty-head*Math.sin(angle+turn));
+        }
+      } else if (mark.points.length === 1) {
+        path.lineTo(x+.001,y);
+      } else {
+        for (let i = 1; i < mark.points.length; i++) path.lineTo(...px(mark.points[i]));
+      }
+      return {path, weight};
+    }
+
     function paintGradingPage(ctx, page, width, height, interactive) {
       ctx.drawImage(gradingImage, 0, 0, width, height);
       const fromPercent = ([x,y]) => [x * width / 100, y * height / 100];
+      ctx.save();
+      ctx.lineCap = ctx.lineJoin = 'round';
+      ctx.textBaseline = 'top';
       for (const mark of page.marks) {
-        const [x,y] = fromPercent(mark.points[0]);
-        if (gradingPenColors[mark.tool]) {
-          ctx.strokeStyle = ctx.fillStyle = gradingPenColors[mark.tool];
-          ctx.lineWidth = Math.max(2, Math.min(width,height) * .004);
-          ctx.lineCap = ctx.lineJoin = 'round';
-          ctx.beginPath(); ctx.moveTo(x,y);
-          for (const point of mark.points.slice(1)) ctx.lineTo(...fromPercent(point));
-          ctx.stroke();
-          if (mark.points.length === 1) {
-            ctx.beginPath(); ctx.arc(x,y,ctx.lineWidth / 2,0,Math.PI*2); ctx.fill();
-          }
+        const shape = gradingMarkShape(ctx,mark,width,height);
+        if (shape.path) {
+          ctx.strokeStyle = gradingStamps[mark.tool] || mark.color;
+          ctx.lineWidth = shape.weight;
+          ctx.stroke(shape.path);
         } else {
-          const [symbol,color] = gradingStamps[mark.tool];
-          ctx.save(); ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.font = '700 ' + Math.max(23, Math.min(width,height) * .064) + 'px sans-serif';
-          ctx.fillText(symbol, x,y); ctx.restore();
+          ctx.fillStyle = mark.color;
+          shape.lines.forEach((line,i) => ctx.fillText(line,shape.x,shape.y+i*shape.lineHeight));
         }
       }
+      ctx.restore();
       const notes = page.result?.comments || [];
       notes.forEach((note,index) => {
         if (!note.location) return;
@@ -1795,53 +1929,180 @@
       showGradingPage(Math.min(gradingPageIndex,gradingPages.length-1));
       (currentGradingPage() ? gradingStage : gradeEl('gradingPick')).focus();
     });
-    gradeEl('gradingZoom').addEventListener('click', () => {
-      gradingZoom = gradingZoom === 1 ? 1.7 : 1;
-      if (gradingZoom === 1) gradingStage.scrollTo(0,0);
+    function zoomGradingCanvas(step) {
+      const target = gradingZoomSteps[gradingZoomSteps.indexOf(gradingZoom) + step];
+      gradingZoom = step ? target ?? gradingZoom : 1;
+      if (!step) gradingStage.scrollTo(0,0);
       gradingCommandState();
       scheduleGradingDraw();
-    });
+    }
+    gradeEl('gradingZoom').addEventListener('click', () => zoomGradingCanvas(1));
+    gradeEl('gradingZoomOut').addEventListener('click', () => zoomGradingCanvas(-1));
+    gradeEl('gradingFit').addEventListener('click', () => zoomGradingCanvas(0));
     gradingView.querySelectorAll('[data-tool]').forEach(button => button.addEventListener('click', () => {
+      if (button === gradingPen) {
+        const open = gradingPalette.hidden;
+        setGradingTool('pen');
+        showGradingPalette(open);
+        if (!open) gradingCanvas.focus({preventScroll:true});
+        return;
+      }
       setGradingTool(gradingTool === button.dataset.tool ? 'view' : button.dataset.tool);
-      if (gradingTool !== 'view') gradingCanvas.focus({preventScroll:true});
+      gradingCanvas.focus({preventScroll:true});
     }));
-    gradeEl('gradingUndo').addEventListener('click', () => {
-      const page = currentGradingPage();
-      if (page) page.marks.pop();
-      gradingStroke = null;
+    gradingPalette.addEventListener('click', event => {
+      const choice = event.target.closest('button');
+      if (!choice) return;
+      if (choice.dataset.color) gradingInk = choice.dataset.color;
+      if (choice.dataset.width) gradingWidth = Number(choice.dataset.width);
+      showGradingPalette(true);
+    });
+    function dismissGradingPalette(event) {
+      if (!gradingPalette.hidden && !gradingPalette.contains(event.target) && !gradingPen.contains(event.target)) {
+        showGradingPalette(false);
+      }
+    }
+    document.addEventListener('pointerdown', dismissGradingPalette);
+    document.addEventListener('focusin', dismissGradingPalette);
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !gradingPalette.hidden) {
+        event.preventDefault();
+        showGradingPalette(false);
+        gradingPen.focus();
+      }
+    });
+
+    function recordGradingChange(page, mark, index, added) {
+      if (added) page.marks.splice(index,0,mark);
+      else page.marks.splice(index,1);
+      page.undo.push({mark,index,added});
+      page.redo.length = 0;
       gradingCommandState();
       scheduleGradingDraw();
+    }
+    function replayGradingChange(redo) {
+      const page = currentGradingPage();
+      if (!page) return;
+      const change = (redo ? page.redo : page.undo).pop();
+      if (!change) return;
+      gradingStroke = null;
+      if (change.added === redo) page.marks.splice(change.index,0,change.mark);
+      else page.marks.splice(change.index,1);
+      (redo ? page.undo : page.redo).push(change);
+      gradingCommandState();
+      scheduleGradingDraw();
+    }
+    gradeEl('gradingUndo').addEventListener('click', () => replayGradingChange(false));
+    gradeEl('gradingRedo').addEventListener('click', () => replayGradingChange(true));
+
+    gradeEl('gradingTextCancel').addEventListener('click', () => gradingTextEditor.close());
+    gradingTextEditor.querySelector('form').addEventListener('submit', event => {
+      event.preventDefault();
+      const page = currentGradingPage(), text = gradingMarkText.value.trim();
+      if (!text) { gradingMarkText.focus(); return; }
+      if (page && gradingTextAnchor?.page === page) {
+        const mark = {tool:'text', points:[gradingTextAnchor.point], color:gradingInk, text};
+        recordGradingChange(page, mark, page.marks.length, true);
+      }
+      gradingTextEditor.close();
     });
+    gradingTextEditor.addEventListener('close', () => {
+      if (gradingTextEditor.open) return;
+      gradingTextAnchor = null;
+      gradingMarkText.value = '';
+      if (!gradingView.hidden && currentGradingPage() && gradingTool === 'text') gradingCanvas.focus({preventScroll:true});
+    });
+
     function pointOnGradingCanvas(event) {
       const rect = gradingCanvas.getBoundingClientRect();
       return [Math.max(0,Math.min(100, (event.clientX - rect.left) / rect.width * 100)),
         Math.max(0,Math.min(100, (event.clientY - rect.top) / rect.height * 100))];
     }
+    function eraseGradingMark(page, point) {
+      const {width,height} = gradingCanvas.getBoundingClientRect();
+      const x = point[0] * width / 100, y = point[1] * height / 100;
+      const ctx = gradingContext;
+      ctx.save();
+      ctx.resetTransform();
+      ctx.lineCap = ctx.lineJoin = 'round';
+      const index = page.marks.findLastIndex(mark => {
+        const shape = gradingMarkShape(ctx,mark,width,height);
+        if (shape.path) {
+          ctx.lineWidth = shape.weight + 12;
+          return ctx.isPointInStroke(shape.path,x,y);
+        }
+        return x >= shape.x-5 && x <= shape.x+shape.boxWidth+5 && y >= shape.y-5 && y <= shape.y+shape.boxHeight+5;
+      });
+      ctx.restore();
+      if (index >= 0) recordGradingChange(page,page.marks[index],index,false);
+    }
     function beginGradingMark(point, pointer) {
       const page = currentGradingPage();
-      if (!page || gradingTool === 'view') return;
-      const mark = {tool:gradingTool, points:[point]};
-      page.marks.push(mark);
-      gradingStroke = gradingPenColors[gradingTool] ? {mark,pointer} : null;
-      gradingCommandState();
+      if (!page || !gradingImage?.naturalWidth || gradingTool === 'view') return;
+      if (gradingTool === 'eraser') { eraseGradingMark(page,point); return; }
+      if (gradingTool === 'text') {
+        gradingTextAnchor = {page,point};
+        gradingMarkText.value = '';
+        gradingTextEditor.showModal();
+        gradingMarkText.focus();
+        return;
+      }
+      const mark = {tool:gradingTool, points:[point], color:gradingInk, width:gradingWidth};
+      gradingStroke = ['pen','arrow'].includes(mark.tool) ? {mark,pointer} : null;
+      if (mark.tool !== 'arrow') recordGradingChange(page, mark, page.marks.length, true);
+    }
+    function extendGradingStroke(point) {
+      const mark = gradingStroke.mark;
+      if (mark.tool === 'arrow') {
+        if (mark.points.length === 1) {
+          if (mark.points[0].every((value,i) => value === point[i])) return;
+          const page = currentGradingPage();
+          recordGradingChange(page,mark,page.marks.length,true);
+        }
+        mark.points[1] = point;
+      } else mark.points.push(point);
       scheduleGradingDraw();
     }
     gradingCanvas.addEventListener('pointerdown', event => {
-      if (gradingTool === 'view' || !event.isPrimary || event.button !== 0) return;
+      if (!event.isPrimary || event.button !== 0 || gradingPan || (gradingStroke && gradingStroke.pointer !== 'keyboard')) return;
+      if (gradingTool === 'view') {
+        if (event.pointerType === 'touch') return;
+        gradingPan = { pointer:event.pointerId, x:event.clientX, y:event.clientY,
+          left:gradingStage.scrollLeft, top:gradingStage.scrollTop };
+      }
       gradingCanvas.setPointerCapture(event.pointerId);
       gradingCursor = null;
       beginGradingMark(pointOnGradingCanvas(event),event.pointerId);
     });
     gradingCanvas.addEventListener('pointermove', event => {
-      if (gradingStroke?.pointer !== event.pointerId) return;
-      gradingStroke.mark.points.push(pointOnGradingCanvas(event));
-      scheduleGradingDraw();
+      if (gradingPan?.pointer === event.pointerId) {
+        gradingStage.scrollTo(gradingPan.left+gradingPan.x-event.clientX,gradingPan.top+gradingPan.y-event.clientY);
+      } else if (gradingStroke?.pointer === event.pointerId) extendGradingStroke(pointOnGradingCanvas(event));
     });
-    gradingCanvas.addEventListener('lostpointercapture', () => { gradingStroke = null; });
+    gradingCanvas.addEventListener('pointerup', event => {
+      if (gradingStroke?.pointer === event.pointerId) {
+        const point = pointOnGradingCanvas(event), last = gradingStroke.mark.points.at(-1);
+        if (point[0] !== last[0] || point[1] !== last[1]) extendGradingStroke(point);
+      }
+    });
+    function endGradingPointer(event) {
+      if (gradingPan?.pointer === event.pointerId) gradingPan = null;
+      if (gradingStroke?.pointer === event.pointerId) gradingStroke = null;
+    }
+    gradingCanvas.addEventListener('lostpointercapture', endGradingPointer);
+    gradingCanvas.addEventListener('pointercancel', endGradingPointer);
     gradingCanvas.addEventListener('blur', () => { gradingCursor = gradingStroke = null; scheduleGradingDraw(); });
     gradingCanvas.addEventListener('keydown', event => {
-      if (gradingTool === 'view') return;
+      if ((event.ctrlKey || event.metaKey) && ['z','y'].includes(event.key.toLowerCase())) {
+        event.preventDefault();
+        replayGradingChange(event.key.toLowerCase() === 'y' || event.shiftKey);
+        return;
+      }
       const delta = {ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[event.key];
+      if (gradingTool === 'view') {
+        if (delta) { event.preventDefault(); gradingStage.scrollBy(delta[0]*40,delta[1]*40); }
+        return;
+      }
       if (!delta && !['Enter','Escape'].includes(event.key)) return;
       event.preventDefault();
       if (event.key === 'Escape') { setGradingTool('view'); return; }
@@ -1849,7 +2110,7 @@
       if (delta) {
         const step = event.shiftKey ? 5 : 1;
         gradingCursor = gradingCursor.map((v,i) => Math.max(0,Math.min(100,v + delta[i]*step)));
-        if (gradingStroke?.pointer === 'keyboard') gradingStroke.mark.points.push(gradingCursor);
+        if (gradingStroke?.pointer === 'keyboard') extendGradingStroke(gradingCursor);
       } else if (gradingStroke?.pointer === 'keyboard') gradingStroke = null;
       else beginGradingMark(gradingCursor,'keyboard');
       scheduleGradingDraw();

@@ -7,8 +7,9 @@ const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 function uiFunction(name, context) {
   const start = html.search(new RegExp(`    (?:async )?function ${name}\\(`));
   assert.notEqual(start, -1);
-  const end = start + html.slice(start).search(/\n    (?:(?:async )?function |const |let |document\.|Object\.)/);
-  runInNewContext(html.slice(start, end), context);
+  const signatureAndBody = html.slice(start).match(/^[\s\S]*?\n    \}(?=\r?\n)/);
+  assert.ok(signatureAndBody);
+  runInNewContext(signatureAndBody[0], context);
   return context[name];
 }
 
@@ -38,6 +39,34 @@ test('case changes restore each in-memory text and image draft and move focus to
   context.diagnosisBusy = true;
   button({ id: 'second', name: 'Second', status: 'active' }).click();
   assert.equal(context.selectedDiagnosisId, 'first');
+});
+
+test('undoing an erasure restores the mark in order and a new stroke only clears redo on its own page', () => {
+  const first = { marks: [], undo: [], redo: [] }, second = { marks: [], undo: [], redo: [] };
+  let current = first;
+  const context = { currentGradingPage: () => current, gradingCommandState() {}, scheduleGradingDraw() {} };
+  const record = uiFunction('recordGradingChange', context);
+  const replay = uiFunction('replayGradingChange', context);
+  const pen = { tool: 'pen' }, stamp = { tool: 'partial' }, arrow = { tool: 'arrow' };
+  record(first, pen, 0, true);
+  record(first, stamp, 1, true);
+  record(first, pen, 0, false);
+  replay(false);
+  assert.deepEqual(first.marks, [pen, stamp]);
+  current = second;
+  record(second, arrow, 0, true);
+  replay(false);
+  assert.deepEqual(second.marks, []);
+  current = first;
+  replay(true);
+  assert.deepEqual(first.marks, [stamp]);
+  replay(false);
+  record(first, arrow, 2, true);
+  replay(true);
+  assert.deepEqual(first.marks, [pen, stamp, arrow]);
+  current = second;
+  replay(true);
+  assert.deepEqual(second.marks, [arrow]);
 });
 
 test('binding terminal states revoke the displayed image and key; halted queues stop polling', async () => {
