@@ -3,15 +3,38 @@
 param(
     [ValidateRange(1, 65535)]
     [int] $Port = $(if ($env:LEDU_PREVIEW_PORT) { [int] $env:LEDU_PREVIEW_PORT } else { 8789 }),
+    [switch] $OpenBrowser,
     [Parameter(ValueFromRemainingArguments)]
     [string[]] $Sample = @()
 )
 
 $ErrorActionPreference = 'Stop'
+$workbenchUrl = "http://127.0.0.1:$Port/?grading=workbench"
+
+function Test-WorkbenchReady {
+    $request = [Net.HttpWebRequest]::Create("http://127.0.0.1:$Port/test/ark-samples/chinese-composition.png")
+    $request.Proxy = $null
+    $request.Timeout = 1000
+    $request.AllowAutoRedirect = $false
+    try {
+        $response = $request.GetResponse()
+        try { return $response.ContentType -eq 'image/png' }
+        finally { $response.Close() }
+    } catch [Net.WebException] {
+        if ($_.Exception.Response) { $_.Exception.Response.Close() }
+        return $false
+    }
+}
+
+if ($OpenBrowser -and (Test-WorkbenchReady)) {
+    Start-Process $workbenchUrl
+    return
+}
 $start = [Diagnostics.ProcessStartInfo]::new()
 $start.FileName = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
 $start.WorkingDirectory = Split-Path -Parent $PSScriptRoot
 $start.UseShellExecute = $false
+$start.CreateNoWindow = [bool] $OpenBrowser
 $start.EnvironmentVariables['LEDU_PREVIEW_PORT'] = [string] $Port
 
 $target = [uri] 'https://ark.cn-beijing.volces.com/api/v3/responses'
@@ -38,6 +61,20 @@ foreach ($name in $Sample) {
 }
 $start.Arguments = $nodeArgs -join ' '
 $server = [Diagnostics.Process]::Start($start)
+if ($OpenBrowser) {
+    try {
+        $deadline = [DateTime]::UtcNow.AddSeconds(15)
+        do {
+            if (Test-WorkbenchReady) {
+                Start-Process $workbenchUrl
+                return
+            }
+            if ($server.HasExited) { break }
+            Start-Sleep -Milliseconds 250
+        } while ([DateTime]::UtcNow -lt $deadline)
+        throw "Workbench startup failed on port $Port. Check Node.js, .dev.vars and port availability."
+    } finally { $server.Dispose() }
+}
 try {
     Wait-Process -InputObject $server
     if ($server.ExitCode -ne 0) { throw "The Ark preview exited with code $($server.ExitCode)." }
