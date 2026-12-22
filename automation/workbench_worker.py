@@ -19,12 +19,14 @@ from urllib.parse import urlsplit
 
 from .workbench_execution import (
     OUTPUT_ERROR, Cancelled, Codex, Demo, ExecutorOffline, IsolatedHost, TaskError,
-    collect, prepare, validate_options,
+    collect, prepare, resolve_options,
 )
 
 
 BASE = "/api/workbench/worker/"
 HEARTBEAT = 5
+MODEL_REFRESH = 30 * 60
+MODEL_RETRY = 60
 RENEW = 20
 LEASE_MARGIN = 75
 REQUEST_TIMEOUT = 12
@@ -130,11 +132,13 @@ class Site:
             conn.close()
 
     def post(self, action, payload):
-        return self.request(action, json.dumps(payload).encode(), {"Content-Type": "application/json"})
+        return self.request(action, json.dumps(payload, ensure_ascii=False).encode(), {"Content-Type": "application/json"})
 
-    def heartbeat(self, ready, models=()):
-        self.post("heartbeat", {"ready": ready, "demo": self.demo,
-                                "models": list(models) if ready and not self.demo else []})
+    def heartbeat(self, ready, catalog=None):
+        data = {"ready": ready, "demo": self.demo}
+        if ready:
+            data["catalog"] = catalog or []
+        self.post("heartbeat", data)
 
     def download(self, lease, item, target):
         target.seek(0)
@@ -171,6 +175,26 @@ class Lease:
         raise Cancelled
 
 
+def refresh_catalog(executor, root, stop):
+    try:
+        executor.refresh_models(root, stop.is_set)
+        return True
+    except ExecutorOffline:
+        stop.set()
+        return False
+    except Exception:
+        # Discovery is optional during an outage. Never forward CLI diagnostics
+        # or replace a complete snapshot with a partial or failed response.
+        return False
+
+
+def watch_catalog(executor, root, stop):
+    # A slow app-server must never block the 5 s heartbeat or a lease renewal.
+    delay = MODEL_REFRESH
+    while not stop.wait(delay):
+        delay = MODEL_REFRESH if refresh_catalog(executor, root, stop) else MODEL_RETRY
+
+
 def monitor(site, executor, stop, current):
     """Report readiness even while a document is rendering or a transfer stalls."""
     while not stop.wait(HEARTBEAT):
@@ -178,7 +202,7 @@ def monitor(site, executor, stop, current):
             stop.set()
             break
         try:
-            site.heartbeat(True, executor.models)
+            site.heartbeat(True, executor.catalog)
         except Unavailable:
             pass
         except Rejected:
@@ -285,8 +309,7 @@ def process(site, executor, root, job, lease):
             lease.retry(lambda: site.download(lease, item, target))
 
         try:
-            model, effort = job.get("model", "default"), job.get("effort", "default")
-            validate_options(executor.models, model, effort)
+            model, effort = resolve_options(executor.catalog, job.get("model", "default"), job.get("effort", "default"))
             messages = prepare(job["messages"], task, load, lease.cancelled, demo=executor.demo)
             # A deletion during download revokes the lease. Verify again before
             # passing any material to an executor, including text-only requests.
@@ -310,22 +333,35 @@ def run(site, executor, stop, once=False):
     with workspace(site) as root:
         if not executor.ready(root):
             return 2
+        if not executor.demo:
+            # Do not claim against stale state left on the site by a previous
+            # process. Retry cold-start discovery without human intervention.
+            while not stop.is_set() and not refresh_catalog(executor, root, stop):
+                with contextlib.suppress(Unavailable):
+                    site.heartbeat(False)
+                if once or stop.wait(MODEL_RETRY):
+                    return 1
+                if not executor.ready(root):
+                    return 2
         current = None
         while not stop.is_set():
             try:
-                site.heartbeat(True, executor.models)
+                site.heartbeat(True, executor.catalog)
                 break
             except Unavailable:
                 if once or stop.wait(3):
                     return 1
-        watcher = threading.Thread(target=monitor, args=(site, executor, stop, lambda: current), daemon=True)
-        watcher.start()
+        watchers = [threading.Thread(target=monitor, args=(site, executor, stop, lambda: current), daemon=True)]
+        if not executor.demo and not once:
+            watchers.append(threading.Thread(target=watch_catalog, args=(executor, root, stop), daemon=True))
+        for watcher in watchers:
+            watcher.start()
         try:
             while not stop.is_set():
                 if not executor.available():
                     return 2
                 try:
-                    job = site.post("claim", {})["job"]
+                    job = site.post("claim", {})["job"] if executor.catalog else None
                     if job is not None:
                         current = Lease(job, stop)
                         process(site, executor, root, job, current)
@@ -348,7 +384,8 @@ def run(site, executor, stop, once=False):
                     break
         finally:
             stop.set()
-            watcher.join()
+            for watcher in watchers:
+                watcher.join()
             with contextlib.suppress(Rejected, Unavailable):
                 site.heartbeat(False)
     return 0

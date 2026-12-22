@@ -10,6 +10,7 @@ const lastTurn = `SELECT t.id,t.title,t.pinned,t.project_id,j.seq,j.request_id,j
   JOIN workbench_jobs j ON j.seq=(SELECT MAX(seq) FROM workbench_jobs WHERE thread_id=t.id)
   WHERE t.user_id=?1`;
 const publicStatus = status => active(status) ? 'processing' : status;
+const projectView = row => ({ id: row.id, name: row.name, pinned: !!row.pinned });
 const threadView = row => ({
   id: row.id, title: row.title, pinned: !!row.pinned, project_id: row.project_id,
   request_id: row.request_id, updated_at: iso(row.updated_ms), status: publicStatus(row.status)
@@ -33,10 +34,10 @@ async function list(db, userId, url) {
   const page = { threads: results.slice(0, 30).map(threadView), next_cursor: results.length > 30 ? String(results[29].seq) : null };
   if (!search && !url.searchParams.has('cursor')) {
     const { results: projects } = await statement(db,
-      'SELECT id,name FROM workbench_projects WHERE user_id=?1 ORDER BY rowid DESC', userId).all();
+      'SELECT id,name,pinned FROM workbench_projects WHERE user_id=?1 ORDER BY pinned DESC,rowid DESC', userId).all();
     const { results: organized } = await statement(db,
       lastTurn + ' AND (t.pinned=1 OR t.project_id IS NOT NULL) ORDER BY j.seq DESC', userId).all();
-    page.projects = projects;
+    page.projects = projects.map(projectView);
     page.pinned = organized.filter(row => row.pinned).map(threadView);
     page.grouped = organized.filter(row => row.project_id).map(threadView);
   }
@@ -60,13 +61,18 @@ async function project(db, userId, request, id) {
     return json({ ok: true });
   }
   if (method !== (id ? 'PATCH' : 'POST')) return missing();
-  const name = label((await readBody(request, false)).name);
-  const key = id || crypto.randomUUID();
-  const saved = await statement(db, id
-    ? 'UPDATE OR IGNORE workbench_projects SET name=?3 WHERE id=?1 AND user_id=?2'
-    : 'INSERT OR IGNORE INTO workbench_projects(id,user_id,name) VALUES(?1,?2,?3)', key, userId, name).run();
-  if (!saved.meta.changes) return bad('已有同名项目，请换一个名称。', 409);
-  return json({ project: { id: key, name } });
+  const data = await readBody(request, false);
+  if (!Object.keys(data).length || Object.keys(data).some(k => !['name','pinned'].includes(k)) ||
+      ('pinned' in data && typeof data.pinned !== 'boolean')) return bad('项目设置无效。');
+  const name = id && !('name' in data) ? null : label(data.name);
+  const pinned = 'pinned' in data ? Number(data.pinned) : null;
+  const saved = await one(db, id
+    ? `UPDATE OR IGNORE workbench_projects SET name=COALESCE(?3,name),pinned=COALESCE(?4,pinned)
+       WHERE id=?1 AND user_id=?2 RETURNING id,name,pinned`
+    : `INSERT OR IGNORE INTO workbench_projects(id,user_id,name,pinned)
+       VALUES(?1,?2,?3,COALESCE(?4,0)) RETURNING id,name,pinned`, id || crypto.randomUUID(), userId, name, pinned);
+  if (!saved) return bad('已有同名项目，请换一个名称。', 409);
+  return json({ project: projectView(saved) });
 }
 
 async function editThread(db, userId, id, request) {
@@ -91,6 +97,20 @@ async function receipt(db, userId, requestId) {
   return deleted ? bad('该请求已删除。', 410) : null;
 }
 
+function resolveSelection(available, model, effort) {
+  if (available.catalog) {
+    const selected = available.catalog.find(item => model === 'default' ? item.is_default : item.id === model);
+    if (!selected || (effort !== 'default' && !selected.efforts.includes(effort))) return null;
+    // Bind defaults at submission time so a subsequent sync cannot retarget a queued task.
+    return { model: selected.id, effort: effort === 'default' ? selected.default_effort : effort };
+  }
+  if (!['default', ...available.models].includes(model) ||
+      !['default','low','medium','high','xhigh'].includes(effort)) return null;
+  return { model, effort };
+}
+
+const invalidSelection = () => bad('所选模型或推理强度不可用，请重新选择。');
+
 async function accept({ request, env }, userId) {
   const db = env.DB;
   const form = await readBody(request, true);
@@ -106,9 +126,9 @@ async function accept({ request, env }, userId) {
   if (!available.online) return offline();
   const projectId = form.get('project_id') || null;
   if (projectId && (existing || !await hasProject(db, userId, projectId))) return missing();
-  const model = form.get('model') || 'default', effort = form.get('effort') || 'default';
-  if (!['default', ...available.models].includes(model) ||
-      !['default','low','medium','high','xhigh'].includes(effort)) return bad('所选模型或推理强度不可用，请重新选择。');
+  const selection = resolveSelection(available, form.get('model') ?? 'default', form.get('effort') ?? 'default');
+  if (!selection || form.getAll('model').length > 1 || form.getAll('effort').length > 1) return invalidSelection();
+  const { model, effort } = selection;
   const threadId = existing || crypto.randomUUID();
   if (existing) {
     const thread = await one(db, lastTurn + ' AND t.id=?2', userId, threadId);
@@ -133,7 +153,10 @@ async function accept({ request, env }, userId) {
   } catch {
     const saved = await receipt(db, userId, requestId);
     if (saved) return saved;
-    if (!(await service(env)).online) return offline();
+    const latest = await service(env);
+    if (!latest.online) return offline();
+    const current = resolveSelection(latest, model, effort);
+    if (!current || current.model !== model || current.effort !== effort) return invalidSelection();
     if (existing) {
       const thread = await one(db, lastTurn + ' AND t.id=?2', userId, threadId);
       if (!thread) return missing();

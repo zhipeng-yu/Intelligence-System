@@ -26,6 +26,14 @@ from automation import workbench_files as files
 from automation import workbench_worker as worker
 
 
+TEST_MODELS = [
+    {"id": "test-model.1", "name": "测试 A", "efforts": ["low", "xhigh", "ultra"],
+     "default_effort": "xhigh", "is_default": True},
+    {"id": "test-model.2", "name": "测试 B", "efforts": ["medium"],
+     "default_effort": "medium", "is_default": False},
+]
+
+
 def picture(color="red", fmt="PNG"):
     output = io.BytesIO()
     Image.new("RGB", (123, 78), color).save(output, format=fmt)
@@ -213,29 +221,99 @@ class WorkbenchTransport(unittest.TestCase):
         with self.assertRaises(ValueError):
             worker.Lease(job, threading.Event())
 
-    def test_models_only_from_managed_policy_and_default_does_not_override_cli(self):
+    def test_only_catalog_pairs_are_permitted_and_heartbeat_does_not_clear_on_shutdown(self):
         key = secrets.token_urlsafe(32)
         for demo in (True, False):
             site = worker.Site("http://127.0.0.1:8000" if demo else "https://test.invalid", key, demo)
             with patch.object(site, "post") as call:
-                site.heartbeat(True, ("test-model",))
-                self.assertEqual(call.call_args.args[1]["models"], [] if demo else ["test-model"])
+                site.heartbeat(True, TEST_MODELS)
+                self.assertEqual(call.call_args.args[1], {"demo": demo, "ready": True, "catalog": TEST_MODELS})
                 site.heartbeat(False)
-                self.assertEqual(call.call_args.args[1]["models"], [])
-        for model, effort in (("--other", "low"), ("test-model", "high\nextra"),
-                              ("test model", "medium"), ("unapproved", "xhigh"), ("default", 42)):
+                self.assertEqual(call.call_args.args[1], {"demo": demo, "ready": False})
+        for model, effort in (("--other", "low"), ("test-model.1", "high\nextra"),
+                              ("test model", "medium"), ("unapproved", "xhigh"), ("default", 42),
+                              ("test-model.2", "ultra"), ("test-model.1", "medium"),
+                              ("test-model.1", "default")):
             with self.assertRaises(execution.TaskError):
-                execution.validate_options(("test-model",), model, effort)
+                execution.resolve_options(TEST_MODELS, model, effort)
         with tempfile.TemporaryDirectory() as tmp:
             host = execution.IsolatedHost()
             runner = execution.Codex(host)
             with patch.object(runner, "ready", return_value=True), \
                     patch.object(host, "authorized_and_isolated", return_value=True), \
                     patch.object(host, "run", return_value=b'{"content":"ok","files":[]}') as command:
+                with self.assertRaises(execution.TaskError):
+                    runner.execute(Path(tmp), [], lambda: False)
+                command.assert_not_called()
+                host._discovered = TEST_MODELS
                 runner.execute(Path(tmp), [], lambda: False)
                 argv = command.call_args.args[1]
-                self.assertNotIn("--model", argv)
-                self.assertNotIn("-c", argv)
+                self.assertEqual(argv[argv.index("--model") + 1], "test-model.1")
+                self.assertIn('model_reasoning_effort="xhigh"', argv)
+                host._discovered = [dict(TEST_MODELS[0], efforts=[], default_effort="default")]
+                runner.execute(Path(tmp), [], lambda: False)
+                self.assertNotIn("-c", command.call_args.args[1])
+
+    def test_retry_discovery_on_startup_before_accepting_work(self):
+        with endpoint(None, None) as (site, events, _):
+            executor = Mock(demo=False, catalog=TEST_MODELS)
+            executor.refresh_models.side_effect = [TimeoutError(), None]
+            stop = threading.Event()
+            def claim(action, body):
+                self.assertEqual(executor.refresh_models.call_count, 2)
+                stop.set()
+                return {"job": None}
+            with patch.object(worker, "MODEL_RETRY", 0.01), patch.object(site, "heartbeat") as beat, \
+                    patch.object(site, "post", side_effect=claim):
+                self.assertEqual(worker.run(site, executor, stop), 0)
+            self.assertEqual([call.args for call in beat.call_args_list], [(False,), (True, TEST_MODELS), (False,)])
+
+    def test_refresh_interval_and_retry_preserve_previous_catalog_until_complete(self):
+        host = execution.IsolatedHost()
+        host.profile = Path("synthetic")
+        executor = execution.Codex(host)
+        updated = [dict(TEST_MODELS[1], is_default=True)]
+        delays = []
+        previous = []
+        stop = Mock()
+        stop.is_set.return_value = False
+        def wait(seconds):
+            delays.append(seconds)
+            previous.append(executor.catalog)
+            return len(delays) == 4
+        stop.wait.side_effect = wait
+        with tempfile.TemporaryDirectory() as tmp, patch.object(host, "authorized_and_isolated", return_value=True), \
+                patch.object(host, "signed_in", return_value=True), \
+                patch.object(execution, "discover", side_effect=[TEST_MODELS, TimeoutError, [], updated]):
+            self.assertTrue(worker.refresh_catalog(executor, tmp, stop))
+            worker.watch_catalog(executor, tmp, stop)
+            self.assertEqual(delays, [1800, 60, 60, 1800])
+            self.assertEqual(previous, [TEST_MODELS, TEST_MODELS, TEST_MODELS, updated])
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_signed_out_refresh_stops_claims_without_publishing_a_builtin_catalog(self):
+        host = execution.IsolatedHost()
+        host._discovered = TEST_MODELS
+        stop = threading.Event()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(host, "signed_in", return_value=False), \
+                patch.object(execution, "discover") as discover:
+            self.assertFalse(worker.refresh_catalog(execution.Codex(host), tmp, stop))
+            discover.assert_not_called()
+            self.assertTrue(stop.is_set())
+            self.assertEqual(host.catalog, TEST_MODELS)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_removed_selection_never_executes_or_downloads_teacher_files(self):
+        job, data = job_with_image()
+        job.update(model="test-model.2", effort="ultra")
+        with endpoint(job, data) as (site, events, uploads):
+            executor = execution.Demo()
+            executor.catalog = TEST_MODELS
+            with patch.object(executor, "execute") as run:
+                self.assertEqual(worker.run(site, executor, threading.Event(), once=True), 0)
+                run.assert_not_called()
+            self.assertNotIn("download", events)
+            self.assertEqual(parts(uploads[0])["content"].decode(), execution.OPTION_ERROR)
 
     def test_full_5000_mib_stream_counter_never_allocates_a_whole_file(self):
         # A virtual response and counting destination exercise every read/write
@@ -364,6 +442,15 @@ class WorkbenchExecution(unittest.TestCase):
                         {"approved_until": 200}, {"approved_until": "201"}):
             self.assertFalse(host.permits({**policy, **changes}, "test-id", 200))
         self.assertFalse(execution.IsolatedHost().permits(policy, "test-id", 200))
+        host._discovered = TEST_MODELS
+        self.assertEqual(host.catalog, TEST_MODELS)
+        host.models = ()
+        self.assertEqual(host.catalog, TEST_MODELS[:1])
+        host.models = ("test-model.2", "not-installed")
+        self.assertEqual(host.catalog, [dict(TEST_MODELS[1], is_default=True)])
+        host.models = ("removed",)
+        self.assertEqual(host.catalog, [])
+        self.assertFalse(TEST_MODELS[1]["is_default"])
         if os.name == "nt":
             path = self.root / "synthetic.txt"
             path.write_text("test")
@@ -375,6 +462,7 @@ class WorkbenchExecution(unittest.TestCase):
         host.profile = self.root / "private-test"
         host.profile.mkdir()
         host.models = ("test-model.1",)
+        host._discovered = TEST_MODELS
         host.command = (sys.executable, "-I", "-B", "-c", """
 import json, os, pathlib, sys
 assert 'WORKBENCH_WORKER_KEY' not in os.environ and 'OPENAI_API_KEY' not in os.environ

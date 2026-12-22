@@ -624,16 +624,20 @@
     .wb-tools .wb-icon { height: 34px; width: 34px; }
     #wbAdd { color: var(--ink); }
     #wbAdd svg { width: 23px; height: 23px; }
-    #wbLimit, #wbPrivacy { font-size: 12px; color: var(--ink-soft); }
-    #wbPrivacy { margin: 9px 0 0; text-align: center; }
     #wbSend { background: #101113; border-radius: 50%; color: white; margin-left: 2px; }
     #wbSend:hover:not(:disabled) { background: #434449; color: white; }
     #wbSend:disabled { opacity: .38; }
-    #wbOptions { max-width: 38%; height: 34px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 8px; font-size: 13px; }
-    #wbEffortLabel { color: #696e74; margin-left: 5px; }
-    #wbPrivacy { color: #777d86; font-size: 11px; }
-    .wb-pop { position: absolute; bottom: calc(100% + 7px); z-index: 4; display: grid; gap: 3px; max-height: min(370px,53dvh); overflow-y: auto; width: min(282px,100%); padding: 7px; background: white; border: 1px solid #e5e7ea; border-radius: 17px; box-shadow: 0 8px 36px #1523371f; text-align: left; font-size: 14px; }
-    #wbChoices { right: 0; }
+    #wbOptions { display: flex; align-items: center; column-gap: 6px; max-width: 45%; height: 34px; white-space: nowrap; padding: 0 8px; font-size: 13px; }
+    #wbOptions span { overflow: hidden; text-overflow: ellipsis; }
+    #wbEffortLabel { flex: none; max-width: 45%; color: #696e74; }
+    #wbEffortLabel:empty { display: none; }
+    .wb-pop { position: absolute; bottom: calc(100% + 7px); z-index: 4; display: grid; gap: 3px; max-height: min(430px,var(--wb-room,53dvh)); overflow-y: auto; width: min(294px,100%); padding: 7px; background: white; border: 1px solid #e5e7ea; border-radius: 17px; box-shadow: 0 8px 36px #1523371f; text-align: left; font-size: 14px; }
+    .wb-pop.wb-below { bottom: auto; top: calc(100% + 7px); }
+    #wbChoices { right: 0; max-height: min(560px,var(--wb-room,53dvh)); overscroll-behavior: contain; }
+    .wb-choice-group { display: grid; gap: 2px; overflow-y: auto; min-height: 40px; scrollbar-width: thin; }
+    #wbChoices button:focus-visible { outline-offset: -2px; outline-width: 2px; }
+    #wbChoices .wb-default { flex: none; color: var(--ink-soft); font-size: 12px; }
+    #wbChoices .wb-choice-group + small { border-top: 1px solid #edf0f2; margin-top: 3px; padding-top: 8px; }
     #wbAttach { left: 0; }
     #workbenchView .wb-pop button { display: flex; align-items: center; gap: 10px; padding: 8px 10px; text-align: left; overflow-wrap: anywhere; }
     #workbenchView .wb-pop button:is(:hover,[aria-pressed=true]) { background: #f2f4f6; }
@@ -678,7 +682,8 @@
     #wbDrafts .wb-file { flex: none; width: min(235px,96%); padding: 6px; margin: 0; }
     #wbDrafts .wb-file-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     #wbDrafts img, #wbDrafts .wb-format { width: 38px; height: 40px; }
-    #wbOffline, #wbNotice:not(:empty) { margin: 0 0 8px; font-size: 13px; }
+    #wbOffline, #wbModelNotice, #wbNotice:not(:empty) { margin: 0 0 8px; font-size: 13px; }
+    #wbModelNotice { color: var(--red-dark); }
     #wbNotice { color: var(--red-dark); overflow-wrap: anywhere; max-height: 5em; overflow-y: auto; }
     #wbConfirm { width: min(400px,calc(100% - 32px)); }
     #wbConfirm h2 { font-size: 19px; }
@@ -708,7 +713,6 @@
       .wb-compose { padding-block: 10px max(8px,env(safe-area-inset-bottom)); }
       #workbenchView[data-empty]::after { flex: .47; }
       #wbForm { padding: 6px; border-radius: 24px; }
-      #wbPrivacy { font-size: 11px; margin-top: 7px; }
       .wb-icon { width: 40px; height: 40px; }
       #wbLimit { font-size: 11px; }
       .wb-tools { gap: 1px; }
@@ -1174,6 +1178,7 @@
         <div class="wb-compose wb-column">
           <h3 id="wbWelcome"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3c0 6 3 9 9 9-6 0-9 3-9 9 0-6-3-9-8-9 5 0 8-3 8-9ZM19 2v6M16 5h6"/></svg>今天想完成什么？</h3>
           <div id="wbOffline" role="status" hidden>当前服务离线</div>
+          <div id="wbModelNotice" role="status" hidden></div>
           <div id="wbNotice" role="status"></div>
           <div class="wb-upload" id="wbTransfer" hidden><span id="wbProgressText" role="status"></span><progress id="wbProgress" aria-label="上传进度"></progress><button id="wbStop" type="button">取消上传</button></div>
           <form id="wbForm">
@@ -1182,8 +1187,8 @@
               <input type="file" id="wbFiles" multiple hidden>
               <input type="file" id="wbCamera" accept="image/png,image/jpeg,image/webp" capture="environment" hidden>
               <button type="button" id="wbAdd" class="wb-icon" aria-label="添加附件" aria-controls="wbAttach" aria-expanded="false" title="添加附件"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg></button>
-              <textarea id="wbInput" rows="1" aria-label="消息内容" aria-describedby="wbPrivacy wbLimit" placeholder="询问 Codex" maxlength="20000" autocomplete="off"></textarea>
-              <button type="button" id="wbOptions" aria-controls="wbChoices" aria-expanded="false" aria-label="选择模型和推理强度"><span id="wbModelLabel">Codex</span><span id="wbEffortLabel">默认</span></button>
+              <textarea id="wbInput" rows="1" aria-label="消息内容" aria-describedby="wbLimit" placeholder="询问 Codex" maxlength="20000" autocomplete="off"></textarea>
+              <button type="button" id="wbOptions" aria-controls="wbChoices" aria-expanded="false" aria-label="选择模型和推理强度" aria-describedby="wbModelLabel wbEffortLabel"><span id="wbModelLabel">Codex</span><span id="wbEffortLabel">默认</span></button>
               <button type="submit" class="wb-icon" id="wbSend" aria-label="发送" title="发送" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
             </div>
             <div id="wbAttach" class="wb-pop" role="group" aria-label="附件来源" hidden>
@@ -1194,7 +1199,6 @@
             </div>
             <div id="wbChoices" class="wb-pop" role="group" aria-label="模型和推理强度" hidden></div>
           </form>
-          <p id="wbPrivacy">对话与文件会保存在你的账号下，请先遮挡学生姓名等个人信息。</p>
         </div>
       </section>
 
@@ -3344,8 +3348,36 @@
       return invalid ? '暂不支持“' + invalid.name + '”。可添加 ' + limits.extensions.join('、') + ' 文件。' : '';
     }
 
+    function workbenchEffortLabel(effort) {
+      const labels = { default: '默认', none: '关闭', minimal: '极低', low: '低', medium: '中',
+        high: '高', xhigh: '最高', max: 'Max', persistent: 'Persistent', ultra: 'Ultra' };
+      return Object.hasOwn(labels, effort) ? labels[effort] : effort;
+    }
+
+    function workbenchModelChoice({ status, model, effort }) {
+      // A legacy worker only reports model IDs. An explicit empty catalog on a
+      // newer worker means there is nothing available, even for default tasks.
+      const models = status?.catalog ?? ['default', ...(status?.models || [])].map(id => ({
+        id, name: id === 'default' ? 'Codex 默认模型' : id, is_default: id === 'default',
+        efforts: ['default', 'low', 'medium', 'high', 'xhigh'], default_effort: 'default'
+      }));
+      const selected = models.find(item => model ? item.id === model : item.is_default);
+      const level = effort ?? selected?.default_effort;
+      const valid = selected && (selected.efforts.length ? selected.efforts.includes(level) : level === 'default');
+      const error = !models.length ? '暂无可用模型，正在等待本机同步。'
+        : !selected ? '所选模型已不可用，请重新选择。'
+        : !valid ? '所选推理强度已不可用，请重新选择。' : '';
+      return { models, selected, level, error };
+    }
+
+    function chooseWorkbenchModel(state, selected) {
+      if (state.model !== selected.id || !selected.efforts.includes(state.effort)) state.effort = selected.default_effort;
+      state.model = selected.id;
+    }
+
     function workbenchCanSend(state, draft) {
       return Boolean(state.status?.online && !state.checking && !state.posting && !state.deleting &&
+        !workbenchModelChoice(state).error &&
         (!state.id || (state.detail && state.detail.thread.status !== 'processing')) &&
         (draft.text.trim() || draft.files.length));
     }
@@ -3440,7 +3472,9 @@
           if (received) return received;
         } else {
           draft.requestId = '';
-          if (body.has('upload_ids') && [400,404,410].includes(error.status)) draft.staged.clear();
+          // A model may disappear during a large upload. A selection error
+          // leaves the staged IDs valid for a retry with another model.
+          if (body.has('upload_ids') && [404,410].includes(error.status)) draft.staged.clear();
         }
         throw error;
       }
@@ -3499,7 +3533,9 @@
         if (item.project_id) projects.get(item.project_id)?.push(item);
         else if (!item.pinned && owner.recentIds.has(item.id)) recent.push(item);
       }
-      return { pinned, recent, projects };
+      const pinnedProjects = owner.projects.filter(project => project.pinned);
+      const otherProjects = owner.projects.filter(project => !project.pinned);
+      return { pinned, recent, projects, pinnedProjects, otherProjects };
     }
 
     function workbenchDraftProject(owner, projectId) {
@@ -3607,7 +3643,6 @@
 
       function notice(text = '') { el('Notice').textContent = text; }
 
-      const efforts = { default: '默认', low: '低', medium: '中', high: '高', xhigh: '最高' };
       const popupButtons = { Attach: 'Add', Choices: 'Options' };
       function closePopups(focus = false) {
         for (const [id, trigger] of Object.entries(popupButtons)) {
@@ -3616,42 +3651,107 @@
           el(trigger).setAttribute('aria-expanded', 'false');
         }
       }
+      function fitPopup(panel) {
+        const area = view.getBoundingClientRect(), anchor = el('Form').getBoundingClientRect();
+        const viewport = window.visualViewport;
+        const above = anchor.top - Math.max(area.top, viewport?.offsetTop || 0);
+        const below = Math.min(area.bottom, viewport ? viewport.offsetTop + viewport.height : innerHeight) - anchor.bottom;
+        panel.classList.toggle('wb-below', below > above);
+        panel.style.setProperty('--wb-room', Math.max(0, Math.floor(Math.max(above, below)) - 16) + 'px');
+      }
+      function refitMenus() {
+        for (const id of Object.keys(popupButtons)) if (!el(id).hidden) fitPopup(el(id));
+      }
+      window.addEventListener('resize', refitMenus);
+      window.visualViewport?.addEventListener('resize', refitMenus);
       function togglePopup(id) {
         const open = el(id).hidden;
         closePopups();
         if (!open) return;
-        if (id === 'Choices') {
-          const panel = el(id);
-          panel.replaceChildren(node('small', '模型'));
-          const option = (key, value, label) => {
-            const button = node('button', label);
-            button.type = 'button';
-            button.setAttribute('aria-label', label);
-            button.setAttribute('aria-pressed', String((state[key] || 'default') === value));
-            button.addEventListener('click', () => {
-              if (state.posting) return;
-              state[key] = value;
-              syncComposer();
-              closePopups(true);
-            });
-            panel.append(button);
-          };
-          option('model', 'default', 'Codex 默认模型');
-          for (const model of state.status?.models || []) option('model', model, model);
-          panel.append(node('small', '推理强度'));
-          for (const [value, label] of Object.entries(efforts)) option('effort', value, label);
-          if (state.status?.demo) panel.append(node('small', '演示只验证选项传递，使用固定样例。'));
-        }
         el(id).hidden = false;
         el(popupButtons[id]).setAttribute('aria-expanded', 'true');
-        el(id).querySelector('button').focus({ preventScroll: true });
+        if (id === 'Choices') syncComposer('model');
+        else {
+          fitPopup(el(id));
+          el(id).querySelector('button').focus({ preventScroll: true });
+        }
       }
-      function syncComposer() {
-        if (!state) return;
-        const model = state.model && state.model !== 'default' ? state.model : 'Codex';
-        el('ModelLabel').textContent = model;
-        el('EffortLabel').textContent = efforts[state.effort || 'default'];
-        el('Options').title = model + ' · 推理强度 ' + el('EffortLabel').textContent;
+      function renderChoices({ models, selected }, focusGroup) {
+        const panel = el('Choices');
+        const previous = panel.contains(document.activeElement) ? document.activeElement.dataset.choice : null;
+        // Keep focus inside the form as the old option nodes are replaced.
+        if (previous) el('Options').focus({ preventScroll: true });
+        panel.replaceChildren();
+        function section(label) {
+          const group = node('div', '', 'wb-choice-group');
+          group.setAttribute('role', 'group');
+          group.setAttribute('aria-label', label);
+          panel.append(node('small', label), group);
+          return group;
+        }
+        function option(group, key, value, label, isDefault, choose) {
+          const button = node('button', label);
+          button.type = 'button';
+          button.dataset.choice = key + '-' + value;
+          button.setAttribute('aria-label', label);
+          button.setAttribute('aria-pressed', String(state[key] === value));
+          if (isDefault && state.status.catalog) button.append(node('span', '默认', 'wb-default'));
+          button.addEventListener('click', () => {
+            if (state.posting) return;
+            choose();
+            updateControls();
+          });
+          group.append(button);
+        }
+        const modelGroup = section('模型');
+        for (const model of models) {
+          option(modelGroup, 'model', model.id, model.name, model.is_default, () => {
+            chooseWorkbenchModel(state, model);
+            if (!model.efforts.length) closePopups(true);
+            syncComposer('effort');
+          });
+        }
+        let effortGroup;
+        if (selected?.efforts.length) {
+          effortGroup = section('推理强度');
+          for (const value of selected.efforts) {
+            option(effortGroup, 'effort', value, workbenchEffortLabel(value), value === selected.default_effort, () => {
+              state.effort = value;
+              closePopups(true);
+              syncComposer();
+            });
+          }
+        }
+        if (state.status.demo) panel.append(node('small', '本地模拟，使用固定样例，不调用模型。'));
+        fitPopup(panel);
+        const group = focusGroup === 'effort' && effortGroup ? effortGroup : modelGroup;
+        const kept = !focusGroup && [...panel.querySelectorAll('button')].find(b => b.dataset.choice === previous);
+        const target = kept || group.querySelector('[aria-pressed=true]') || group.querySelector('button');
+        if (previous || focusGroup) {
+          target.focus({ preventScroll: true });
+          target.scrollIntoView({ block: 'nearest' });
+        }
+      }
+      function syncComposer(focusGroup) {
+        if (!state?.status || state.posting) return;
+        const choice = workbenchModelChoice(state);
+        const { models, selected, level, error } = choice;
+        // Resolve the initial defaults once. A later update must never silently
+        // substitute a different model or effort for the teacher's next send.
+        if (!error && state.status.online) chooseWorkbenchModel(state, selected);
+        const label = selected?.id === 'default' ? 'Codex' : selected?.name || (models.length ? '选择模型' : '暂无模型');
+        const strength = !selected?.efforts.length ? '' : error ? '选择强度' : workbenchEffortLabel(level);
+        el('ModelLabel').textContent = label;
+        el('EffortLabel').textContent = strength;
+        el('Options').title = strength ? label + ' · 推理强度 ' + strength : label;
+        if (el('ModelNotice').textContent !== error) el('ModelNotice').textContent = error;
+        if (el('Choices').hidden) return;
+        if (!models.length) return closePopups(true);
+        const signature = JSON.stringify([models, state.model, state.effort, state.status.demo]);
+        if (focusGroup || state.choiceSignature !== signature) {
+          renderChoices(choice, focusGroup);
+          state.choiceSignature = signature;
+        }
       }
       function resetComposer() {
         closePopups();
@@ -3659,6 +3759,8 @@
         state?.transfer?.abort();
         el('Transfer').hidden = true;
         el('Choices').replaceChildren();
+        el('ModelNotice').hidden = true;
+        el('ModelNotice').textContent = el('Options').title = '';
         el('ModelLabel').textContent = 'Codex';
         el('EffortLabel').textContent = '默认';
         el('Camera').value = '';
@@ -3668,6 +3770,13 @@
       });
       el('Form').addEventListener('keydown', event => {
         if (event.key === 'Escape') closePopups(true);
+        if (el('Choices').contains(event.target) && ['ArrowDown','ArrowUp','Home','End'].includes(event.key)) {
+          event.preventDefault();
+          const buttons = [...el('Choices').querySelectorAll('button')];
+          const index = buttons.indexOf(event.target);
+          const next = { Home: 0, End: buttons.length - 1, ArrowDown: index + 1, ArrowUp: index - 1 };
+          buttons[(next[event.key] + buttons.length) % buttons.length].focus();
+        }
       });
       el('Form').addEventListener('focusout', event => {
         if (!event.currentTarget.contains(event.relatedTarget)) closePopups();
@@ -3677,15 +3786,16 @@
         const { status, posting, deleting, id, detail } = state;
         el('Demo').hidden = !status?.demo;
         el('Offline').hidden = !status || status.online;
+        el('ModelNotice').hidden = !status?.online || !el('ModelNotice').textContent;
         el('Send').disabled = !workbenchCanSend(state, draft());
         el('DeleteThread').hidden = !id;
         el('DeleteThread').disabled = Boolean(posting || deleting);
         input.readOnly = Boolean(posting);
         picker.disabled = el('Add').disabled = Boolean(!status?.extensions || posting);
-        el('Options').disabled = Boolean(posting || !status?.extensions);
+        el('Options').disabled = Boolean(posting || !status?.extensions || status.catalog?.length === 0);
         for (const button of el('Drafts').querySelectorAll('.wb-remove')) button.disabled = Boolean(posting);
         const retry = transcript.querySelector('.wb-retry');
-        if (retry) retry.disabled = Boolean(!status?.online || posting || deleting || detail?.thread.status === 'processing');
+        if (retry) retry.disabled = Boolean(!status?.online || posting || deleting || workbenchModelChoice(state).error || detail?.thread.status === 'processing');
       }
 
       function resizeInput() {
@@ -3877,6 +3987,7 @@
         row.append(toggle, railAction('在“' + project.name + '”中新建聊天', 'add', () => select('', true, project.id)),
           railAction('项目选项 · ' + project.name, 'more', anchor => openMenu(anchor, [
             ['在项目中新建聊天', () => select('', true, project.id)],
+            [project.pinned ? '取消置顶' : '置顶项目', () => saveSidebar('projects/' + project.id, { pinned: !project.pinned })],
             ['重命名项目', () => editItem('project', project)],
             ['删除项目', () => confirmDeletion(null, null, project), 'danger']
           ])));
@@ -3898,9 +4009,10 @@
         const list = searching ? state.matches.threads : sections.recent;
         el('Groups').hidden = searching;
         el('RecentTitle').textContent = searching ? '搜索结果' : '最近';
-        el('Pinned').replaceChildren(...sections.pinned.map(threadRow));
-        if (!sections.pinned.length) el('Pinned').append(node('p','暂无置顶聊天','wb-rail-empty'));
-        el('Projects').replaceChildren(...state.projects.map(p => projectRow(p, sections.projects.get(p.id))));
+        const folder = project => projectRow(project, sections.projects.get(project.id));
+        el('Pinned').replaceChildren(...sections.pinnedProjects.map(folder), ...sections.pinned.map(threadRow));
+        if (!el('Pinned').childElementCount) el('Pinned').append(node('p','暂无置顶项目或聊天','wb-rail-empty'));
+        el('Projects').replaceChildren(...sections.otherProjects.map(folder));
         el('Threads').replaceChildren(...list.map(threadRow));
         if (restore) [...scroll.querySelectorAll('[data-id]')].find(item => item.dataset.id === restore)?.focus({ preventScroll: true });
         el('More').hidden = !(searching ? state.matches.nextHistory : state.nextHistory);
@@ -4050,6 +4162,13 @@
           if (editing) el('Edit').close();
           if (owner.query && (data.project_id || result.project)) searchChats(false);
           else await loadHistory();
+          if (state === owner && result.project && 'pinned' in data &&
+              (document.activeElement === document.body || historyPanel.contains(document.activeElement))) {
+            const target = [...historyPanel.querySelectorAll('.wb-project-row [data-id]')]
+              .find(button => button.dataset.id === result.project.id);
+            target?.focus({ preventScroll: true });
+            target?.scrollIntoView({ block: 'nearest' });
+          }
         } catch (error) {
           if (state !== owner) return;
           const message = error.status ? error.message : '暂时无法确认修改，请刷新聊天列表后重试。';
@@ -4381,6 +4500,7 @@
       async function send() {
         const owner = state;
         if (!owner || !workbenchCanSend(owner, draft())) return;
+        closePopups();
         owner.posting = true;
         owner.detailRevision++;
         owner.loading = false;
@@ -4433,6 +4553,8 @@
           if (state === owner) {
             el('Transfer').hidden = true;
             owner.transfer = null;
+            syncComposer();
+            updateControls();
           }
         }
       }

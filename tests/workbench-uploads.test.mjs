@@ -18,7 +18,7 @@ function form(fields) {
 
 async function setup(t) {
   const { db, env } = await fixture(t, false, false);
-  for (const name of ['0011_workbench', '0012_workbench_uploads','0013_workbench_organization']) {
+  for (const name of ['0011_workbench', '0012_workbench_uploads', '0013_workbench_organization', '0014_workbench_models']) {
     db.sql.exec(migration(name));
   }
   env.WORKBENCH_DEMO = '1';

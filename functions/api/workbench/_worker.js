@@ -17,20 +17,46 @@ async function identity(id, lease) {
   return [id, await sha256Hex(lease)];
 }
 
+const modelId = value => typeof value === 'string' && value !== 'default' && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(value);
+const effortId = value => typeof value === 'string' && value !== 'default' && /^[a-z][a-z0-9_-]{0,31}$/.test(value);
+
+function validCatalog(catalog) {
+  if (!Array.isArray(catalog) || catalog.length > 128) return false;
+  const ids = new Set();
+  let defaults = 0;
+  for (const item of catalog) {
+    if (!item || typeof item !== 'object' || Object.keys(item).length !== 5) return false;
+    const { id, name, efforts, default_effort, is_default } = item;
+    if (!modelId(id) || ids.has(id) || typeof is_default !== 'boolean' ||
+        typeof name !== 'string' || !name || name !== name.trim() || Array.from(name).length > 100 ||
+        /[^\p{L}\p{M}\p{N}\p{P}\p{S} ]/u.test(name) ||
+        !Array.isArray(efforts) || efforts.length > 16 || !efforts.every(effortId) ||
+        new Set(efforts).size !== efforts.length ||
+        (efforts.length ? !efforts.includes(default_effort) : default_effort !== 'default')) return false;
+    ids.add(id);
+    if (is_default) defaults++;
+  }
+  return !catalog.length || defaults === 1;
+}
+
 async function heartbeat(env, body, demo) {
   if (body.demo !== demo || typeof body.ready !== 'boolean') return bad('执行模式不匹配。', 403);
-  const models = body.models ?? [];
-  if (!Array.isArray(models) || models.length > 32 || new Set(models).size !== models.length ||
-      models.some(m => typeof m !== 'string' || m === 'default' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(m))) {
-    return bad('可用模型清单无效。');
-  }
+  const catalog = body.catalog;
+  if (catalog !== undefined && !validCatalog(catalog)) return bad('可用模型和推理强度清单无效。');
+  const models = catalog?.map(item => item.id) ?? body.models ?? [];
+  if (!catalog && (!Array.isArray(models) || models.length > 32 || new Set(models).size !== models.length ||
+      !models.every(modelId))) return bad('可用模型清单无效。');
   const db = env.DB;
   const now = Date.now();
   // One store belongs to one mode. A test worker can never pick up real jobs.
-  const saved = await statement(db, `INSERT INTO workbench_service(singleton,ready,demo,seen_ms,models) VALUES(1,?1,?2,?3,?4)
-    ON CONFLICT(singleton) DO UPDATE SET ready=excluded.ready,seen_ms=excluded.seen_ms,models=excluded.models
+  const saved = await statement(db, `INSERT INTO workbench_service(singleton,ready,demo,seen_ms,models,catalog)
+    VALUES(1,?1,?2,?3,?4,?5)
+    ON CONFLICT(singleton) DO UPDATE SET ready=excluded.ready,seen_ms=excluded.seen_ms,
+      models=CASE WHEN ?6 THEN excluded.models ELSE workbench_service.models END,
+      catalog=CASE WHEN ?6 THEN excluded.catalog ELSE workbench_service.catalog END
     WHERE workbench_service.demo=excluded.demo`,
-    Number(body.ready), Number(demo), now, JSON.stringify(models)).run();
+    Number(body.ready && catalog?.length !== 0), Number(demo), now, JSON.stringify(models),
+    catalog ? JSON.stringify(catalog) : null, Number(body.ready)).run();
   if (!saved.meta.changes) return bad('执行模式与存储不匹配。', 403);
   await cleanup(env);
   await statement(db, 'DELETE FROM workbench_deleted_requests WHERE deleted_ms<?1', now - 86400000).run();
@@ -117,8 +143,8 @@ export async function worker(context, parts) {
   if (request.method === 'GET' && parts.length === 2 && type === 'files' && uuid(id)) return workerFile(env, request, id);
   if (request.method !== 'POST' || parts.length !== 1) return missing();
   if (type === 'result') return result(env, await readBody(request, true));
+  if (type === 'heartbeat') return heartbeat(env, await readBody(request, false, 320 * 1024), demo);
   const body = await readBody(request, false);
-  if (type === 'heartbeat') return heartbeat(env, body, demo);
   if (type === 'claim') return claim(env);
   if (type === 'renew') return renew(env.DB, body);
   return missing();

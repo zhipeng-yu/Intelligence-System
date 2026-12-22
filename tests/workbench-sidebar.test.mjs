@@ -31,6 +31,24 @@ test('organized conversations outside the newest page stay accessible and never 
   assert.deepEqual(ids(ui.workbenchSections(state).recent), ['b', 'e']);
 });
 
+test('pinning moves the whole folder once and preserves its children and independent chat pins', () => {
+  const state = fresh();
+  const pinned = { id: 'a', pinned: true, project_id: 'p' };
+  const child = { id: 'b', project_id: 'p' };
+  for (const value of [false, true, false]) {
+    ui.organizeWorkbenchPage(state, {
+      threads: [pinned, child], pinned: [pinned], grouped: [pinned, child], next_cursor: null,
+      projects: [{ id: 'p', pinned: value }, { id: 'other', pinned: false }]
+    }, false);
+    const sections = ui.workbenchSections(state);
+    assert.deepEqual(ids(sections.pinnedProjects), value ? ['p'] : []);
+    assert.deepEqual(ids(sections.otherProjects), value ? ['other'] : ['p','other']);
+    assert.deepEqual(ids(sections.projects.get('p')), ['a','b']);
+    assert.deepEqual(ids(sections.pinned), ['a']);
+    assert.deepEqual(ids(sections.recent), []);
+  }
+});
+
 test('deleting a project moves the conversation to recent and leaves other pins intact', () => {
   const state = fresh();
   const pinned = { id: 'a', pinned: true };

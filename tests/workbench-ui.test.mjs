@@ -8,9 +8,90 @@ const source = html.slice(html.indexOf('    function workbenchAttachmentError(')
 const ui = { crypto, FormData, formatSize: bytes => bytes / 1024 / 1024 + 'MB' };
 runInNewContext(source, ui);
 const { workbenchAttachmentError, workbenchCanSend, deliverWorkbenchDraft, mergeWorkbenchMessages } = ui;
+const { workbenchModelChoice, chooseWorkbenchModel, workbenchEffortLabel } = ui;
 const limits = { max_files: 5, max_bytes: 50 * 1024 * 1024, extensions: ['pdf', 'png', 'txt'] };
 const file = { name: '试卷.PDF', size: 10 * 1024 * 1024 };
 const fileOnly = { files: [file], text: '' };
+
+function modelStatus() {
+  return { online: true, catalog: [
+    { id: 'brief', name: '简洁', is_default: false, default_effort: 'low', efforts: ['none', 'low'] },
+    { id: 'full', name: '详细', is_default: true, default_effort: 'high', efforts: ['low', 'high', 'ultra'] },
+    { id: 'fixed', name: '固定', is_default: false, default_effort: 'default', efforts: [] }
+  ] };
+}
+
+test('the model picker uses advertised defaults, sends actual IDs and only offers supported efforts', async () => {
+  const state = { status: modelStatus() };
+  const { models, selected, level, error } = workbenchModelChoice(state);
+  assert.equal(error, '');
+  assert.equal(selected.name, '详细');
+  assert.equal(level, 'high');
+  chooseWorkbenchModel(state, selected);
+  state.effort = 'ultra';
+  chooseWorkbenchModel(state, selected);
+  assert.equal(state.effort, 'ultra');
+  const draft = message();
+  let posted;
+  await deliverWorkbenchDraft(draft, '', async (_, options) => {
+    posted = options.body;
+    return { request_id: draft.requestId, thread_id: 'created' };
+  }, state);
+  assert.equal(posted.get('model'), 'full');
+  assert.equal(posted.get('effort'), 'ultra');
+  chooseWorkbenchModel(state, models[0]);
+  assert.equal(state.effort, 'low');
+  assert.deepEqual(workbenchModelChoice(state).selected.efforts, ['none', 'low']);
+  chooseWorkbenchModel(state, models[2]);
+  assert.equal(state.effort, 'default');
+  assert.equal(workbenchModelChoice(state).selected.efforts.length, 0);
+  assert.equal(workbenchCanSend(state, fileOnly), true);
+});
+
+test('catalog refresh cannot silently change a model or reasoning level and an empty list blocks sending', () => {
+  const state = { status: modelStatus(), model: 'full', effort: 'ultra' };
+  const [brief, full] = state.status.catalog;
+  brief.is_default = true;
+  full.is_default = false;
+  full.name = '更新后的名称';
+  const current = workbenchModelChoice(state);
+  assert.equal(current.selected.name, full.name);
+  assert.equal(current.level, 'ultra');
+  full.efforts = ['low', 'high'];
+  assert.match(workbenchModelChoice(state).error, /强度/);
+  assert.equal(workbenchCanSend(state, fileOnly), false);
+  assert.equal(state.effort, 'ultra');
+  chooseWorkbenchModel(state, full);
+  assert.equal(state.effort, 'high');
+  state.status.catalog = [brief];
+  assert.match(workbenchModelChoice(state).error, /模型/);
+  assert.equal(workbenchCanSend(state, fileOnly), false);
+  assert.equal(state.model, 'full');
+  chooseWorkbenchModel(state, brief);
+  assert.equal(workbenchCanSend(state, fileOnly), true);
+  state.status = { online: true, catalog: [], models: ['brief'] };
+  assert.equal(workbenchCanSend(state, fileOnly), false);
+  assert.equal(workbenchModelChoice(state).models.length, 0);
+});
+
+test('legacy model IDs keep their supported controls and newer effort names remain distinct', () => {
+  for (const catalog of [undefined, null]) {
+    const state = { status: { online: true, catalog, models: ['previous'] } };
+    const { models, selected } = workbenchModelChoice(state);
+    assert.equal(selected.id, 'default');
+    assert.deepEqual([...selected.efforts], ['default', 'low', 'medium', 'high', 'xhigh']);
+    chooseWorkbenchModel(state, models[1]);
+    state.effort = 'xhigh';
+    assert.equal(workbenchCanSend(state, fileOnly), true);
+  }
+  assert.deepEqual(['none', 'minimal', 'max', 'persistent', 'ultra', 'new-level'].map(workbenchEffortLabel),
+    ['关闭', '极低', 'Max', 'Persistent', 'Ultra', 'new-level']);
+});
+
+test('workbench composer drops the privacy footer and keeps its attachment-limit description', () => {
+  assert.doesNotMatch(html, /wbPrivacy|对话与文件会保存在你的账号下/);
+  assert.match(html, /id="wbInput"[^>]*aria-describedby="wbLimit"/);
+});
 
 test('workbench validates file collections against server limits before accepting a selection, drop or paste', () => {
   assert.equal(workbenchAttachmentError(Array(5).fill(file), limits), '');

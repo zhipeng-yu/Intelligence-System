@@ -18,8 +18,9 @@ export async function service(env) {
   const enabled = (demo || env.WORKBENCH_ENABLED === '1') && !!env.BUCKET &&
     typeof env.WORKBENCH_WORKER_KEY === 'string' && env.WORKBENCH_WORKER_KEY.length >= 32;
   const state = enabled && await env.DB.prepare('SELECT * FROM workbench_service WHERE singleton=1').first();
-  const online = Boolean(state && state.ready && state.seen_ms > Date.now() - 20000 && state.demo === Number(demo));
-  return { online, demo, models: state?.models ? JSON.parse(state.models) : [] };
+  if (!state || state.demo !== Number(demo)) return { online: false, demo, models: [], catalog: null };
+  const online = Boolean(state.ready && state.seen_ms > Date.now() - 20000);
+  return { online, demo, models: JSON.parse(state.models), catalog: JSON.parse(state.catalog) };
 }
 
 // A lost execution may already have consumed model time. Never enqueue it again automatically.
@@ -31,9 +32,9 @@ export async function expire(db) {
     now, now - 1800000).run();
 }
 
-export async function readBody(request, multipart) {
+export async function readBody(request, multipart, jsonLimit = 4096) {
   const type = request.headers.get('content-type') || '';
-  const limit = multipart ? DIRECT_BYTES + 512 * 1024 : 4096;
+  const limit = multipart ? DIRECT_BYTES + 512 * 1024 : jsonLimit;
   if (!(multipart ? /^multipart\/form-data;/i : /^application\/json\b/i).test(type)) {
     throw bad('请求格式无效。', 415);
   }

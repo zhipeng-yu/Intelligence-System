@@ -71,11 +71,19 @@ photo.save(sys.stdout.buffer, "PNG")
     return value.online && value;
   });
   headers['X-Workbench-User'] = status.user_id;
+  const [standard, light] = status.catalog;
+  assert.equal(standard.is_default, true);
+  assert.ok(standard.efforts.includes('ultra'));
+  assert.ok(!light.efforts.includes('ultra'));
   async function send(content, threadId) {
     const form = new FormData();
     form.set('request_id', crypto.randomUUID());
     form.set('content', content);
-    if (threadId) form.set('thread_id', threadId);
+    if (threadId) {
+      form.set('thread_id', threadId);
+      form.set('model', light.id);
+      form.set('effort', 'low');
+    }
     else form.append('files', new Blob([photo], { type: 'image/png' }), '练习题.png');
     const receipt = await (await request('messages', { method: 'POST', body: form }, 202)).json();
     assert.equal(receipt.status, 'processing');
@@ -87,6 +95,11 @@ photo.save(sys.stdout.buffer, "PNG")
       assert.equal(messages.at(-1).request_id, receipt.request_id);
       assert.match(messages.at(-1).content, /测试样例.*未调用模型/);
       assert.match(messages.at(-1).content, /317 × 139/);
+      const chosen = threadId ? light : standard;
+      const effort = threadId ? 'low' : standard.default_effort;
+      assert.equal(messages.at(-1).model, chosen.id);
+      assert.equal(messages.at(-1).effort, effort);
+      assert.ok(messages.at(-1).content.includes(chosen.name + ' · ' + effort));
       return { thread, messages };
     });
   }

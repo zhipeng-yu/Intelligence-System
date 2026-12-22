@@ -8,15 +8,17 @@ import secrets
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import NamedTuple
 
+from .workbench_models import EFFORT_ID, MODEL_ID, discover, validate_catalog
+
 
 LIMIT = 5000 * 1024 * 1024
 MAX_FILES = 500
-MODEL_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}")
-EFFORTS = ("default", "low", "medium", "high", "xhigh")
+OPTION_ERROR = "所选模型或推理强度不可用，请重新选择后发送。"
 FORMATS = {
     **dict.fromkeys("txt ts tsx jsx py java c h cpp hpp go rs sql yaml yml".split(), "text/plain"),
     **dict.fromkeys(["md", "markdown"], "text/markdown"),
@@ -54,10 +56,20 @@ def valid_models(models):
             and len(set(models)) == len(models))
 
 
-def validate_options(models, model, effort):
+def resolve_options(catalog, model, effort):
+    """Bind defaults once. Never substitute another model for an explicit choice."""
     if (not isinstance(model, str) or not MODEL_ID.fullmatch(model)
-            or (model != "default" and model not in models) or effort not in EFFORTS):
-        raise TaskError("所选模型或推理强度不可用，请重新选择后发送。")
+            or not isinstance(effort, str) or not EFFORT_ID.fullmatch(effort)):
+        raise TaskError(OPTION_ERROR)
+    for row in catalog:
+        if row["id"] == model or (model == "default" and row["is_default"]):
+            # The website resolves both defaults before queueing. A concrete
+            # model with "default" had no levels when the teacher sent it.
+            level = row["default_effort"] if model == effort == "default" else effort
+            if level in (row["efforts"] or ["default"]):
+                return row["id"], level
+            break
+    raise TaskError(OPTION_ERROR)
 
 
 def extension(name, error=INPUT_ERROR):
@@ -229,7 +241,13 @@ def collect(root, reply, cancelled):
 
 class Demo:
     demo = True
-    models = ()
+    # Fixed, synthetic choices for the loopback UI. No profile or CLI access.
+    catalog = [
+        {"id": "demo-astra", "name": "GPT-6.3 Astra（演示）", "is_default": True,
+         "efforts": ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"], "default_effort": "low"},
+        {"id": "demo-light", "name": "轻量模型（演示）", "is_default": False,
+         "efforts": ["low", "medium"], "default_effort": "medium"},
+    ]
 
     def available(self):
         return READER.is_file() and Path(sys.executable).is_file()
@@ -238,8 +256,11 @@ class Demo:
         return self.available() and helper(root, {"action": "check"}, lambda: False).get("ok") is True
 
     def execute(self, root, messages, cancelled, *, model="default", effort="default"):
-        validate_options(self.models, model, effort)
-        return helper(root, {"action": "demo", "messages": messages}, cancelled)
+        selected, level = resolve_options(self.catalog, model, effort)
+        reply = helper(root, {"action": "demo", "messages": messages}, cancelled)
+        name = next(row["name"] for row in self.catalog if row["id"] == selected)
+        reply["content"] += f"\n- **收到的选项**　{name} · {level}"
+        return reply
 
 
 class IsolatedHost:
@@ -263,7 +284,22 @@ class IsolatedHost:
     def __init__(self, site=None):
         self.site = site
         self.profile = None
-        self.models = ()
+        self.models = None
+        self._discovered = []
+
+    @property
+    def catalog(self):
+        # A policy can narrow the CLI list, never introduce extra model IDs.
+        # An explicit empty allowlist preserves the old "default only" policy.
+        allowed, rows = self.models, self._discovered
+        if allowed is None:
+            return rows
+        if not allowed:
+            return [row for row in rows if row["is_default"]]
+        filtered = [row for row in rows if row["id"] in allowed]
+        if filtered and not any(row["is_default"] for row in filtered):
+            filtered[0] = {**filtered[0], "is_default": True}
+        return filtered
 
     def permits(self, policy, sid, now):
         return (isinstance(policy, dict) and policy.get("isolated") is True
@@ -329,23 +365,44 @@ class IsolatedHost:
             if not profile.is_absolute() or not profile.is_dir() or profile.resolve() != profile:
                 return False
             self.profile = profile
-            self.models = tuple(policy.get("models", []))
+            self.models = tuple(policy["models"]) if "models" in policy else None
             return True
         except Exception:
             # Includes pywin32 token and ACL errors. Never log host details.
             return False
 
-    def run(self, root, argv, stdin, *, cancelled, timeout):
+    def command_environment(self, root, cancelled):
         if not self.authorized_and_isolated() or not self.profile or cancelled():
             raise Cancelled
-        if "--model" in argv:
-            validate_options(self.models, argv[argv.index("--model") + 1], "default")
         env = clean_environment(root)
         env["CODEX_HOME"] = str(self.profile)
         env["PATH"] = os.pathsep.join([str(self.install), str(Path(env.get("SystemRoot", r"C:\Windows")) / "System32")])
         # Pass settings directly. Never read, create or overwrite a user's config.
         options = [arg for value in self.settings for arg in ("-c", value)]
-        return communicate(root, [*self.command, *options, *argv], env, stdin, cancelled, timeout, OUTPUT_ERROR)
+        return [*self.command, *options], env
+
+    def refresh_models(self, root, cancelled):
+        # Use an empty directory so discovery never sees a teacher's files.
+        with tempfile.TemporaryDirectory(prefix="job-", dir=root) as folder:
+            cwd = Path(folder)
+            # model/list can return a built-in catalog even when logged out.
+            # Startup already checks login in ready(). Recheck on later syncs.
+            if self._discovered and not self.signed_in(cwd):
+                raise ExecutorOffline
+            command, env = self.command_environment(cwd, cancelled)
+            rows = discover([*command, "app-server", "--stdio"], cwd, env, cancelled,
+                            contain=contain_windows_process if os.name == "nt" else None)
+            if cancelled():
+                raise Cancelled
+            self._discovered = validate_catalog(rows)
+
+    def run(self, root, argv, stdin, *, cancelled, timeout, selection=None):
+        command, env = self.command_environment(root, cancelled)
+        # Recheck after reading the current policy. Never silently substitute a
+        # new default if a refresh revoked this pair during file inspection.
+        if selection is not None and resolve_options(self.catalog, *selection) != selection:
+            raise TaskError(OPTION_ERROR)
+        return communicate(root, [*command, *argv], env, stdin, cancelled, timeout, OUTPUT_ERROR)
 
     def signed_in(self, root):
         # Check only the provisioned CLI exit status before advertising readiness.
@@ -364,8 +421,11 @@ class Codex:
         self.host = host or IsolatedHost()
 
     @property
-    def models(self):
-        return self.host.models
+    def catalog(self):
+        return self.host.catalog
+
+    def refresh_models(self, root, cancelled):
+        self.host.refresh_models(root, cancelled)
 
     def available(self):
         return self.host.authorized_and_isolated() and READER.is_file()
@@ -377,9 +437,9 @@ class Codex:
     def execute(self, root, messages, cancelled, *, model="default", effort="default"):
         if cancelled():
             raise Cancelled
-        validate_options(self.models, model, effort)
         if not self.ready(root):
             raise ExecutorOffline
+        model, effort = resolve_options(self.catalog, model, effort)
         paths = [f["path"] for msg in messages for f in msg["files"] if "path" in f]
         if paths:
             helper(root, {"action": "inspect", "paths": paths}, cancelled)
@@ -391,8 +451,7 @@ class Codex:
         (root / "reply.schema.json").write_text(json.dumps(schema), encoding="utf-8")
         argv = ["exec", "--ephemeral", "--skip-git-repo-check", "--no-subagents",
                 "--sandbox", "workspace-write", "--output-schema", "reply.schema.json"]
-        if model != "default":
-            argv.extend(["--model", model])
+        argv.extend(["--model", model])
         if effort != "default":
             argv.extend(["-c", f'model_reasoning_effort="{effort}"'])
         # Prevent a large batch from exhausting command-line length or image
@@ -415,7 +474,8 @@ class Codex:
         payload = (instruction + json.dumps(messages, ensure_ascii=False)).encode("utf-8")
         if cancelled() or not self.host.authorized_and_isolated():
             raise Cancelled
-        raw = self.host.run(root, [*argv, "--", "-"], payload, cancelled=cancelled, timeout=28 * 60)
+        raw = self.host.run(root, [*argv, "--", "-"], payload, cancelled=cancelled, timeout=28 * 60,
+                            selection=(model, effort))
         if len(raw) > 512 * 1024:
             raise TaskError(OUTPUT_ERROR)
         return json.loads(raw)

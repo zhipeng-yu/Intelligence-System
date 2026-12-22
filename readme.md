@@ -6,11 +6,13 @@
 
 ## AI 工作台（本机演示）
 
-在这台电脑双击项目根目录的「启动乐读AI工作台演示.cmd」，或直接[打开已启动的演示](http://127.0.0.1:8792/?view=workbench)。演示只监听本机，使用合成账号。对话存于内存，分片文件写入系统临时目录，重启后无法找回。请只用测试材料。网站收发由独立的本机程序自动完成，演示用固定练习检查排版和文件回传，未调用在线模型。
+在这台电脑双击项目根目录的「启动乐读AI工作台演示.cmd」。通常打开 [8792](http://127.0.0.1:8792/?view=workbench)，若旧版演示仍在运行，会保留原页面的聊天并在 [8793 打开新版](http://127.0.0.1:8793/?view=workbench)。两个演示各自使用本机合成账号和内存数据库，分片文件写入系统临时目录，重启后无法找回。请只用测试材料。独立的本机程序自动收发，使用固定练习检查排版和文件回传，未调用在线模型。
 
-1. 点「新聊天」或项目旁的加号。用输入框的加号选择文件或拍照，也可拖入文件、粘贴图片或只发文字。试着发送“排成一页课堂练习”。右侧可选本机提供的模型和推理强度，演示仅验证选项传递。
-2. 看到「正在处理」后可以离开对话，稍后从「最近」或项目打开。点标题可以重命名、置顶或移动聊天。搜索支持标题、消息和文件名。删除项目会保留原对话。手机点左上角的历史按钮。
+1. 点「新聊天」或项目旁的加号。用输入框的加号选择文件或拍照，也可拖入文件、粘贴图片或只发文字。点右侧模型名称，再选该模型支持的推理强度。试着发送“排成一页课堂练习”。演示回复会注明收到的模拟型号与档位。
+2. 看到「正在处理」后可以离开对话，稍后从「最近」或项目打开。点项目旁的「…」选择「置顶项目」，整个文件夹和聊天会移到侧栏「置顶」区。再点「取消置顶」可恢复原有顺序。点聊天标题可单独置顶、重命名或移动聊天。删除项目仍保留聊天。搜索支持标题、消息和文件名。手机点左上角的历史按钮。
 3. 追问“把答案移到最后一页，再导出 PNG”。可下载两版 PDF，点 PNG 放大。单独删除一版会保留其他版本，删除对话会同时删除该对话的所有文件。回复下方可复制、分享文字、朗读、反馈、引用、编辑原问题、重新生成或下载 Markdown。朗读需设备提供本地中文语音。
+
+启用正式处理程序后，启动时和运行期间每 30 分钟自动读取本机 Codex 列出的模型和档位，无需逐项维护。同步临时失败会保留本次运行中最近的完整清单，1 分钟后重试。菜单随清单更新，已选项失效会提示重选，保留草稿。演示使用两种固定选项。
 
 网站按原有登录账号隔离，历史和各版成品保留到老师主动删除。账号登录沿用现有白名单规则，不另验证手机号归属。请先遮挡学生姓名等隐私。电脑离线时保留历史，显示「当前服务离线」并禁止提交。突然断电后，服务端最多约 20 秒识别离线，网页每 4 秒刷新一次状态。
 
@@ -111,7 +113,7 @@ node --test tests/diagnosis.test.mjs
 node --test tests/grading.test.mjs
 node --test tests/ui-interactions.test.mjs
 node --test tests/workbench*.test.mjs
-python -B -X utf8 -m unittest tests/test_workbench_worker.py
+python -B -X utf8 -m unittest tests/test_workbench_worker.py tests/test_workbench_models.py
 %LOCALAPPDATA%\LeduSchoolArchive\xhs-course-trial\conda-env\python.exe -m unittest tests/test_xhs_course_trial.py
 %LOCALAPPDATA%\LeduSchoolArchive\xhs-course-trial\conda-env\python.exe -m unittest tests/test_network_worker.py
 npx.cmd wrangler d1 migrations apply ledu-school-archive --local --persist-to .wrangler/state

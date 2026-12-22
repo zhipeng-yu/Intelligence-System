@@ -2,12 +2,20 @@ param([switch]$OpenBrowser)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$origin = 'http://127.0.0.1:8792'
-$env:LEDU_PREVIEW_PORT = '8792'
+$port = 8792
+# An older demo keeps its chats in memory. Leave it running during the upgrade.
+try {
+    $existing = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/workbench/status" -TimeoutSec 2
+    if ($existing.demo -eq $true -and $existing.PSObject.Properties.Name -notcontains 'catalog') {
+        $port = 8793
+    }
+} catch { }
+$origin = "http://127.0.0.1:$port"
+$env:LEDU_PREVIEW_PORT = "$port"
 function Test-WorkbenchPreview {
     try {
         $status = Invoke-RestMethod -Uri "$origin/api/workbench/status" -TimeoutSec 2
-        return ($status.demo -eq $true -and $status.online -eq $true)
+        return ($status.demo -eq $true -and $status.online -eq $true -and $status.catalog.Count -gt 0)
     } catch { return $false }
 }
 
@@ -26,7 +34,7 @@ if (-not (Test-WorkbenchPreview)) {
     }
     if (-not (Test-WorkbenchPreview)) {
         if (-not $preview.HasExited) { $preview.Kill() }
-        throw 'Cannot start the local demo. Check port 8792, Node.js and Conda base with PyMuPDF, Pillow, defusedxml and pywin32.'
+        throw "Cannot start the local demo. Check port $port, Node.js and Conda base with PyMuPDF, Pillow, defusedxml and pywin32."
     }
 }
 $url = "$origin/?view=workbench"

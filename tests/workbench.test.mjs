@@ -19,6 +19,7 @@ async function setup(t, start = true) {
   db.sql.exec(readFileSync(new URL('../migrations/0011_workbench.sql', import.meta.url), 'utf8'));
   db.sql.exec(readFileSync(new URL('../migrations/0012_workbench_uploads.sql', import.meta.url), 'utf8'));
   db.sql.exec(readFileSync(new URL('../migrations/0013_workbench_organization.sql', import.meta.url), 'utf8'));
+  db.sql.exec(readFileSync(new URL('../migrations/0014_workbench_models.sql', import.meta.url), 'utf8'));
   const objects = new Map();
   env.WORKBENCH_DEMO = '1';
   env.WORKBENCH_WORKER_KEY = id();
@@ -301,7 +302,7 @@ test('private projects, pinned history, search, moving and removing a project ke
   await edit({pinned:2},400);
   await edit({title:'上一课',pinned:true});
   const list=await call('threads');
-  assert.deepEqual(list.projects,[{id:project_id,name:'课前准备'}]);
+  assert.deepEqual(list.projects,[{id:project_id,name:'课前准备',pinned:false}]);
   assert.equal(list.pinned[0].title,'上一课');
   assert.equal(list.grouped[0].project_id,project_id);
   assert.deepEqual((await call('threads',{user:1})).pinned,[]);
@@ -321,6 +322,40 @@ test('private projects, pinned history, search, moving and removing a project ke
   assert.equal(after.project_id,null);
   assert.equal(after.pinned,true);
   assert.equal(await (await request('files/'+file.id)).text(),'我的练习');
+});
+
+test('pinning a private project preserves conversations and their separate pins, unpin restores order', async t => {
+  const { call, claim, reply } = await setup(t);
+  const create = async name => (await call('projects', { data: { name } })).project;
+  const first = await create('语文');
+  const second = await create('数学');
+  const projectPath = 'projects/' + first.id;
+  const list = async () => (await call('threads')).projects;
+  const edit = (data, status = 200, user = 0) => call(projectPath, { method: 'PATCH', data, user }, status);
+  const a = await call('messages', { data: form({ project_id: first.id, request_id: id(), content: '备课' }) }, 202);
+  await reply(await claim(), []);
+  const thread = 'threads/' + a.thread_id;
+  await call(thread, { method: 'PATCH', data: { pinned: true } });
+  await edit({ pinned: true }, 404, 1);
+  await edit({ pinned: 'true' }, 400);
+  await edit({ pinned: 0 }, 400);
+  await edit({ pinned: true, user_id: 'u1' }, 400);
+  assert.deepEqual(await list(), [second, first]);
+  const pinned = { ...first, pinned: true };
+  assert.deepEqual((await edit({ pinned: true })).project, pinned);
+  assert.deepEqual(await list(), [pinned, second]);
+  const renamed = (await edit({ name: '阅读' })).project;
+  assert.deepEqual(renamed, { ...pinned, name: '阅读' });
+  assert.deepEqual((await call('threads', { user: 1 })).projects, []);
+  await edit({ pinned: false });
+  assert.deepEqual(await list(), [second, { ...renamed, pinned: false }]);
+  assert.equal((await call(thread)).thread.pinned, true);
+  await edit({ pinned: true });
+  await call(projectPath, { method: 'DELETE' });
+  const saved = await call(thread);
+  assert.equal(saved.thread.project_id, null);
+  assert.equal(saved.thread.pinned, true);
+  assert.equal(saved.messages[0].content, '备课');
 });
 
 test('model options come from worker heartbeat, feedback is private and stays out of the next job', async t => {
@@ -357,4 +392,124 @@ test('model options come from worker heartbeat, feedback is private and stays ou
   assert.equal(next.model,'default');
   assert.equal(next.effort,'default');
   assert.ok(!('feedback' in next.messages[1]));
+});
+
+const modelA = { id: 'model-a', name: '测试 A', efforts: ['low', 'ultra'], default_effort: 'ultra', is_default: true };
+const modelB = { id: 'model-b', name: '测试 B', efforts: ['high'], default_effort: 'high', is_default: false };
+const modelC = { id: 'model-c', name: '测试 C', efforts: [], default_effort: 'default', is_default: false };
+const sync = (call, catalog, status = 200) =>
+  call('worker/heartbeat', { worker: true, data: { demo: true, ready: true, catalog } }, status);
+
+test('a catalog binds defaults at enqueue and preserves the selected model and level through refresh, retries and history', async t => {
+  const { call, claim, reply, submit, count } = await setup(t, false);
+  await sync(call, [modelB, modelA, modelC]);
+  const status = await call('status');
+  assert.deepEqual(status.catalog, [modelB, modelA, modelC]);
+  assert.deepEqual(status.models, ['model-b', 'model-a', 'model-c']);
+  const send = (model, effort, status) => call('messages',
+    { data: form({ request_id: id(), content: '整理', model, effort }) }, status);
+  await send('default', 'high', 400);
+  await send('model-b', 'ultra', 400);
+  await send('model-c', 'low', 400);
+  await send('model-d', 'default', 400);
+  await send('model-a', '', 400);
+  const defaults = await submit();
+  await send('model-b', 'default', 202);
+  await send('model-c', 'default', 202);
+  await send('default', 'low', 202);
+  await sync(call, [{ ...modelA, is_default: false, default_effort: 'low' }, { ...modelB, is_default: true }, modelC]);
+  await submit({ request_id: defaults.request_id, expect: 200 });
+  assert.equal(count('jobs'), 4);
+  for (const [model, effort] of [['model-a','ultra'], ['model-b','high'], ['model-c','default'], ['model-a','low']]) {
+    const job = await claim();
+    assert.deepEqual([job.model, job.effort], [model, effort]);
+    await reply(job, []);
+    const { messages } = await call('threads/' + job.thread_id);
+    assert.deepEqual(messages.map(m => [m.model, m.effort]), [[model, effort], [model, effort]]);
+  }
+  await sync(call, [{ ...modelB, is_default: true }]);
+  await send('model-a', 'low', 400);
+  await submit();
+  assert.equal((await claim()).model, 'model-b');
+  assert.equal((await call('threads/' + defaults.thread_id)).messages[0].effort, 'ultra');
+});
+
+test('offline retains the last model list, an authoritative empty list disables submissions, and a later sync recovers', async t => {
+  const { call, heartbeat, submit, count } = await setup(t);
+  await sync(call, [modelA]);
+  await heartbeat(false);
+  const offline = await call('status');
+  assert.equal(offline.online, false);
+  assert.deepEqual(offline.catalog, [modelA]);
+  await submit({ expect: 503 });
+  await sync(call, []);
+  const empty = await call('status');
+  assert.equal(empty.online, false);
+  assert.deepEqual(empty.catalog, []);
+  assert.deepEqual(empty.models, []);
+  await submit({ expect: 503 });
+  assert.equal(count('jobs'), 0);
+  await sync(call, [modelA]);
+  await submit();
+});
+
+test('catalog sync rejects malformed or excessive entries atomically, larger JSON is limited to the heartbeat', async t => {
+  const { call } = await setup(t);
+  const large = Array.from({ length: 128 }, (_, i) => ({
+    ...modelA, id: 'model-' + i, name: '📖'.repeat(100), is_default: i === 1,
+    efforts: Array.from({ length: 16 }, (_, n) => 'level-' + n), default_effort: 'level-1'
+  }));
+  await sync(call, large);
+  await call('worker/claim', { worker: true, data: { catalog: large } }, 413);
+  await call('worker/heartbeat', { worker: true, data: { ready: true, demo: true, padding: 'x'.repeat(321 * 1024) } }, 413);
+  for (const invalid of [
+    null, {}, [null], ['model-a'], [modelB], [modelA, modelA], [modelA, { ...modelB, is_default: true }],
+    [modelA, ...large], [{ ...modelA, id: '--flag' }], [{ ...modelA, id: 'default' }],
+    [{ ...modelA, is_default: 1 }], [{ ...modelA, extra: 'discard' }], [{ ...modelA, name: 'a\nb' }],
+    [{ ...modelA, name: 'a\u200bb' }], [{ ...modelA, name: ' trailing ' }],
+    [{ ...modelA, name: '📖'.repeat(101) }], [{ ...modelA, default_effort: 'high' }],
+    [{ ...modelA, efforts: [] }], [{ ...modelA, efforts: ['low','ultra','ultra'] }],
+    [{ ...modelA, efforts: ['ultra','default'] }], [{ ...modelA, efforts: ['ultra','bad"'] }],
+    [{ ...modelA, efforts: ['ultra','x'.repeat(33)] }], [{ ...modelA, efforts: ['ultra', ...large[0].efforts] }]
+  ]) await sync(call, invalid, 400);
+  assert.deepEqual((await call('status')).catalog, large);
+});
+
+test('removing a selected effort during upload aborts the entire turn without silently switching defaults', async t => {
+  const { call, env, submit, objects, count } = await setup(t);
+  await sync(call, [modelA]);
+  const put = env.BUCKET.put;
+  env.BUCKET.put = async (...args) => {
+    await put(...args);
+    await sync(call, [{ ...modelA, efforts: ['low'], default_effort: 'low' }]);
+  };
+  const rejected = await submit({ files: [textFile('附件')], expect: 400 });
+  assert.match(rejected.error, /推理强度/);
+  assert.equal(count('jobs') + count('threads') + count('files') + objects.size, 0);
+});
+
+test('migration to per-model reasoning levels keeps existing jobs, references and cleanup hooks', async t => {
+  const { db } = await fixture(t, false, false);
+  const migrate = name => db.sql.exec(readFileSync(new URL('../migrations/' + name + '.sql', import.meta.url), 'utf8'));
+  for (const name of ['0011_workbench', '0012_workbench_uploads', '0013_workbench_organization']) migrate(name);
+  db.sql.exec(`
+    INSERT INTO workbench_service VALUES(1,1,1,unixepoch()*1000,'["model-a"]');
+    INSERT INTO workbench_projects(id,user_id,name) VALUES('p','u0','项目');
+    INSERT INTO workbench_threads(id,user_id,title,project_id) VALUES('t','u0','测试','p');
+    INSERT INTO workbench_jobs(seq,id,thread_id,user_id,request_id,content,created_ms,updated_ms,status,model,effort)
+      VALUES(42,'j','t','u0','r','旧任务',unixepoch()*1000,unixepoch()*1000,'queued','model-a','xhigh');
+    INSERT INTO workbench_cleanup VALUES('object',unixepoch()*1000+60000,1);
+    INSERT INTO workbench_files(id,job_id,role,name,mime,size,object_key)
+      VALUES('f','j','user','a.txt','text/plain',12,'object');
+  `);
+  const original = db.sql.prepare('SELECT * FROM workbench_jobs').get();
+  migrate('0014_workbench_models');
+  assert.deepEqual(db.sql.prepare('SELECT * FROM workbench_jobs').get(), original);
+  assert.equal(db.sql.prepare('SELECT catalog FROM workbench_service').get().catalog, null);
+  assert.equal(db.sql.prepare('SELECT pinned FROM workbench_projects').get().pinned, 0);
+  assert.deepEqual(db.sql.prepare('PRAGMA foreign_key_check').all(), []);
+  assert.throws(() => db.sql.exec("UPDATE workbench_jobs SET effort='bad flag'"));
+  db.sql.exec("DELETE FROM workbench_threads WHERE id='t'");
+  assert.equal(db.sql.prepare('SELECT object_key FROM workbench_cleanup').get().object_key, 'object');
+  assert.equal(db.sql.prepare('SELECT request_id FROM workbench_deleted_requests').get().request_id, 'r');
 });
