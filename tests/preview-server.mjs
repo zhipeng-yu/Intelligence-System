@@ -1,6 +1,10 @@
 // Offline by default. The local Ark session accepts the synthetic photos selected for that run.
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { randomToken } from '../functions/_shared.js';
+import { onRequest as workbench } from '../functions/api/workbench/[[path]].js';
 import { fixture } from './network-fixture.mjs';
 import { onRequestGet as profile } from '../functions/api/profile/index.js';
 import { onRequestGet as bindingGet, onRequestPost as bindingPost } from '../functions/api/network/binding.js';
@@ -12,8 +16,10 @@ import { onRequestGet as diagnoses, onRequestPost as createDiagnosis } from '../
 import { onRequestPatch as updateDiagnosis } from '../functions/api/diagnoses/[id].js';
 import { onRequestGet as diagnosisImage } from '../functions/api/diagnoses/[id]/images/[imageId].js';
 import { onRequestGet as gradingStatus, onRequestPost as grade } from '../functions/api/grading.js';
-const previewPort = Number(process.env.LEDU_PREVIEW_PORT || 8788);
+const workbenchDemo = process.argv.includes('--workbench-demo');
+let previewPort = Number(process.env.LEDU_PREVIEW_PORT || (workbenchDemo ? 8792 : 8788));
 const arkMode = process.argv.includes('--ark-samples');
+if (arkMode && workbenchDemo) throw new Error('批改与工作台验收需要分别启动。');
 const arkSamples = [
   { file: 'chinese-composition.png', label: '语文作文样张', subject: '语文' },
   { file: 'english-answer.png', label: '英语作答样张', subject: '英语' }
@@ -29,11 +35,16 @@ if (arkMode) {
   }
 }
 const { env, call, db } = await fixture({ after() {} }, false, false);
+db.sql.exec(readFileSync(new URL('../migrations/0011_workbench.sql', import.meta.url), 'utf8'));
+if (workbenchDemo) {
+  env.WORKBENCH_DEMO = '1';
+  env.WORKBENCH_WORKER_KEY = randomToken();
+}
 const imageObjects = new Map();
 env.BUCKET = {
   async put(key, stream) { imageObjects.set(key, new Uint8Array(await new Response(stream).arrayBuffer())); },
   async get(key) { const bytes = imageObjects.get(key); return bytes ? { body: bytes, arrayBuffer: async () => bytes.buffer } : null; },
-  async delete(key) { imageObjects.delete(key); }
+  async delete(keys) { for (const key of [keys].flat()) imageObjects.delete(key); }
 };
 let failNextAI = false;
 let repeatNextAI = false;
@@ -197,10 +208,47 @@ function showArkSamples(notice, samples, path) {
   }
 }
 
-createServer(async (incoming, outgoing) => {
+async function previewWorkbench(incoming) {
+  const host = incoming.headers.host;
+  if (![`127.0.0.1:${previewPort}`, `localhost:${previewPort}`].includes(host) ||
+      (incoming.headers.origin && incoming.headers.origin !== 'http://' + host)) {
+    return Response.json({ error: '仅限本机验收。' }, { status: 403 });
+  }
+  const headers = new Headers();
+  for (const name of ['content-type', 'content-length', 'x-workbench-key', 'x-workbench-user', 'x-job-id', 'x-job-lease']) {
+    if (incoming.headers[name]) headers.set(name, incoming.headers[name]);
+  }
+  if (authenticated) headers.set('Cookie', 'ledu_session=session-0');
+  const request = new Request('http://' + host + incoming.url, {
+    method: incoming.method, headers,
+    ...(incoming.method === 'POST' ? { body: incoming, duplex: 'half' } : {})
+  });
+  return workbench({ env, request });
+}
+
+function launchDemo() {
+  const child = spawn('python', ['-B', '-m', 'automation.workbench_worker', '--demo',
+    '--base-url', 'http://127.0.0.1:' + previewPort, '--exit-on-stdin-close'], {
+    cwd: fileURLToPath(new URL('../', import.meta.url)), windowsHide: true,
+    env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP,
+      TMP: process.env.TMP, WORKBENCH_WORKER_KEY: env.WORKBENCH_WORKER_KEY },
+    stdio: ['pipe', 'ignore', 'inherit']
+  });
+  child.on('error', () => console.error('本机测试工作程序启动失败。'));
+  child.on('exit', () => console.log('本机测试工作程序已停止。'));
+  const stop = () => { child.stdin.end(); server.close(); };
+  if (process.argv.includes('--exit-on-stdin-close')) process.stdin.resume().once('end', stop);
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+}
+
+const server = createServer(async (incoming, outgoing) => {
   const url = new URL(incoming.url, `http://127.0.0.1:${previewPort}`);
   let response;
-  if (arkMode && url.pathname === '/api/grading') {
+  if (url.pathname.startsWith('/api/workbench/')) {
+    try { response = await previewWorkbench(incoming); }
+    catch { response = Response.json({ error: '本机工作台验收请求失败。' }, { status: 500 }); }
+  } else if (arkMode && url.pathname === '/api/grading') {
     try { response = await handleArkGrading(incoming); }
     catch { response = Response.json({ error: '本机图片验收请求失败。' }, { status: 500 }); }
   } else if (incoming.method === 'GET' && samplePhotos.has(url.pathname)) {
@@ -282,7 +330,8 @@ createServer(async (incoming, outgoing) => {
       });` : '';
     const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
     const html = (gradingDemo ? page.replaceAll("'/api/grading'", "'/test/grading'") : page).replace('<script>', `<style>
-      body:has(#appShell.grading-active) #testDiagnostics { position:absolute; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); }
+      body:has(#appShell:is(.grading-active,.workbench-active)) #testDiagnostics { position:fixed; left:0; top:0; width:1px; height:1px; margin:0; overflow:hidden; clip-path:inset(50%); }
+      #appShell.workbench-active .test-preview-banner { display:none; }
       #gradingView .fixture-notice { margin:0; padding:4px 22px; background:#312c20; color:#f5dc9a; font:12px/1.5 sans-serif; }
       #gradingView .ark-samples { display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;background:#3c3020;color:#fff2c2; }
     </style><script>
@@ -297,7 +346,10 @@ createServer(async (incoming, outgoing) => {
         const notice = document.createElement('div');
         notice.textContent = ${JSON.stringify(gradingDemo ? '离线交互验收 · 合成作业与固定批注' : '本地预览 · 合成账号')};
         if (${arkWorkbench || gradingDemo}) notice.className = 'fixture-notice';
-        else notice.style.cssText = 'background:#fff8e8;color:#785319;padding:8px 12px;margin-bottom:20px;font:12px sans-serif;border:1px solid #e8d8b5;border-radius:8px';
+        else {
+          notice.className = 'test-preview-banner';
+          notice.style.cssText = 'background:#fff8e8;color:#785319;padding:8px 12px;margin-bottom:20px;font:12px sans-serif;border:1px solid #e8d8b5;border-radius:8px';
+        }
         document.querySelector(${JSON.stringify(arkWorkbench || gradingDemo ? '#gradingView' : 'main')}).prepend(notice);
         ${arkWorkbench ? '(' + showArkSamples.toString() + ')(notice,' + JSON.stringify(arkSamples) + ',' + JSON.stringify(samplePath) + ');' : ''}
         for (const id of ['caseImages', 'answerImages']) {
@@ -333,6 +385,16 @@ createServer(async (incoming, outgoing) => {
       }, 500);
       ${screenshotSetup}
       ${gradingSetup}
+      ${url.searchParams.get('view') === 'workbench' ? `
+      window.addEventListener('load', () => {
+        const shell = document.getElementById('appShell');
+        const open = () => document.getElementById('workbenchNav').click();
+        if (!shell.hidden) return open();
+        const watch = new MutationObserver(() => {
+          if (!shell.hidden) { watch.disconnect(); open(); }
+        });
+        watch.observe(shell, { attributes: true, attributeFilter: ['hidden'] });
+      });` : ''}
     </script><script>`);
     response = new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
   } else if (url.pathname === '/test-error') { errors++; response = new Response('ok'); }
@@ -341,7 +403,7 @@ createServer(async (incoming, outgoing) => {
   else if (url.pathname === '/test-grading-failure') { failNextGrading = true; response = new Response('ok'); }
   else if (url.pathname === '/diagnostics') response = Response.json({ errors });
   else if (url.pathname === '/api/auth/me') response = Response.json({ authenticated, user: { id: 'u0', phone_last4: '1234', note: '测试用户' }, turnstile_site_key: 'local-preview' });
-  else if (url.pathname === '/api/auth/login' || url.pathname === '/api/auth/logout') { authenticated = url.pathname.endsWith('/login'); response = Response.json({ ok: true }); }
+  else if (url.pathname === '/api/auth/login' || url.pathname === '/api/auth/logout') { authenticated = url.pathname.endsWith('/login'); response = Response.json({ ok: true, user: authenticated ? { id: 'u0', phone_last4:'1234', note:'测试用户' } : null }); }
   else if (url.pathname === '/api/documents') response = Response.json({ documents: [], is_admin: false });
   else if (routes[url.pathname]?.[incoming.method] || (incoming.method === 'PATCH' && /^\/api\/diagnoses\/[^/]+$/.test(url.pathname)) || /^\/api\/diagnoses\/[^/]+\/images\/[^/]+$/.test(url.pathname)) {
     const chunks = []; for await (const chunk of incoming) chunks.push(chunk);
@@ -382,4 +444,8 @@ createServer(async (incoming, outgoing) => {
   } else response = new Response('Not found', { status: 404 });
   outgoing.writeHead(response.status, Object.fromEntries(response.headers));
   outgoing.end(Buffer.from(await response.arrayBuffer()));
-}).listen(previewPort, '127.0.0.1', () => console.log(`Local acceptance page ready at http://127.0.0.1:${previewPort}`));
+}).listen(previewPort, '127.0.0.1', () => {
+  previewPort = server.address().port;
+  console.log(`Local acceptance page ready at http://127.0.0.1:${previewPort}`);
+  if (workbenchDemo) launchDemo();
+});

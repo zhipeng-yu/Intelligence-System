@@ -1,0 +1,170 @@
+import { attachmentDisposition, json } from '../../_shared.js';
+import { validateFile } from './_files.js';
+
+export const MAX_FILES = 5;
+export const MAX_BYTES = 50 * 1024 * 1024;
+export const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+export const validText = (value, max) => typeof value === 'string' && value.length <= max && !value.includes('\0');
+export const bad = (error, status = 400) => json({ error }, status);
+export const missing = () => bad('内容不存在或已删除。', 404);
+export const offline = () => bad('当前服务离线', 503);
+export const iso = ms => new Date(ms).toISOString();
+export const active = status => status === 'queued' || status === 'running';
+export const statement = (db, sql, ...args) => db.prepare(sql).bind(...args);
+export const one = (db, sql, ...args) => statement(db, sql, ...args).first();
+
+export async function service(env) {
+  const demo = env.WORKBENCH_DEMO === '1';
+  const enabled = (demo || env.WORKBENCH_ENABLED === '1') && !!env.BUCKET &&
+    typeof env.WORKBENCH_WORKER_KEY === 'string' && env.WORKBENCH_WORKER_KEY.length >= 32;
+  const state = enabled && await env.DB.prepare('SELECT * FROM workbench_service WHERE singleton=1').first();
+  const online = Boolean(state && state.ready && state.seen_ms > Date.now() - 20000 && state.demo === Number(demo));
+  return { online, demo };
+}
+
+// A lost execution may already have consumed model time. Never enqueue it again automatically.
+export async function expire(db) {
+  const now = Date.now();
+  await statement(db, `UPDATE workbench_jobs SET status='failed',updated_ms=?1,
+    reply='处理已中断，请确认后重新发送。',lease_hash=NULL,lease_until=NULL
+    WHERE (status='running' AND lease_until<=?1) OR (status='queued' AND created_ms<=?2)`,
+    now, now - 1800000).run();
+}
+
+export async function readBody(request, multipart) {
+  const type = request.headers.get('content-type') || '';
+  const limit = multipart ? MAX_BYTES + 512 * 1024 : 4096;
+  if (!(multipart ? /^multipart\/form-data;/i : /^application\/json\b/i).test(type)) {
+    throw bad('请求格式无效。', 415);
+  }
+  const tooLarge = () => bad('请求过大，请减少附件或文字。', 413);
+  if (Number(request.headers.get('content-length')) > limit) throw tooLarge();
+  let total = 0;
+  try {
+    const bounded = new Response(request.body?.pipeThrough(new TransformStream({
+      transform(chunk, controller) {
+        total += chunk.byteLength;
+        if (total > limit) throw new Error('size');
+        controller.enqueue(chunk);
+      }
+    })), { headers: { 'Content-Type': type } });
+    if (multipart) return await bounded.formData();
+    const body = await bounded.json();
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('json');
+    return body;
+  } catch {
+    throw total > limit ? tooLarge() : bad('请求格式无效。');
+  }
+}
+
+export async function attachments(form) {
+  const uploads = form.getAll('files');
+  if (uploads.length > MAX_FILES || uploads.some(f => !(f instanceof File))) throw bad('每次最多提交 5 个文件。');
+  if (uploads.reduce((sum, f) => sum + f.size, 0) > MAX_BYTES) throw bad('附件合计不能超过 50 MB。', 413);
+  const files = [];
+  for (const file of uploads) {
+    const info = await validateFile(file);
+    if (info.error) throw bad(info.error, info.status);
+    files.push({ ...info, file, id: crypto.randomUUID(), key: 'workbench/' + crypto.randomUUID() });
+  }
+  return files;
+}
+
+// Stage random keys before writing R2. Committed file rows remove their own
+// cleanup entries in the same D1 transaction, even if the commit reply is lost.
+export async function storeFiles(env, uploads, jobId, role, mutations, resultId = null) {
+  const db = env.DB;
+  if (!uploads.length) return db.batch(mutations());
+  await db.batch(uploads.map(u => statement(db,
+    'INSERT INTO workbench_cleanup(object_key,due_ms,staging) VALUES(?1,?2,1)', u.key, Date.now() + 3600000)));
+  try {
+    for (const u of uploads) {
+      await env.BUCKET.put(u.key, u.file.stream(), { httpMetadata: { contentType: u.mime } });
+    }
+    const files = uploads.map(u => statement(db, `INSERT INTO workbench_files(id,job_id,role,name,mime,size,object_key)
+      SELECT ?1,id,?3,?4,?5,?6,?7 FROM workbench_jobs WHERE id=?2 AND result_id IS ?8`,
+      u.id, jobId, role, u.name, u.mime, u.size, u.key, resultId));
+    const committed = await db.batch([...mutations(), ...files]);
+    if (committed.at(-1).meta.changes) return committed;
+    await discard(env, uploads);
+    return committed;
+  } catch (error) {
+    await discard(env, uploads);
+    throw error;
+  }
+}
+
+async function discard(env, uploads) {
+  try {
+    await env.DB.batch(uploads.map(u => statement(env.DB,
+      'UPDATE workbench_cleanup SET due_ms=0,staging=0 WHERE object_key=?1', u.key)));
+    await cleanup(env);
+  } catch { /* Staging rows are retried by cleanup. */ }
+}
+
+export async function cleanup(env, batches = 1) {
+  if (!env.BUCKET) return;
+  const db = env.DB;
+  // R2 accepts batches of keys. Bound work per request, including while the
+  // desktop is offline. Back off failed batches so newer deletions can proceed.
+  const batchSize = 200;
+  for (let i = 0; i < batches; i++) {
+    const { results } = await statement(db,
+      'SELECT object_key FROM workbench_cleanup WHERE due_ms<=?1 ORDER BY due_ms LIMIT ?2', Date.now(), batchSize).all();
+    if (!results.length) break;
+    const keys = results.map(row => row.object_key);
+    const selected = 'WHERE object_key IN (SELECT value FROM json_each(?1))';
+    try {
+      await env.BUCKET.delete(keys);
+      await statement(db, 'DELETE FROM workbench_cleanup ' + selected, JSON.stringify(keys)).run();
+    } catch {
+      await statement(db, 'UPDATE workbench_cleanup SET due_ms=?2,staging=0 ' + selected,
+        JSON.stringify(keys), Date.now() + 15000).run();
+    }
+    if (keys.length < batchSize) break;
+  }
+}
+
+export async function download(env, file, preview = false) {
+  if (!file) return missing();
+  const obj = await env.BUCKET.get(file.object_key);
+  if (!obj) return missing();
+  const inline = preview && ['image/jpeg', 'image/png', 'image/webp'].includes(file.mime);
+  return new Response(obj.body, { headers: {
+    'Content-Type': file.mime, 'Content-Length': String(file.size),
+    'Content-Disposition': inline ? 'inline' : attachmentDisposition(file.name),
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'Cross-Origin-Resource-Policy': 'same-origin', 'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'private, no-store'
+  } });
+}
+
+export async function history(db, threadId, cursor, count, worker = false) {
+  const { results: rows } = await statement(db, `SELECT seq,id,request_id,content,created_ms,updated_ms,reply
+    FROM workbench_jobs WHERE thread_id=?1 AND seq<?2 ORDER BY seq DESC LIMIT ?3`,
+    threadId, cursor, count + 1).all();
+  const more = rows.length > count;
+  if (more) rows.pop();
+  const messages = [];
+  if (rows.length) {
+    const { results: files } = await statement(db, `SELECT f.id,f.job_id,f.role,f.name,f.mime,f.size FROM workbench_files f
+      JOIN workbench_jobs j ON j.id=f.job_id WHERE j.thread_id=?1 AND j.seq>=?2 AND j.seq<=?3 ORDER BY f.rowid`,
+      threadId, rows.at(-1).seq, rows[0].seq).all();
+    const grouped = new Map();
+    for (const { job_id, role, ...file } of files) {
+      const key = job_id + role;
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key).push(file);
+    }
+    const push = (row, role, content, time) => {
+      const message = { id: row.id + '-' + role, role, content, files: grouped.get(row.id + role) || [] };
+      if (!worker) Object.assign(message, { request_id: row.request_id, created_at: iso(time) });
+      messages.push(message);
+    };
+    for (const row of [...rows].reverse()) {
+      push(row, 'user', row.content, row.created_ms);
+      if (row.reply !== null) push(row, 'assistant', row.reply, row.updated_ms);
+    }
+  }
+  return { messages, next_cursor: more ? String(rows.at(-1).seq) : null };
+}

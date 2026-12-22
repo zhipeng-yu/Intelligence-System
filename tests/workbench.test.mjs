@@ -1,0 +1,278 @@
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { fixture } from './network-fixture.mjs';
+import { onRequest } from '../functions/api/workbench/[[path]].js';
+
+const id = () => crypto.randomUUID();
+const textFile = (text, name = '练习.txt') => new File([text], name, { type: 'text/plain' });
+
+function form(fields, files = []) {
+  const payload = new FormData();
+  for (const [key, value] of Object.entries(fields)) payload.set(key, value);
+  for (const file of files) payload.append('files', file);
+  return payload;
+}
+
+async function setup(t, start = true) {
+  const { env, db } = await fixture(t, false, false);
+  db.sql.exec(readFileSync(new URL('../migrations/0011_workbench.sql', import.meta.url), 'utf8'));
+  const objects = new Map();
+  env.WORKBENCH_DEMO = '1';
+  env.WORKBENCH_WORKER_KEY = id();
+  env.BUCKET = {
+    async put(key, stream) { objects.set(key, await new Response(stream).arrayBuffer()); },
+    async get(key) { return objects.has(key) ? { body: objects.get(key) } : null; },
+    async delete(keys) { for (const key of [keys].flat()) objects.delete(key); }
+  };
+  async function request(path, { user = 0, data, worker = false, headers = {}, method } = {}) {
+    const h = new Headers(headers);
+    if (worker) h.set('X-Workbench-Key', env.WORKBENCH_WORKER_KEY);
+    else if (user !== null) {
+      h.set('Cookie', 'ledu_session=session-' + user);
+      if (!h.has('X-Workbench-User')) h.set('X-Workbench-User', 'u' + user);
+    }
+    if (data && !(data instanceof FormData)) {
+      h.set('Content-Type', 'application/json');
+      data = JSON.stringify(data);
+    }
+    const req = new Request('http://127.0.0.1/api/workbench/' + path,
+      { method: method || (data ? 'POST' : 'GET'), headers: h, body: data });
+    const response = await onRequest({ request: req, env });
+    assert.match(response.headers.get('Cache-Control'), /no-store/);
+    return response;
+  }
+  async function call(path, options, expected = 200) {
+    const r = await request(path, options);
+    const body = await r.json();
+    assert.equal(r.status, expected, path + ' ' + (body.error || r.status));
+    return body;
+  }
+  const heartbeat = ready => call('worker/heartbeat', { worker: true, data: { ready, demo: true } });
+  const submit = ({ user, content = '生成练习', files, thread_id = '', request_id = id(), expect = 202 } = {}) =>
+    call('messages', { user, data: form({ request_id, content, thread_id }, files) }, expect);
+  const claim = async () => (await call('worker/claim', { worker: true, data: {} })).job;
+  const reply = (job, files, expect = 200, status = 'completed') => call('worker/result', {worker: true,
+    data: form({id:job.id,lease:job.lease,status,content:status === 'failed' ? '无法读取' : '请下载'}, files)}, expect);
+  const read = (job, file) => request('worker/files/' + file.id, { worker: true,
+    headers: { 'X-Job-Id':job.id, 'X-Job-Lease':job.lease } });
+  const count = table => db.sql.prepare('SELECT COUNT(*) AS n FROM workbench_' + table).get().n;
+  if (start) await heartbeat(true);
+  return { env, db, objects, request, call, submit, heartbeat, claim, reply, read, count };
+}
+
+test('workbench defaults offline, never authenticates worker via teacher or unrelated key', async t => {
+  const { env, call, submit, count, heartbeat } = await setup(t, false);
+  assert.equal((await call('status')).online, false);
+  await call('threads', { user:null }, 401);
+  await submit({expect:503});
+  await call('worker/heartbeat', {data:{ready:true,demo:true},headers:{'X-Network-Worker-Key':env.NETWORK_WORKER_KEY}}, 401);
+  await call('worker/heartbeat', {worker:true,data:{ready:true,demo:false}}, 403);
+  await call('threads', {worker:true}, 401);
+  await heartbeat(true);
+  const available = await call('status');
+  assert.equal(available.user_id, 'u0');
+  assert.equal(available.demo, true);
+  assert.ok(available.online && available.extensions.includes('pdf'));
+  await call('threads', {headers:{'X-Workbench-User':'u1'}}, 403);
+  await call('messages', {data:form({}),headers:{Origin:'https://test.invalid'}}, 403);
+  await heartbeat(false);
+  await submit({expect:503});
+  assert.equal(count('jobs'), 0);
+  delete env.WORKBENCH_DEMO;
+  await call('worker/claim', {worker:true,data:{}}, 503);
+  env.WORKBENCH_ENABLED='1';
+  await call('worker/heartbeat', {worker:true,data:{ready:true,demo:false}}, 403);
+  assert.equal((await call('status')).online,false);
+});
+
+test('two teachers submit same name, private file links, isolated results and reusable conversation', async t => {
+  const { call, request, submit, claim, reply, read, objects } = await setup(t);
+  const a = await submit({files:[textFile('甲')]});
+  const b = await submit({user:1,content:'',files:[textFile('乙')]});
+  const first = await claim();
+  assert.equal(first.thread_id, a.thread_id);
+  const input = first.messages[0].files[0];
+  assert.equal(await (await read(first,input)).text(), '甲');
+  assert.deepEqual(Object.keys(input).sort(), ['id','mime','name','size']);
+  assert.equal((await request('files/'+input.id,{user:1})).status,404);
+  await call('threads/'+a.thread_id,{user:1},404);
+  await call('threads/'+a.thread_id,{method:'DELETE',user:1},404);
+  await call('files/'+input.id,{method:'DELETE',user:1},404);
+  await call('requests/'+a.request_id,{user:1},404);
+  await submit({thread_id:a.thread_id,user:1,expect:404});
+  await submit({thread_id:a.thread_id,expect:409});
+  assert.equal(await claim(),null);
+  await reply(first,[textFile('甲一')]);
+  const second = await claim();
+  assert.equal(second.thread_id,b.thread_id);
+  assert.equal((await read(second,input)).status,409);
+  assert.equal((await read(first,input)).status,409);
+  assert.equal(await (await read(second,second.messages[0].files[0])).text(),'乙');
+  await reply(second,[textFile('乙一')]);
+  await submit({thread_id:a.thread_id,content:'请重新排版'});
+  const third = await claim();
+  assert.deepEqual(third.messages.map(m=>m.role), ['user','assistant','user']);
+  await reply(third,[textFile('甲二')]);
+  const {messages,thread} = await call('threads/'+a.thread_id);
+  assert.equal(thread.status,'completed');
+  assert.equal(messages.length,4);
+  const file1 = 'files/'+messages[1].files[0].id;
+  const file2 = 'files/'+messages[3].files[0].id;
+  assert.equal(await (await request(file1)).text(),'甲一');
+  assert.equal(await (await request(file2)).text(),'甲二');
+  await call(file2,{method:'DELETE'});
+  await call(file2,{},404);
+  assert.equal(await (await request(file1)).text(),'甲一');
+  await call('threads/'+a.thread_id,{method:'DELETE'});
+  assert.equal(objects.size,2);
+  await call(file1,{},404);
+  await submit({request_id:a.request_id,expect:410});
+  assert.deepEqual((await call('threads')).threads,[]);
+  assert.equal((await call('threads',{user:1})).threads.length,1);
+});
+
+test('retry after a lost receipt, overlapping claims and concurrent results commit exactly once', async t => {
+  const {submit,call,claim,reply,count,objects} = await setup(t);
+  const request_id=id();
+  const send=()=>submit({request_id,files:[textFile('附件')]});
+  const a=await send();
+  assert.equal((await submit({request_id,expect:200})).thread_id,a.thread_id);
+  assert.equal((await call('requests/'+request_id)).status,'processing');
+  const claims=(await Promise.all([claim(),claim()])).filter(Boolean);
+  assert.equal(claims.length,1);
+  const job=claims[0];
+  await Promise.all([reply(job,[textFile('结果 A')]),reply(job,[textFile('结果 B')])]);
+  await reply(job,[textFile('结果 C')]);
+  assert.equal(count('threads'),1);
+  assert.equal(count('jobs'),1);
+  assert.equal(count('files'),2);
+  assert.equal(objects.size,2);
+  assert.equal(count('cleanup'),0);
+  assert.equal((await call('requests/'+request_id)).status,'completed');
+});
+
+test('expiry while uploading rejects task atomically and removes all staged objects', async t => {
+  const {db,env,submit,count,objects,heartbeat} = await setup(t);
+  const put=env.BUCKET.put;
+  env.BUCKET.put=async (...args)=>{
+    await put(...args);
+    db.sql.exec('UPDATE workbench_service SET seen_ms=0');
+  };
+  await submit({files:[textFile('1')],expect:503});
+  assert.equal(count('jobs')+count('threads')+objects.size,0);
+  await heartbeat(true);
+  env.BUCKET.put=async (...args)=>{
+    await put(...args);
+    db.sql.exec('UPDATE workbench_cleanup SET due_ms=0');
+    await heartbeat(true);
+  };
+  await submit({files:[textFile('过期')],expect:503});
+  assert.equal(count('jobs')+count('threads')+count('files')+objects.size,0);
+  env.BUCKET.put=async (...args)=>{await put(...args); throw new Error('write uncertain');};
+  env.BUCKET.delete=async ()=>{ throw new Error('temporarily unavailable'); };
+  await submit({files:[textFile('2')],expect:503});
+  assert.equal(count('cleanup'),1);
+  assert.equal(count('files'),0);
+  env.BUCKET.delete=async keys=>keys.forEach(key=>objects.delete(key));
+  db.sql.exec('UPDATE workbench_cleanup SET due_ms=0');
+  await heartbeat(true);
+  assert.equal(objects.size+count('cleanup'),0);
+});
+
+test('offline deletion removes long histories, retries storage failures while still offline', async t => {
+  const {submit,claim,reply,call,heartbeat,db,objects,env,count}=await setup(t);
+  const files=Array.from({length:5},(_,i)=>textFile('第'+i+'份'));
+  const first=await submit({files});
+  for (let n=0;n<3;n++) {
+    if (n) await submit({thread_id:first.thread_id,files});
+    await reply(await claim(),files);
+  }
+  const second=await submit({files});
+  await heartbeat(false);
+  await call('threads/'+first.thread_id,{method:'DELETE'});
+  assert.equal(objects.size,5);
+  const remove=env.BUCKET.delete;
+  env.BUCKET.delete=async ()=>{throw new Error('offline');};
+  await call('threads/'+second.thread_id,{method:'DELETE'});
+  assert.equal(count('files'),0);
+  assert.equal(count('cleanup'),5);
+  assert.ok(db.sql.prepare('SELECT min(due_ms) AS due FROM workbench_cleanup').get().due > Date.now());
+  env.BUCKET.delete=remove;
+  db.sql.exec('UPDATE workbench_cleanup SET due_ms=0');
+  assert.equal((await call('status')).online,false);
+  assert.equal(objects.size+count('cleanup'),0);
+});
+
+test('late results cannot restore deleted threads or removed inputs, even mid-transfer', async t => {
+  const {env,objects,submit,claim,reply,call,count}=await setup(t);
+  const a=await submit({files:[textFile('1')]});
+  const job=await claim();
+  await call('files/'+job.messages[0].files[0].id,{method:'DELETE'});
+  await reply(job,[],409);
+  assert.equal((await call('threads/'+a.thread_id)).thread.status,'failed');
+  await submit({thread_id:a.thread_id});
+  const processing=await claim();
+  const put=env.BUCKET.put;
+  env.BUCKET.put=async (...args)=>{
+    await put(...args);
+    await call('threads/'+a.thread_id,{method:'DELETE'});
+  };
+  await reply(processing,[textFile('迟到')],409);
+  assert.equal(objects.size+count('jobs')+count('threads'),0);
+});
+
+test('lease timeout and disabled user terminate processing without re-execution', async t => {
+  const {submit,claim,reply,call,db}=await setup(t);
+  const task=await submit();
+  const job=await claim();
+  const ticket={id:job.id,lease:job.lease};
+  await call('worker/renew',{worker:true,data:ticket});
+  db.sql.exec('UPDATE workbench_jobs SET lease_until=0');
+  await call('worker/renew',{worker:true,data:ticket},409);
+  await reply(job,[],409);
+  assert.equal(await claim(),null);
+  assert.equal((await call('threads/'+task.thread_id)).thread.status,'failed');
+  await submit({thread_id:task.thread_id});
+  const second=await claim();
+  db.sql.exec("UPDATE users SET enabled=0 WHERE id='u0'");
+  await reply(second,[],409);
+  await call('threads',{},401);
+  assert.equal(db.sql.prepare("SELECT count(*) AS n FROM workbench_jobs WHERE status='failed'").get().n,2);
+});
+
+test('empty messages, excessive input and HTML preview are guarded', async t => {
+  const {submit,request,claim,reply,call}=await setup(t);
+  await submit({content:'',expect:400});
+  await submit({content:'a'.repeat(20001),expect:400});
+  await submit({files:[textFile('fake','fake.pdf')],expect:400});
+  await submit({files:Array(6).fill(textFile('abc')),expect:400});
+  const a=await submit({files:[new File(['<h1>test</h1>'],'test.html',{type:'text/html'})]});
+  const job=await claim();
+  const response=await request('files/'+job.messages[0].files[0].id+'?preview=1');
+  assert.match(response.headers.get('Content-Disposition'),/^attachment/);
+  assert.match(response.headers.get('Content-Security-Policy'),/sandbox/);
+  await reply(job,[],200,'failed');
+  assert.equal((await call('threads/'+a.thread_id)).messages[1].content,'无法读取');
+});
+
+test('all history is paged, context is bounded and replies preserve prior versions', async t => {
+  const {submit,claim,reply,call}=await setup(t);
+  const first=await submit();
+  for(let n=0;n<31;n++){
+    if(n) await submit({thread_id:first.thread_id,content:'调整 '+n});
+    const job=await claim();
+    assert.equal(job.messages.length,Math.min(n,11)*2+1);
+    await reply(job,[]);
+  }
+  const latest=await call('threads/'+first.thread_id);
+  assert.equal(latest.messages.length,60);
+  const earlier=await call('threads/'+first.thread_id+'?cursor='+latest.next_cursor);
+  assert.equal(earlier.messages.length,2);
+  assert.equal(earlier.messages[0].request_id,first.request_id);
+  assert.equal(earlier.next_cursor,null);
+  for(let n=0;n<30;n++) await submit({content:'对话 '+n});
+  const page=await call('threads');
+  assert.equal(page.threads.length,30);
+  assert.equal((await call('threads?cursor='+page.next_cursor)).threads[0].id,first.thread_id);
+});

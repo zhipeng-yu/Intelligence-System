@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { runInNewContext } from 'node:vm';
+
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const source = html.slice(html.indexOf('    function workbenchAttachmentError('), html.indexOf('    const workbench = ('));
+const ui = { crypto, FormData, formatSize: bytes => bytes / 1024 / 1024 + 'MB' };
+runInNewContext(source, ui);
+const { workbenchAttachmentError, workbenchCanSend, deliverWorkbenchDraft, mergeWorkbenchMessages } = ui;
+const limits = { max_files: 5, max_bytes: 50 * 1024 * 1024, extensions: ['pdf', 'png', 'txt'] };
+const file = { name: '试卷.PDF', size: 10 * 1024 * 1024 };
+const fileOnly = { files: [file], text: '' };
+
+test('workbench validates file collections against server limits before accepting a selection, drop or paste', () => {
+  assert.equal(workbenchAttachmentError(Array(5).fill(file), limits), '');
+  assert.match(workbenchAttachmentError(Array(6).fill(file), limits), /5/);
+  assert.match(workbenchAttachmentError([file, { ...file, size: limits.max_bytes }], limits), /50MB/);
+  assert.match(workbenchAttachmentError([{ ...file, size: 0 }], limits), /空文件/);
+  assert.match(workbenchAttachmentError([{ ...file, name: '封面.png.exe' }], limits), /暂不支持/);
+  assert.match(workbenchAttachmentError([{ ...file, name: 'pdf' }], limits), /暂不支持/);
+  assert.equal(workbenchAttachmentError([file, { ...file, name: '封面.png' }], limits), '');
+});
+
+test('offline, in-flight, and unloaded conversation states prevent both initial sends and follow-ups', () => {
+  const state = { id: '', status: { online: true } };
+  assert.equal(workbenchCanSend(state, fileOnly), true);
+  assert.equal(workbenchCanSend(state, { text: '   ', files: [] }), false);
+  for (const busy of [{ status: null }, { status: { online: false } }, { checking: true }, { posting: true }, { deleting: true }]) {
+    assert.equal(workbenchCanSend({ ...state, ...busy }, fileOnly), false);
+    assert.equal(workbenchCanSend({ ...state, id: 'old', detail: { thread: { status: 'completed' } }, ...busy }, fileOnly), false);
+  }
+  const resume = { ...state, id: 'old' };
+  assert.equal(workbenchCanSend(resume, fileOnly), false);
+  for (const status of ['processing','failed','completed']) {
+    const detail = { thread: { status } };
+    assert.equal(workbenchCanSend({ ...resume, detail }, { text: '改成 PDF', files: [] }), status !== 'processing');
+  }
+});
+
+function message() {
+  return { text: '  帮我排版  ', files: [new File(['A'], '第一题.txt'), new File(['B'], '第二题.txt')] };
+}
+
+test('a lost confirmation resolves by the original receipt without a second upload', async () => {
+  const draft = message();
+  const paths = [];
+  const result = await deliverWorkbenchDraft(draft, '练习题', async (path, options) => {
+    paths.push(path);
+    if (path === 'messages') {
+      assert.equal(options.method, 'POST');
+      assert.equal(options.body.get('content'), '帮我排版');
+      assert.equal(options.body.get('thread_id'), '练习题');
+      assert.equal(options.body.get('request_id'), draft.requestId);
+      assert.deepEqual(options.body.getAll('files').map(item => item.name), ['第一题.txt','第二题.txt']);
+      throw new TypeError('lost response');
+    }
+    return { thread_id: '练习题', request_id: draft.requestId, status: 'processing' };
+  });
+  assert.match(draft.requestId, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(paths, ['messages', 'requests/' + draft.requestId]);
+  assert.equal(result.request_id, draft.requestId);
+});
+
+test('an unconfirmed upload keeps files, checks again on a manual retry and reuses the request ID', async () => {
+  const draft = message();
+  const calls = [];
+  let online = false;
+  async function request(path, options) {
+    calls.push(path);
+    if (!online) throw new TypeError('connection lost');
+    if (path !== 'messages') throw Object.assign(new Error('missing'), { status: 404 });
+    return { thread_id: 'created', request_id: options.body.get('request_id') };
+  }
+  await assert.rejects(deliverWorkbenchDraft(draft, '', request), /暂时无法确认/);
+  const first = draft.requestId;
+  assert.equal(draft.files.length, 2);
+  assert.equal(draft.text, '  帮我排版  ');
+  assert.deepEqual(calls, ['messages', 'requests/' + first]);
+  online = true;
+  const res = await deliverWorkbenchDraft(draft, '', request);
+  assert.deepEqual(calls.slice(2), ['requests/' + first, 'messages']);
+  assert.equal(res.request_id, first);
+});
+
+test('a receipt that appears later wins over a manual resend, and a rejected upload remains editable', async () => {
+  const draft = message();
+  const badRequest = Object.assign(new Error('材料无效'), { status: 400 });
+  await assert.rejects(deliverWorkbenchDraft(draft, '', async () => { throw badRequest; }), /材料无效/);
+  assert.equal(draft.requestId, '');
+  assert.equal(draft.files.length, 2);
+  draft.requestId = 'previous';
+  const result = await deliverWorkbenchDraft(draft, '', async path => {
+    assert.equal(path, 'requests/previous');
+    return { thread_id: 'already_saved', request_id: 'previous' };
+  });
+  assert.equal(result.thread_id, 'already_saved');
+});
+
+test('a malformed acknowledgement or mismatched receipt cannot clear a private draft', async () => {
+  for (const response of [{}, { thread_id: 'other' }, { thread_id: 'expected', request_id: 'wrong' }]) {
+    const draft = message();
+    await assert.rejects(deliverWorkbenchDraft(draft, 'expected', async () => response), /暂时无法确认/);
+    assert.ok(draft.requestId);
+    assert.equal(draft.files.length, 2);
+  }
+});
+
+test('polling a shifted last page preserves older messages and every file version without duplicating replies', () => {
+  const page = (ids, cursor) => ({
+    thread: { status: 'completed' }, next_cursor: cursor,
+    messages: ids.map(id => ({ id, files: [{ id: 'version-' + id, name: '同名练习.pdf' }] }))
+  });
+  const current = page([3, 4], '3');
+  const older = mergeWorkbenchMessages(current, page([1, 2], null), true);
+  const refreshed = mergeWorkbenchMessages(older, page([4, 5], '4'), false);
+  const again = mergeWorkbenchMessages(refreshed, page([4, 5], '4'), false);
+  assert.deepEqual(Array.from(again.messages, item => item.files[0].id),
+    ['version-1','version-2','version-3','version-4','version-5']);
+  assert.equal(again.next_cursor, null);
+  const disjoint = page([10, 11], '10');
+  assert.equal(mergeWorkbenchMessages(again, disjoint, false), disjoint);
+});
+
+test('only the active and one rotating background receipt are checked while the workbench stays open', () => {
+  const [a,b,c,d] = ['a','b','c','d'].map(id => ({ id, request_id: id, status: 'processing' }));
+  d.status = 'completed';
+  const state = { id: 'a', detail: { thread: a }, threads: [a,b,c,d], receiptIndex: 0 };
+  const ids = () => Array.from(ui.workbenchReceipts(state), row => row.request_id);
+  assert.deepEqual(ids(), ['a','b']);
+  assert.deepEqual(ids(), ['a','c']);
+  state.detail = null;
+  state.id = '';
+  state.receiptIndex = 0;
+  assert.deepEqual(ids(), ['a']);
+  a.status = b.status = c.status = 'completed';
+  assert.deepEqual(ids(), []);
+});
+
+test('refreshing recent threads preserves later pages and the new status when an older thread moves to the front', () => {
+  const rows = ids => ids.map(id => ({ id, status: 'completed' }));
+  const state = { threads: rows(['a','b']), nextHistory: '2' };
+  ui.mergeWorkbenchHistory(state, { threads: rows(['c','d']), next_cursor: '1' }, true);
+  const updated = { id: 'c', status: 'processing' };
+  ui.mergeWorkbenchHistory(state, { threads: [updated, ...rows(['a'])], next_cursor: '3' }, false);
+  assert.deepEqual(Array.from(state.threads, thread => thread.id), ['c','a','b','d']);
+  assert.equal(state.threads[0].status, 'processing');
+  assert.equal(state.nextHistory, '1');
+});
+
+test('a deleted version stays removed when older pages are prepended or a stale copy of the timeline arrives', () => {
+  const page = id => ({ messages: [{ id, files: [{ id: 'deleted' }, { id: 'keep' }] }], next_cursor: null });
+  const removed = new Set(['deleted']);
+  const latest = mergeWorkbenchMessages(null, page(2), false, removed);
+  const all = mergeWorkbenchMessages(latest, page(1), true, removed);
+  assert.deepEqual(Array.from(all.messages, msg => msg.files.length), [1, 1]);
+  assert.equal(all.messages[0].files[0].id, 'keep');
+  const stale = mergeWorkbenchMessages(all, page(2), false, removed);
+  assert.equal(stale.messages[0].files[0].id, 'keep');
+});

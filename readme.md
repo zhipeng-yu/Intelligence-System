@@ -1,8 +1,22 @@
 # 乐读内部资料库
 
-少量内部用户使用的单校资料、小红书公开资料、教学诊断与辅助批改工具。保持单个原生 `index.html`、Pages Functions、D1、私有 R2、既有 Conda 和 Windows 任务计划。
+少量内部用户使用的单校工具。保留单个原生 `index.html`、Pages Functions、D1、私有 R2、既有 Conda 和 Windows 任务计划。代码中新设第五个入口「AI 工作台」，正式站仍为学校资料、网络资料、教学诊断和辅助批改。
 
 本机、其他电脑和手机都可打开[乐读正式站](https://ledu-school-archive.pages.dev)，用白名单手机号登录后选择「辅助批改」。分享给同事请复制这个网址。
+
+## AI 工作台（本机演示）
+
+在这台电脑双击项目根目录的「启动乐读AI工作台演示.cmd」，或直接[打开已启动的演示](http://127.0.0.1:8792/?view=workbench)。演示只监听本机，用合成账号和内存存储，重启清空。请只用测试材料。网站收发由独立的本机程序自动完成，演示用固定练习检查排版和文件回传，未调用在线模型。
+
+1. 选一张测试图片，发送“排成一页课堂练习”。也可拖入文件、粘贴图片或只发文字。
+2. 看到「正在处理」后可以离开对话，稍后从「最近对话」打开。手机点左上角的历史按钮。
+3. 追问“把答案移到最后一页，再导出 PNG”。可下载两版 PDF，点 PNG 预览。单独删除一版会保留其他版本，删除对话会同时删除该对话的所有文件。
+
+网站按原有登录账号隔离，历史和各版成品保留到老师主动删除。账号登录沿用现有白名单规则，不另验证手机号归属。请先遮挡学生姓名等隐私。电脑离线时保留历史，显示「当前服务离线」并禁止提交。突然断电后，服务端最多约 20 秒识别离线，网页每 4 秒刷新一次状态。
+
+每条需求或回复最多 5 个文件，合计 50 MB。支持 JPG、PNG、WebP、PDF、DOCX、XLSX、PPTX、ZIP 和 UTF-8 文本，包括表格数据、网页、Markdown 和常见源代码。加密文档、宏和嵌套 ZIP 不受支持。工作台与辅助批改各自独立，批改页不会自动转入任何作业或点评。
+
+手动启动可在项目根目录运行 `node tests/preview-server.mjs --workbench-demo`。运行 `node tests/preview-server.mjs` 后[查看离线状态](http://127.0.0.1:8788/?view=workbench)。本机预览需要 Node 24 和 Conda base 的 Python、PyMuPDF、Pillow、defusedxml、pywin32。详见[验收记录](artifacts/workbench-2026-12-22/report.md)和[运维交接](handoff.md)。
 
 ## 辅助批改
 
@@ -94,6 +108,8 @@ node --test tests/network.test.mjs tests/network-resolution.test.mjs tests/netwo
 node --test tests/diagnosis.test.mjs
 node --test tests/grading.test.mjs
 node --test tests/ui-interactions.test.mjs
+node --test tests/workbench*.test.mjs
+python -B -X utf8 -m unittest tests/test_workbench_worker.py
 %LOCALAPPDATA%\LeduSchoolArchive\xhs-course-trial\conda-env\python.exe -m unittest tests/test_xhs_course_trial.py
 %LOCALAPPDATA%\LeduSchoolArchive\xhs-course-trial\conda-env\python.exe -m unittest tests/test_network_worker.py
 npx.cmd wrangler d1 migrations apply ledu-school-archive --local --persist-to .wrangler/state

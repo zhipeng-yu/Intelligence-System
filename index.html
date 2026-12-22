@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="referrer" content="no-referrer">
-  <meta name="description" content="乐读内部资料库：学校资料、网络资料、教学诊断与辅助批改">
+  <meta name="description" content="乐读内部资料库：学校资料、网络资料、教学诊断、辅助批改与 AI 工作台">
   <title>内部资料库｜乐读</title>
   <style>
     :root {
@@ -494,6 +494,137 @@
       .dialog-heading h2 { font-size: 22px; }
       .login-card { padding: 28px; }
     }
+    /* AI 工作台 uses the existing navigation rail for conversation history. */
+    #appShell.workbench-active { min-height: 0; height: 100dvh; grid-template-rows: minmax(0,1fr); background: var(--white); }
+    .workbench-active main { padding: 0; max-width: none; min-height: 0; }
+    .workbench-active :is(.topbar,.footer,.side-note,.side-label) { display: none; }
+    .workbench-active .sidebar { min-height: 0; height: auto; padding: 20px 14px 14px; background: #f3f3f5; overflow-y: auto; }
+    .workbench-active .brand { margin: 0 10px 22px; }
+    .workbench-active .side-nav { gap: 3px; }
+    .workbench-active .side-nav button { min-height: 42px; padding: 8px 12px; font-size: 14px; }
+    :where(#workbenchView,.wb-history,#wbDrawer) svg { display: block; flex: none; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    :where(#workbenchView,.wb-history,#wbDrawer) button { border: 0; border-radius: 9px; background: transparent; padding: 0; }
+    :where(#workbenchView,.wb-history,#wbDrawer) button:hover:not(:disabled), .wb-icon:hover { color: var(--ink); background: var(--paper-deep); }
+    :is(#workbenchView,.wb-history,#wbDrawer) :focus-visible { outline-width: 2px; outline-offset: 1px; }
+    .wb-icon { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 9px; color: var(--ink-soft); }
+    .wb-history { display: flex; flex: 1; flex-direction: column; margin-top: 18px; padding-top: 14px; min-height: 184px; border-top: 1px solid var(--line); font-size: 14px; }
+    .wb-history #wbNew { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 12px; background: white; border: 1px solid var(--line); }
+    .wb-recent-heading { display: flex; align-items: center; justify-content: space-between; margin: 12px 0 4px; padding-left: 12px; }
+    .wb-recent-heading h3 { color: var(--ink-soft); font-size: 12px; font-weight: 500; }
+    .wb-recent-heading svg { width: 15px; height: 15px; }
+    .wb-history-scroll { overflow-y: auto; scrollbar-width: thin; margin: 0 -4px; padding: 3px 4px; }
+    .wb-history .wb-thread, .wb-history #wbMore { width: 100%; padding: 8px 12px; text-align: left; margin-bottom: 2px; }
+    .wb-thread { display: flex; align-items: center; gap: 8px; }
+    .wb-thread span, #wbTitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wb-history .wb-thread[aria-current] { background: #e4e4e8; font-weight: 600; }
+    .wb-thread[data-processing]::after { content: ""; width: 6px; height: 6px; background: var(--red); border-radius: 50%; margin-left: auto; flex: none; }
+    #wbMore, #wbListNote { font-size: 13px; color: var(--ink-soft); }
+    #wbListNote { margin: 5px 12px; }
+    #wbListNote:empty, #wbDrawerButton, #wbMobileNew { display: none; }
+    #wbDrawer { width: min(340px,90vw); height: 100dvh; max-height: 100dvh; margin: 0; border: none; border-radius: 0 18px 18px 0; padding: 16px; background: var(--paper); }
+    #wbDrawer[open] { display: flex; flex-direction: column; }
+    .wb-header, .wb-tools, .wb-file, .wb-delete-actions { display: flex; align-items: center; gap: 8px; }
+    .wb-header { padding: 11px clamp(16px,2.6vw,40px); border-bottom: 1px solid #ebebee; }
+    #wbTitle { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; letter-spacing: 0; }
+    #wbLogout { padding: 6px 10px; color: var(--ink-soft); font-size: 13px; }
+    #wbDemo { font-size: 12px; color: var(--red-dark); background: var(--tint); border-radius: 6px; padding: 2px 7px; }
+    #workbenchView { display: flex; flex-direction: column; height: 100%; min-width: 0; overflow: hidden; }
+    .wb-checking :is(#wbHistory,#wbTitle,#wbDeleteThread,#wbStream,#wbForm,#wbNotice,#wbConfirm,#imagePreviewDialog) { visibility: hidden; }
+    .wb-stream { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 20px; }
+    .wb-column { width: min(100% - 56px,760px); margin-inline: auto; }
+    #wbTranscript { padding: 28px 0 10px; display: grid; grid-template-columns: minmax(0,1fr); gap: 24px; }
+    #wbTranscript:empty { display: none; }
+    #wbEarlier { display: block; margin: 18px auto 0; color: var(--ink-soft); padding: 7px 14px; font-size: 13px; }
+    .wb-entry { min-width: 0; overflow-wrap: anywhere; line-height: 1.8; }
+    .wb-text { white-space: pre-wrap; margin: 0; }
+    .wb-user { justify-self: end; max-width: 88%; background: var(--paper); padding: 10px 17px; border-radius: 18px 18px 5px 18px; }
+    .wb-user:has(.wb-file) { width: min(100%,360px); }
+    .wb-entry:empty::after { content: "附件已删除"; font-size: 13px; color: var(--ink-soft); }
+    .wb-wait { color: var(--ink-soft); }
+    .wb-issue, #wbOffline { color: var(--red-dark); }
+    #workbenchView .wb-retry { background: var(--paper); padding: 6px 12px; margin-top: 8px; font-size: 13px; }
+    .wb-file { display: flex; width: min(100%,360px); min-width: 0; padding: 9px 7px 9px 10px; border: 1px solid var(--line); border-radius: 13px; background: white; line-height: 1.5; gap: 4px; }
+    .wb-file + .wb-file, .wb-text + .wb-file, .wb-file + .wb-text { margin-top: 9px; }
+    .wb-file-info { display: flex; align-items: center; flex: 1; min-width: 0; gap: 11px; text-align: left; }
+    .wb-file-info > span { min-width: 0; }
+    .wb-file-name { display: block; font-weight: 550; font-size: 13px; overflow-wrap: anywhere; }
+    .wb-file small { display: block; font-size: 12px; color: var(--ink-soft); }
+    .wb-format, .wb-file img { width: 42px; height: 46px; border-radius: 8px; flex: none; }
+    .wb-format { display: grid; place-items: center; font: 650 10px/1 var(--body); background: var(--paper); color: var(--ink-soft); }
+    .wb-format[data-ext=pdf] { background: var(--tint); color: var(--red-dark); }
+    .wb-format[data-ext=docx] { background: #eaf3ff; color: #175ba8; }
+    .wb-format[data-ext=xlsx] { background: #e6f4ec; color: var(--green); }
+    .wb-format[data-ext=pptx] { background: #fff0dc; color: #9d480a; }
+    .wb-file img { object-fit: cover; }
+    #workbenchView .wb-file-delete:hover:not(:disabled), #wbDeleteThread:hover:not(:disabled) { color: var(--red-dark); background: var(--tint); }
+    #workbenchView .wb-file-delete svg { width: 16px; height: 16px; }
+    .wb-compose { padding-block: 14px max(15px,env(safe-area-inset-bottom)); }
+    #workbenchView[data-empty]::after { content: ""; flex: .72; }
+    #workbenchView:not([data-empty]) #wbWelcome { display: none; }
+    #wbWelcome { display: flex; justify-content: center; align-items: center; gap: 12px; margin-bottom: 27px; font-size: clamp(23px,3vw,29px); }
+    #wbWelcome svg { width: 28px; height: 28px; stroke-width: 1.45; color: var(--red); }
+    #wbForm { padding: 14px 14px 11px; border-radius: 21px; background: white; border: 1px solid #d6d6dd; box-shadow: 0 4px 16px #2526370b,0 1px 3px #25263704; }
+    #wbForm:focus-within { border-color: #a3a4ad; }
+    #workbenchView.dragging #wbForm { outline: 2px dashed var(--red); outline-offset: 4px; }
+    #wbInput { display: block; border: 0; background: transparent; border-radius: 5px; resize: none; padding: 2px 5px; min-height: 34px; max-height: min(24dvh,200px); line-height: 1.6; }
+    .wb-tools { margin-top: 9px; }
+    #wbAdd { color: var(--ink); }
+    #wbAdd svg { width: 23px; height: 23px; }
+    #wbLimit, #wbPrivacy { font-size: 12px; color: var(--ink-soft); }
+    #wbPrivacy { margin: 9px 0 0; text-align: center; }
+    #wbSend { background: var(--ink); border-radius: 50%; color: white; margin-left: auto; }
+    #wbSend:hover:not(:disabled) { background: #434449; color: white; }
+    #wbSend:disabled { opacity: .3; }
+    #wbDrafts { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: thin; }
+    #wbDrafts:not(:empty) { padding: 3px 3px 10px; }
+    #wbDrafts .wb-file { flex: none; width: min(235px,96%); padding: 6px; margin: 0; }
+    #wbDrafts .wb-file-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    #wbDrafts img, #wbDrafts .wb-format { width: 38px; height: 40px; }
+    #wbOffline, #wbNotice:not(:empty) { margin: 0 0 8px; font-size: 13px; }
+    #wbNotice { color: var(--red-dark); overflow-wrap: anywhere; max-height: 5em; overflow-y: auto; }
+    #wbConfirm { width: min(400px,calc(100% - 32px)); }
+    #wbConfirm h2 { font-size: 19px; }
+    #wbConfirm p { margin: 12px 0 20px; overflow-wrap: anywhere; color: var(--ink-soft); font-size: 14px; }
+    .wb-delete-actions { justify-content: flex-end; }
+    @media (max-width: 850px) {
+      .workbench-active .sidebar { padding: 20px 12px; }
+      .workbench-active .brand { margin: 0 auto 24px; }
+      .workbench-active .side-nav button { padding-inline: 8px; }
+      .sidebar .wb-history { display: none; }
+      #wbDrawerButton, #wbMobileNew { display: inline-grid; }
+    }
+    @media (max-width: 680px) {
+      #appShell.workbench-active { display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
+      #appShell:not(.grading-active) .sidebar { gap: 6px; padding: 6px 10px; }
+      #appShell:not(.grading-active) .brand { margin: 0; }
+      #appShell:not(.grading-active) .brand-mark { width: 29px; height: 29px; border-radius: 8px; font-size: 16px; }
+      #appShell .side-nav { gap: 1px; }
+      #appShell .side-nav button { font-size: clamp(11px,3.15vw,13px); padding: 5px 1px; min-height: 44px; justify-content: center; }
+      .wb-column { width: calc(100% - 28px); }
+      .wb-header { padding: 5px 9px; gap: 2px; }
+      #wbTitle { font-size: 15px; margin-left: 4px; }
+      #wbLogout { padding: 6px; }
+      #wbDemo { font-size: 11px; padding: 2px 5px; }
+      #wbTranscript { padding-top: 18px; gap: 18px; }
+      .wb-user { max-width: 96%; padding: 9px 13px; }
+      .wb-compose { padding-block: 10px max(8px,env(safe-area-inset-bottom)); }
+      #workbenchView[data-empty]::after { flex: .47; }
+      #wbForm { padding: 9px 10px; border-radius: 18px; }
+      #wbPrivacy { font-size: 11px; margin-top: 7px; }
+      .wb-icon { width: 40px; height: 40px; }
+      #wbLimit { font-size: 11px; }
+      .wb-tools { margin-top: 3px; }
+      #wbInput { font-size: 16px; }
+    }
+    @media (max-width: 359px) {
+      #appShell .sidebar .brand { display: none; }
+    }
+    @media (max-height: 650px) {
+      #workbenchView[data-empty]::after { display: none; }
+      #wbWelcome { display: none; }
+      #wbDrafts .wb-file { padding-block: 2px; }
+      #wbInput { max-height: 15dvh; }
+    }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
     }
@@ -531,7 +662,20 @@
         <button id="networkNav" type="button" aria-label="网络资料" data-view="network" data-short="网"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a18 18 0 0 1 0 18 18 18 0 0 1 0-18Z"/></svg><span>网络资料</span></button>
         <button id="diagnosisNav" type="button" aria-label="教学诊断" data-view="diagnosis" data-short="诊"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v15H9l-4 3V3Z"/><path d="M9 7h6M9 11h4"/></svg><span>教学诊断</span></button>
         <button id="gradingNav" type="button" aria-label="辅助批改" data-view="grading"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H5v16h14v-7M9 15l1-4 8-8 3 3-8 8-4 1Z"/></svg><span>辅助批改</span></button>
+        <button id="workbenchNav" type="button" aria-label="AI 工作台" data-view="workbench"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3c0 6 3 9 9 9-6 0-9 3-9 9 0-6-3-9-8-9 5 0 8-3 8-9ZM19 2v6M16 5h6"/></svg><span>AI 工作台</span></button>
       </nav>
+      <section id="wbHistory" class="wb-history" aria-labelledby="wbRecentTitle" hidden>
+        <button type="button" id="wbNew"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>新对话</button>
+        <div class="wb-recent-heading">
+          <h3 id="wbRecentTitle">最近对话</h3>
+          <button type="button" id="wbRefresh" class="wb-icon" aria-label="刷新对话列表" title="刷新对话列表"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-.4 5M20 4v6h-6"/></svg></button>
+        </div>
+        <div class="wb-history-scroll">
+          <div id="wbThreads"></div>
+          <button type="button" id="wbMore" hidden>加载更多对话</button>
+          <p id="wbListNote" role="status"></p>
+        </div>
+      </section>
       <div class="side-note"><span>资料有序，教学有据。</span><p>学校资料 · 网络资料<br>教学诊断</p></div>
       <span class="mobile-context">目标学校A · 学校画像</span>
     </aside>
@@ -893,12 +1037,57 @@
         </dialog>
       </section>
 
+      <section id="workbenchView" aria-labelledby="wbTitle" data-empty hidden>
+        <header class="wb-header">
+          <button type="button" id="wbDrawerButton" class="wb-icon" aria-haspopup="dialog" aria-controls="wbDrawer" aria-label="对话历史"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+          <h2 id="wbTitle" tabindex="-1">新对话</h2>
+          <span id="wbDemo" hidden>本地模拟</span>
+          <button type="button" class="wb-icon" id="wbMobileNew" aria-label="新对话" title="新对话"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 14l1-4 8-8 3 3-8 8-4 1Z"/></svg></button>
+          <button type="button" class="wb-icon" id="wbDeleteThread" aria-label="删除对话" title="删除对话" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg></button>
+          <button type="button" id="wbLogout">退出</button>
+        </header>
+        <div id="wbStream" class="wb-stream" tabindex="0" aria-label="对话内容" role="region">
+          <button type="button" id="wbEarlier" hidden>查看更早的消息</button>
+          <div id="wbTranscript" class="wb-column" role="log" aria-label="消息"></div>
+        </div>
+        <div class="wb-compose wb-column">
+          <h3 id="wbWelcome"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3c0 6 3 9 9 9-6 0-9 3-9 9 0-6-3-9-8-9 5 0 8-3 8-9ZM19 2v6M16 5h6"/></svg>今天想完成什么？</h3>
+          <div id="wbOffline" role="status" hidden>当前服务离线</div>
+          <div id="wbNotice" role="status"></div>
+          <form id="wbForm">
+            <div id="wbDrafts" aria-label="待发送的附件"></div>
+            <textarea id="wbInput" rows="1" aria-label="消息内容" aria-describedby="wbPrivacy wbLimit" placeholder="描述你的需求，可以附上图片或文件" maxlength="20000" autocomplete="off"></textarea>
+            <div class="wb-tools">
+              <input type="file" id="wbFiles" multiple hidden>
+              <button type="button" id="wbAdd" class="wb-icon" aria-label="添加附件" title="添加附件"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg></button>
+              <span id="wbLimit"></span>
+              <button type="submit" class="wb-icon" id="wbSend" aria-label="发送" title="发送" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+            </div>
+          </form>
+          <p id="wbPrivacy">对话与文件会保存在你的账号下，请先遮挡学生姓名等个人信息。</p>
+        </div>
+      </section>
+
       <footer class="footer">
         <span>乐读 · 内部资料库</span>
         <span>你的资料与诊断，妥善保存</span>
       </footer>
     </main>
   </div>
+
+  <dialog id="wbDrawer" aria-labelledby="wbRecentTitle">
+    <button type="button" id="wbCloseDrawer" class="wb-icon" aria-label="关闭对话历史" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+  </dialog>
+  <dialog id="wbConfirm" aria-labelledby="wbConfirmTitle" aria-describedby="wbConfirmBody">
+    <form method="dialog" class="dialog-panel">
+      <h2 id="wbConfirmTitle"></h2>
+      <p id="wbConfirmBody"></p>
+      <div class="wb-delete-actions">
+        <button type="submit" class="action-button" value="cancel" autofocus>取消</button>
+        <button type="submit" class="primary-button" value="delete">确认删除</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="diagnosisDialog" aria-labelledby="new-diagnosis-title">
     <div class="dialog-panel">
@@ -2263,7 +2452,8 @@
       } catch (error) { showMessage(loginMessage, error.message, 'error'); }
     }
 
-    async function enterApp(siteKey) {
+    async function enterApp(siteKey, userId) {
+      workbench.signIn(userId);
       loginScreen.hidden = true;
       appShell.hidden = false;
       const returnedSiteKey = await refreshData();
@@ -2997,6 +3187,657 @@
       }
     });
 
+    function workbenchAttachmentError(files, limits) {
+      if (files.length > limits.max_files) return '每次最多添加 ' + limits.max_files + ' 个文件。';
+      if (files.some(file => !file.size)) return '请移除空文件后再添加。';
+      if (files.reduce((sum, file) => sum + file.size, 0) > limits.max_bytes) {
+        return '附件合计不能超过 ' + formatSize(limits.max_bytes) + '。';
+      }
+      const invalid = files.find(file => !limits.extensions.includes(file.name.toLowerCase().split('.').pop()) || !file.name.includes('.'));
+      return invalid ? '暂不支持“' + invalid.name + '”。可添加 ' + limits.extensions.join('、') + ' 文件。' : '';
+    }
+
+    function workbenchCanSend(state, draft) {
+      return Boolean(state.status?.online && !state.checking && !state.posting && !state.deleting &&
+        (!state.id || (state.detail && state.detail.thread.status !== 'processing')) &&
+        (draft.text.trim() || draft.files.length));
+    }
+
+    // An interrupted POST can already have committed. A manual retry checks the
+    // original receipt first and always reuses its ID for this unchanged draft.
+    async function deliverWorkbenchDraft(draft, threadId, request) {
+      function confirmed(result) {
+        if (!result?.thread_id || (threadId && result.thread_id !== threadId) || result.request_id !== draft.requestId) {
+          throw new Error('未收到有效的收件确认，内容已保留。');
+        }
+        return result;
+      }
+      async function receipt() {
+        try { return confirmed(await request('requests/' + encodeURIComponent(draft.requestId))); }
+        catch (error) {
+          if (error.status === 404) return null;
+          if (error.status === 410) {
+            draft.requestId = '';
+            throw new Error('原请求已删除，内容已保留。');
+          }
+          throw new Error('暂时无法确认收件，内容已保留。请稍后再次点击发送。');
+        }
+      }
+      if (draft.requestId) {
+        const received = await receipt();
+        if (received) return received;
+      } else draft.requestId = crypto.randomUUID();
+      const body = new FormData();
+      body.set('request_id', draft.requestId);
+      body.set('thread_id', threadId);
+      body.set('content', draft.text.trim());
+      draft.files.forEach(file => body.append('files', file));
+      try { return confirmed(await request('messages', { method: 'POST', body })); }
+      catch (error) {
+        if (error.status === 503 && error.message === '当前服务离线') throw error;
+        if (!error.status || error.status >= 500 || [408,409].includes(error.status)) {
+          const received = await receipt();
+          if (received) return received;
+        } else draft.requestId = '';
+        throw error;
+      }
+    }
+
+    function mergeWorkbenchMessages(detail, page, earlier, deletedFiles) {
+      if (deletedFiles?.size) {
+        for (const message of page.messages) message.files = message.files.filter(file => !deletedFiles.has(file.id));
+      }
+      if (!detail || (!earlier && !page.next_cursor)) return page;
+      if (earlier) return { ...detail, messages: [...page.messages, ...detail.messages], next_cursor: page.next_cursor };
+      const overlap = detail.messages.findIndex(message => message.id === page.messages[0]?.id);
+      return overlap <= 0 ? page : {
+        ...page, messages: [...detail.messages.slice(0, overlap), ...page.messages], next_cursor: detail.next_cursor
+      };
+    }
+
+    function workbenchReceipts(state) {
+      const active = state.detail?.thread;
+      const pending = state.threads.filter(thread => thread.id !== state.id && thread.status === 'processing');
+      const checks = active?.status === 'processing' ? [active] : [];
+      // Limit background checks independently of the number of open conversations.
+      if (pending.length) checks.push(pending[state.receiptIndex++ % pending.length]);
+      return checks;
+    }
+
+    function mergeWorkbenchHistory(state, page, more) {
+      const previous = state.threads;
+      const overlap = previous.findIndex(thread => thread.id === page.threads.at(-1)?.id);
+      const keepOlder = !more && page.next_cursor && overlap >= 0 && overlap + 1 < previous.length;
+      const newest = new Set(page.threads.map(thread => thread.id));
+      const tail = keepOlder ? previous.slice(overlap + 1).filter(thread => !newest.has(thread.id)) : [];
+      const threads = more ? [...previous, ...page.threads] : [...page.threads, ...tail];
+      state.threads = [...new Map(threads.map(thread => [thread.id, thread])).values()];
+      if (!keepOlder) state.nextHistory = page.next_cursor;
+    }
+
+    const workbench = (() => {
+      const el = name => document.getElementById('wb' + name);
+      const view = document.getElementById('workbenchView');
+      const input = el('Input'), picker = el('Files'), historyPanel = el('History'), drawer = el('Drawer');
+      const stream = el('Stream'), transcript = el('Transcript'), confirmDialog = el('Confirm');
+      const mobile = window.matchMedia('(max-width: 850px)');
+      const base = '/api/workbench/';
+      let state = null;
+      let pollTimer;
+      const urls = [];
+      const fileUrl = id => base + 'files/' + encodeURIComponent(id);
+      const visible = () => state && !view.hidden && !appShell.hidden && !document.hidden;
+
+      function reset() {
+        clearTimeout(pollTimer);
+        document.body.classList.remove('wb-checking');
+        state?.controller.abort();
+        state = null;
+        drawer.close();
+        confirmDialog.close();
+        imagePreviewDialog.close();
+        document.getElementById('imagePreviewContent').removeAttribute('src');
+        document.getElementById('imagePreviewContent').alt = '';
+        document.getElementById('imagePreviewName').textContent = '';
+        clearDraftPreviews();
+        input.value = picker.value = '';
+        el('Title').title = '';
+        for (const id of ['Threads','ListNote','Title','Notice','Transcript','ConfirmTitle','ConfirmBody']) el(id).replaceChildren();
+        el('Send').disabled = true;
+        el('Offline').hidden = el('Demo').hidden = el('DeleteThread').hidden = el('Earlier').hidden = el('More').hidden = true;
+        if (!view.hidden) document.getElementById('schoolNav').click();
+      }
+
+      function signIn(userId) {
+        state = {
+          userId, controller: new AbortController(), status: null, id: '', detail: null,
+          initialized: false, checking: false, receiptIndex: 0, deletedFiles: new Set(),
+          threads: [], drafts: new Map(), listRevision: 0, detailRevision: 0, pollRevision: 0
+        };
+      }
+
+      async function request(path, options = {}) {
+        const owner = state;
+        if (!owner?.userId) throw new Error('请重新登录后使用 AI 工作台。');
+        const headers = path === 'status' ? {} : { 'X-Workbench-User': owner.userId };
+        const session = owner.controller.signal;
+        const signal = AbortSignal.any
+          ? AbortSignal.any([session, AbortSignal.timeout(options.method ? 120000 : 12000)]) : session;
+        const response = await fetch(base + path, {
+          ...options, headers, signal, cache: 'no-store', credentials: 'same-origin'
+        });
+        const data = await response.json().catch(() => null);
+        if (state !== owner) throw new Error('会话已退出。');
+        if (response.status === 401 || response.status === 403 ||
+            (response.ok && path === 'status' && data && data.user_id !== owner.userId)) {
+          reset();
+          window.location.reload();
+          throw new Error('请重新登录。');
+        }
+        if (!response.ok) throw new ApiError(data?.error || '工作台暂时无法响应，请稍后重试。', response.status);
+        if (!data) throw new Error('未收到完整回复，请稍后重试。');
+        return data;
+      }
+
+      function draft() {
+        if (!state.drafts.has(state.id)) state.drafts.set(state.id, { text: '', files: [], requestId: '' });
+        return state.drafts.get(state.id);
+      }
+
+      function notice(text = '') { el('Notice').textContent = text; }
+
+      function updateControls() {
+        const { status, posting, deleting, id, detail } = state;
+        el('Demo').hidden = !status?.demo;
+        el('Offline').hidden = !status || status.online;
+        el('Send').disabled = !workbenchCanSend(state, draft());
+        el('DeleteThread').hidden = !id;
+        el('DeleteThread').disabled = Boolean(posting || deleting);
+        input.readOnly = Boolean(posting);
+        picker.disabled = el('Add').disabled = Boolean(!status?.extensions || posting);
+        for (const button of el('Drafts').querySelectorAll('.wb-remove')) button.disabled = Boolean(posting);
+        const retry = transcript.querySelector('.wb-retry');
+        if (retry) retry.disabled = Boolean(!status?.online || posting || deleting || detail?.thread.status === 'processing');
+      }
+
+      function resizeInput() {
+        input.style.height = 'auto';
+        input.style.height = input.scrollHeight + 'px';
+      }
+
+      function updateDraft() {
+        draft().text = input.value;
+        draft().requestId = '';
+        notice();
+        resizeInput();
+        updateControls();
+      }
+
+      function clearDraftPreviews() {
+        el('Drafts').replaceChildren();
+        urls.splice(0).forEach(url => URL.revokeObjectURL(url));
+      }
+
+      function iconButton(label, type, onClick) {
+        const button = node(onClick ? 'button' : 'a', '', 'wb-icon');
+        if (onClick) {
+          button.type = 'button';
+          button.addEventListener('click', onClick);
+        }
+        button.title = label;
+        button.setAttribute('aria-label', label);
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS(svg.namespaceURI, 'path');
+        path.setAttribute('d', {
+          remove: 'M6 6l12 12M6 18 18 6',
+          delete: 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',
+          download: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4'
+        }[type]);
+        svg.append(path);
+        button.append(svg);
+        return button;
+      }
+
+      function fileCard(file, index = -1, createdAt = '') {
+        const pending = index !== -1;
+        const card = node('div', '', 'wb-file');
+        const ext = file.name.toLowerCase().split('.').pop();
+        const image = ['jpg','jpeg','png','webp'].includes(ext);
+        const info = node(image ? 'button' : 'div', '', 'wb-file-info');
+        info.title = file.name;
+        if (image) {
+          const src = pending ? URL.createObjectURL(file) : fileUrl(file.id) + '?preview=1';
+          if (pending) urls.push(src);
+          const thumb = node('img');
+          thumb.alt = '';
+          thumb.loading = 'lazy';
+          thumb.src = src;
+          info.type = 'button';
+          info.setAttribute('aria-label', '预览图片 ' + file.name);
+          info.addEventListener('click', () => previewImage(src, file.name));
+          info.append(thumb);
+        } else {
+          const badge = node('span', ext.toUpperCase().slice(0, 5), 'wb-format');
+          badge.dataset.ext = ext;
+          info.append(badge);
+        }
+        const label = node('span');
+        const metadata = createdAt ? formatDate(createdAt) + ' · ' + formatSize(file.size) : formatSize(file.size);
+        label.append(node('span', file.name, 'wb-file-name'), node('small', metadata));
+        info.append(label);
+        card.append(info);
+        if (pending) {
+          const remove = iconButton('移除 ' + file.name, 'remove', () => {
+            if (state.posting) return;
+            draft().files.splice(index, 1);
+            renderDraftFiles();
+            updateDraft();
+            input.focus();
+          });
+          remove.classList.add('wb-remove');
+          card.append(remove);
+        } else {
+          const link = iconButton('下载 ' + file.name, 'download');
+          link.href = fileUrl(file.id);
+          link.download = file.name;
+          const remove = iconButton('删除文件 ' + file.name, 'delete', () => confirmDeletion(file));
+          remove.classList.add('wb-file-delete');
+          card.append(link, remove);
+        }
+        return card;
+      }
+
+      function renderDraftFiles() {
+        clearDraftPreviews();
+        el('Drafts').append(...draft().files.map((file, index) => fileCard(file, index)));
+      }
+
+      function addFiles(files) {
+        if (!state?.status?.extensions || state.posting || !files.length) return;
+        const next = [...draft().files, ...files];
+        const error = workbenchAttachmentError(next, state.status);
+        if (error) return notice(error);
+        draft().files = next;
+        renderDraftFiles();
+        updateDraft();
+        el('Drafts').scrollLeft = el('Drafts').scrollWidth;
+        input.focus();
+      }
+
+      function renderHistory() {
+        const container = el('Threads');
+        const active = document.activeElement;
+        const restore = container.contains(active) && active.dataset.id;
+        container.replaceChildren(...state.threads.map(thread => {
+          const button = node('button', '', 'wb-thread');
+          button.type = 'button';
+          button.dataset.id = thread.id;
+          button.title = thread.title;
+          button.append(node('span', thread.title));
+          if (thread.id === state.id) button.setAttribute('aria-current', 'true');
+          if (thread.status === 'processing') {
+            button.setAttribute('data-processing', '');
+            button.setAttribute('aria-label', thread.title + '，正在处理');
+          }
+          button.addEventListener('click', () => select(thread.id));
+          return button;
+        }));
+        if (restore) [...container.children].find(item => item.dataset.id === restore)?.focus({ preventScroll: true });
+        el('More').hidden = !state.nextHistory;
+        el('ListNote').textContent = state.threads.length ? '' : '暂无对话';
+      }
+
+      async function loadHistory(more = false) {
+        const owner = state;
+        const revision = ++owner.listRevision;
+        el('More').disabled = true;
+        try {
+          const page = await request('threads' + (more ? '?cursor=' + encodeURIComponent(owner.nextHistory) : ''));
+          if (owner !== state || revision !== owner.listRevision) return;
+          const firstNew = owner.threads.length;
+          mergeWorkbenchHistory(owner, page, more);
+          renderHistory();
+          if (more) el('Threads').children[firstNew]?.focus();
+        } catch (error) {
+          if (owner === state && revision === owner.listRevision) el('ListNote').textContent = '读取失败，请刷新对话列表。';
+        } finally {
+          if (owner === state && revision === owner.listRevision) el('More').disabled = false;
+        }
+      }
+
+      function renderDetail(mode) {
+        const { thread, messages, next_cursor } = state.detail;
+        const oldHeight = stream.scrollHeight, oldTop = stream.scrollTop;
+        const atBottom = oldHeight - oldTop - stream.clientHeight < 65;
+        el('Title').textContent = thread.title;
+        el('Title').title = thread.title;
+        el('Earlier').hidden = !next_cursor;
+        const entries = messages.map((message, index) => {
+          const teacher = message.role === 'user';
+          const entry = node('article', '', teacher ? 'wb-entry wb-user' : 'wb-entry');
+          entry.setAttribute('aria-label', teacher ? '我的消息' : '工作台回复');
+          const files = message.files.map(file => fileCard(file, -1, teacher ? '' : message.created_at));
+          if (teacher) entry.append(...files);
+          if (message.content) entry.append(node('p', message.content, 'wb-text'));
+          if (!teacher) entry.append(...files);
+          if (!teacher && index === messages.length - 1 && thread.status === 'failed') {
+            entry.classList.add('wb-issue');
+            const retry = actionButton('重新发送', retryMessage);
+            retry.className = 'wb-retry';
+            entry.append(retry);
+          }
+          return entry;
+        });
+        if (thread.status === 'processing') entries.push(node('div', '正在处理', 'wb-wait'));
+        transcript.replaceChildren(...entries);
+        if (mode === 'earlier') {
+          stream.scrollTop = oldTop + stream.scrollHeight - oldHeight;
+          if (!next_cursor) stream.focus({ preventScroll: true });
+        } else if (mode === 'open' || atBottom) stream.scrollTop = stream.scrollHeight;
+        const recent = state.threads.find(item => item.id === thread.id);
+        if (recent && (recent.status !== thread.status || recent.request_id !== thread.request_id)) {
+          Object.assign(recent, thread);
+          renderHistory();
+        }
+        updateControls();
+      }
+
+      async function loadDetail(mode = 'refresh') {
+        const owner = state;
+        if (!owner.id || owner.posting || owner.deleting || (mode !== 'open' && owner.loading)) return;
+        const revision = ++owner.detailRevision;
+        const current = () => state === owner && owner.detailRevision === revision;
+        const earlier = mode === 'earlier';
+        const suffix = earlier ? '?cursor=' + encodeURIComponent(owner.detail.next_cursor) : '';
+        owner.loading = true;
+        el('Earlier').disabled = true;
+        try {
+          const page = await request('threads/' + encodeURIComponent(owner.id) + suffix);
+          if (!current()) return;
+          if (el('Notice').textContent === '暂时无法读取对话，请重新打开。') notice();
+          if (mode === 'refresh' && page.thread.status === owner.detail?.thread.status &&
+              page.thread.updated_at === owner.detail.thread.updated_at) return;
+          owner.detail = mergeWorkbenchMessages(owner.detail, page, earlier, owner.deletedFiles);
+          renderDetail(mode);
+        } catch (error) {
+          if (!current()) return;
+          if (error.status === 404) {
+            owner.drafts.delete(owner.id);
+            select('');
+            loadHistory();
+            notice('这段对话已删除。');
+          } else notice('暂时无法读取对话，请重新打开。');
+        } finally {
+          if (current()) {
+            owner.loading = false;
+            el('Earlier').disabled = false;
+          }
+        }
+      }
+
+      function select(id, focus = true) {
+        if (!state || state.posting || state.deleting) return;
+        drawer.close();
+        state.detailRevision++;
+        state.id = id;
+        state.loading = false;
+        state.detail = null;
+        view.toggleAttribute('data-empty', !id);
+        stream.tabIndex = id ? 0 : -1;
+        el('Title').textContent = id ? state.threads.find(thread => thread.id === id)?.title || '对话' : '新对话';
+        el('Title').title = '';
+        el('Earlier').hidden = true;
+        transcript.replaceChildren();
+        notice();
+        input.value = draft().text;
+        input.placeholder = id ? '继续对话' : '描述你的需求，可以附上图片或文件';
+        renderDraftFiles();
+        renderHistory();
+        resizeInput();
+        updateControls();
+        if (id) loadDetail('open');
+        if (focus && visible()) (id ? el('Title') : input).focus({ preventScroll: true });
+      }
+
+      async function send() {
+        const owner = state;
+        if (!owner || !workbenchCanSend(owner, draft())) return;
+        owner.posting = true;
+        owner.detailRevision++;
+        owner.loading = false;
+        notice();
+        updateControls();
+        try {
+          const result = await deliverWorkbenchDraft(draft(), owner.id, (path, options) => {
+            if (state !== owner) throw new Error('会话已退出。');
+            return request(path, options);
+          });
+          if (owner !== state) return;
+          owner.drafts.delete(owner.id);
+          owner.posting = false;
+          select(result.thread_id, false);
+          if (result.status === 'processing') transcript.append(node('div', '正在处理', 'wb-wait'));
+          loadHistory();
+          if (visible() && !mobile.matches) input.focus({ preventScroll: true });
+        } catch (error) {
+          if (owner !== state) return;
+          owner.posting = false;
+          if (!error.status || error.status === 503) {
+            owner.status = { ...owner.status, online: false };
+            poll();
+          }
+          if (error.status === 409) loadDetail();
+          if (error.message !== '当前服务离线') {
+            notice(error instanceof TypeError || error.name === 'TimeoutError'
+              ? '连接中断，内容已保留。请再次点击发送以确认收件。' : error.message);
+          }
+          updateControls();
+          if (visible()) input.focus();
+        }
+      }
+
+      function retryMessage() {
+        if (draft().text || draft().files.length) {
+          notice('输入框已有草稿，请先发送或清空草稿。');
+          input.focus();
+          return;
+        }
+        input.value = '请按上一条要求重新处理，沿用当时的附件。';
+        updateDraft();
+        send();
+      }
+
+      function confirmDeletion(file = null) {
+        const owner = state, id = owner.id;
+        if (!id || owner.posting || owner.deleting) return;
+        el('ConfirmTitle').textContent = file ? '删除文件？' : '删除这段对话？';
+        el('ConfirmBody').textContent = file
+          ? '将永久删除“' + file.name + '”，其他版本仍会保留。' +
+            (owner.detail.thread.status === 'processing' ? '此操作也会停止当前处理。' : '')
+          : '“' + el('Title').textContent + '”的全部消息和文件将永久删除，无法恢复。';
+        confirmDialog.returnValue = '';
+        confirmDialog.onclose = async () => {
+          confirmDialog.onclose = null;
+          if (confirmDialog.returnValue !== 'delete' || owner !== state || owner.id !== id) return;
+          owner.deleting = true;
+          owner.detailRevision++;
+          owner.loading = false;
+          updateControls();
+          try {
+            await request(file ? 'files/' + encodeURIComponent(file.id) : 'threads/' + encodeURIComponent(id), { method: 'DELETE' });
+            if (state !== owner) return;
+            owner.deleting = false;
+            if (file) {
+              owner.deletedFiles.add(file.id);
+              for (const message of owner.detail.messages) message.files = message.files.filter(item => item.id !== file.id);
+              renderDetail('refresh');
+              loadDetail();
+              if (visible()) stream.focus({ preventScroll: true });
+            } else {
+              owner.drafts.delete(id);
+              owner.threads = owner.threads.filter(thread => thread.id !== id);
+              select('');
+              loadHistory();
+            }
+            notice();
+          } catch (error) {
+            if (state !== owner) return;
+            owner.deleting = false;
+            notice(error.status ? error.message : '未确认删除结果，请重新打开对话查看。');
+            updateControls();
+            loadDetail('open');
+          }
+        };
+        confirmDialog.showModal();
+      }
+
+      async function checkReceipt({ id, request_id }, current) {
+        let result;
+        try {
+          result = await request('requests/' + encodeURIComponent(request_id));
+          if (result.status === 'processing' || result.thread_id !== id || result.request_id !== request_id) return;
+        } catch (error) {
+          if (![404, 410].includes(error.status)) return;
+        }
+        if (!current() || state.deleting || state.posting) return;
+        if (state.id === id) {
+          if (state.detail?.thread.request_id === request_id) loadDetail('sync');
+          return;
+        }
+        const recent = state.threads.find(thread => thread.id === id);
+        if (recent?.request_id !== request_id) return;
+        if (result) recent.status = result.status;
+        else state.threads = state.threads.filter(thread => thread !== recent);
+        renderHistory();
+      }
+
+      async function poll(refresh = false) {
+        clearTimeout(pollTimer);
+        if (!visible()) return;
+        const owner = state;
+        const revision = ++owner.pollRevision;
+        const current = () => state === owner && revision === owner.pollRevision && visible();
+        try {
+          const status = await request('status');
+          if (!current()) return;
+          if (owner.checking) {
+            owner.checking = false;
+            document.body.classList.remove('wb-checking');
+            refresh = true;
+          }
+          owner.status = status;
+          owner.verifiedAt = Date.now();
+          picker.accept = status.extensions.map(ext => '.' + ext).join(',');
+          el('Add').title = '添加附件（' + status.extensions.join('、') + '）';
+          el('Limit').textContent = '最多 ' + status.max_files + ' 个文件，合计 ' + formatSize(status.max_bytes);
+        } catch {
+          if (!current()) return;
+          owner.status = { ...owner.status, online: false };
+        }
+        if (!current()) return;
+        updateControls();
+        if (!owner.checking && !owner.posting && !owner.deleting) {
+          if (refresh) {
+            loadHistory();
+            loadDetail('sync');
+          } else {
+            if (!owner.detail) loadDetail();
+            await Promise.all(workbenchReceipts(owner).map(thread => checkReceipt(thread, current)));
+          }
+        }
+        if (current()) pollTimer = setTimeout(() => poll(), 4000);
+      }
+
+      function display(active) {
+        view.hidden = historyPanel.hidden = !active;
+        appShell.classList.toggle('workbench-active', active);
+        clearTimeout(pollTimer);
+        if (!state) return;
+        if (active && state.initialized && Date.now() - state.verifiedAt > 5000) state.checking = true;
+        document.body.classList.toggle('wb-checking', active && state.checking);
+        if (!active) {
+          drawer.close();
+          return;
+        }
+        if (!state.initialized) {
+          state.initialized = true;
+          select('', false);
+        }
+        updateControls();
+        resizeInput();
+        poll(true);
+      }
+
+      el('DrawerButton').addEventListener('click', () => {
+        drawer.append(historyPanel);
+        drawer.showModal();
+        loadHistory();
+      });
+      drawer.addEventListener('close', () => {
+        if (!drawer.open) document.querySelector('.side-nav').after(historyPanel);
+      });
+      mobile.addEventListener('change', () => { if (!mobile.matches) drawer.close(); });
+      el('CloseDrawer').addEventListener('click', () => drawer.close());
+      el('Logout').addEventListener('click', () => document.getElementById('logoutButton').click());
+      el('New').addEventListener('click', () => select(''));
+      el('MobileNew').addEventListener('click', () => select(''));
+      el('DeleteThread').addEventListener('click', () => confirmDeletion());
+      el('More').addEventListener('click', () => loadHistory(true));
+      el('Earlier').addEventListener('click', () => loadDetail('earlier'));
+      el('Refresh').addEventListener('click', () => poll(true));
+      el('Add').addEventListener('click', () => picker.click());
+      picker.addEventListener('change', () => {
+        addFiles(picker.files);
+        picker.value = '';
+      });
+      view.addEventListener('paste', event => {
+        const files = [...(event.clipboardData?.files || [])].filter(file => file.type.startsWith('image/'));
+        if (!files.length) return;
+        event.preventDefault();
+        addFiles(files);
+      });
+      view.addEventListener('dragover', event => {
+        if (!event.dataTransfer.types.includes('Files')) return;
+        event.preventDefault();
+        view.classList.add('dragging');
+      });
+      view.addEventListener('dragleave', event => {
+        if (!view.contains(event.relatedTarget)) view.classList.remove('dragging');
+      });
+      view.addEventListener('drop', event => {
+        view.classList.remove('dragging');
+        if (!event.dataTransfer.files.length) return;
+        event.preventDefault();
+        addFiles(event.dataTransfer.files);
+      });
+      input.addEventListener('input', updateDraft);
+      input.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || event.shiftKey ||
+            (mobile.matches && !event.ctrlKey && !event.metaKey)) return;
+        event.preventDefault();
+        send();
+      });
+      el('Form').addEventListener('submit', event => { event.preventDefault(); send(); });
+      // Keep drafts in memory but conceal them until the Cookie owner is rechecked.
+      document.addEventListener('visibilitychange', () => {
+        if (state?.initialized && document.hidden) {
+          state.checking = true;
+          document.body.classList.toggle('wb-checking', !view.hidden);
+        }
+        poll(true);
+      });
+      window.addEventListener('online', () => poll(true));
+      window.addEventListener('offline', () => {
+        if (!state) return;
+        state.pollRevision++;
+        state.status = { ...state.status, online: false };
+        updateControls();
+      });
+      return { signIn, display, reset };
+    })();
+
     loginForm.addEventListener('submit', async event => {
       event.preventDefault();
       loginButton.disabled = true;
@@ -3004,13 +3845,13 @@
       const turnstileToken = loginTurnstileId === null || !window.turnstile
         ? '' : window.turnstile.getResponse(loginTurnstileId);
       try {
-        await apiFetch('/api/auth/login', jsonRequest('POST', {
+        const signedIn = await apiFetch('/api/auth/login', jsonRequest('POST', {
           phone: phoneInput.value,
           turnstile_token: turnstileToken
         }));
         phoneInput.value = '';
         showMessage(loginMessage);
-        await enterApp('');
+        await enterApp('', (await signedIn.json()).user?.id);
         document.querySelector('.side-nav [aria-current="page"]').focus({ preventScroll: true });
       } catch (error) {
         showMessage(loginMessage, error.message || '登录失败。', 'error');
@@ -3021,6 +3862,7 @@
 
     document.querySelector('#logoutButton').addEventListener('click', async () => {
       if (diagnosisBusy) return;
+      workbench.reset();
       resetGrading(true);
       bindingRevision++; clearTimeout(bindingTimer); clearBindingImage(); bindingKey = null; bindingRequest = null;
       try { await apiFetch('/api/auth/logout', { method: 'POST' }); } catch { /* cookie is cleared by expiry too */ }
@@ -3181,9 +4023,10 @@
       gradingView.hidden = view !== 'grading';
       renderGradingVoice(gradingView.hidden ? null : currentGradingPage());
       appShell.classList.toggle('grading-active', view === 'grading');
+      workbench.display(view === 'workbench');
       if (view === 'grading') { checkGradingConnection(); scheduleGradingDraw(); }
-      reveal({ school: schoolView, network: networkView, diagnosis: diagnosisView, grading: gradingView }[view]);
-      const labels = { school: '学校资料', network: '网络资料', diagnosis: '教学诊断', grading: '辅助批改' };
+      reveal({ school: schoolView, network: networkView, diagnosis: diagnosisView, grading: gradingView, workbench: document.getElementById('workbenchView') }[view]);
+      const labels = { school: '学校资料', network: '网络资料', diagnosis: '教学诊断', grading: '辅助批改', workbench: 'AI 工作台' };
       document.querySelector('#pageTitle').textContent = labels[view];
       document.querySelector('.mobile-context').textContent = view === 'school' ? '目标学校A · 学校资料' : labels[view];
       document.querySelectorAll('.side-nav button').forEach(item => {
@@ -3219,7 +4062,7 @@
 
     apiFetch('/api/auth/me')
       .then(response => response.json())
-      .then(data => data.authenticated ? enterApp(data.turnstile_site_key || '') : showLogin())
+      .then(data => data.authenticated ? enterApp(data.turnstile_site_key || '', data.user?.id) : showLogin())
       .catch(error => showMessage(appShell.hidden ? loginMessage : profileMessage, error.message || '无法连接资料库，请刷新页面重试。', 'error'));
   </script>
 </body>
