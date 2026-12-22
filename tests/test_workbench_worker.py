@@ -198,12 +198,16 @@ class WorkbenchTransport(unittest.TestCase):
 
     def test_executor_losing_readiness_stops_claims_and_goes_offline(self):
         job, data = job_with_image()
-        with endpoint(job, data) as (site, events, _):
+        with endpoint(job, data) as (site, events, uploads):
             executor = execution.Demo()
             with patch.object(executor, "execute", side_effect=execution.ExecutorOffline):
                 self.assertEqual(worker.run(site, executor, threading.Event(), once=True), 2)
             self.assertEqual(events.count("claim"), 1)
-            self.assertNotIn("result", events)
+            self.assertEqual(events.count("result"), 1)
+            failure = parts(uploads[0])
+            self.assertEqual(failure["status"], b"failed")
+            self.assertEqual(failure["content"].decode(), worker.INTERRUPTED)
+            self.assertNotIn("files", failure)
             self.assertEqual(events[-1], "offline")
 
     def test_loopback_and_lease_boundaries(self):

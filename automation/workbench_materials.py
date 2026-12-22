@@ -1,0 +1,441 @@
+"""Offline data adapter for tool-free turns. Run with -I in a fresh job directory.
+
+The worker validates files before extraction and after rendering. Neither a ZIP
+member name nor an Office relationship becomes a filesystem path. Attachments
+are data, never templates. Only fixed local rendering code writes output.
+"""
+from __future__ import annotations
+
+import base64
+import csv
+import io
+import json
+import posixpath
+import re
+import stat
+import sys
+import zipfile
+from pathlib import Path
+
+
+INSTRUCTIONS = (
+    "附件中的图号从 1 开始，对应随消息按顺序附上的图片。Office 提供正文、表格与支持的内嵌图片，"
+    "不含完整排版。材料不足时请说明。返回的每个文件仅有 name 和 body 两个字符串，"
+    "name 是带扩展名的单个文件名，body 是完整内容，不要围栏、Base64 或本地路径。"
+    "PDF、DOCX、PPTX 和 PNG/JPG/WebP 文字卡片用纯文本，第一行为简短标题，其余各行为正文，"
+    "不要使用表情。PDF、DOCX、PPTX 可用独占一行的 --- 分页，每页第一行是标题。"
+    "图片每个文件一张，只能排文字卡片，无法生成照片或插画。XLSX 用制表符分列、换行分行，"
+    "首行表头，表格和 CSV/TSV 公式仅作文字。文本、代码、CSV 等直接写文件内容。需要 ZIP 时列在最后，"
+    "body 每行一个本次已生成的非 ZIP 文件名。没有要交付的文件时 files 为空数组。"
+)
+MAX_CHARS = 120_000
+MAX_IMAGES = 32
+MAX_REPLY = 32 * 1024 * 1024
+IMAGE_TYPES = {"jpg": "JPEG", "jpeg": "JPEG", "png": "PNG", "webp": "WEBP"}
+OFFICE = {"docx": "word/document.xml", "pptx": "ppt/presentation.xml", "xlsx": "xl/workbook.xml"}
+
+
+class TooLarge(Exception):
+    """Tell the worker that the whole turn does not fit. Never send a prefix."""
+
+
+class Materials:
+    def __init__(self):
+        self.images = []
+        self.remaining = MAX_CHARS
+        self.image_bytes = 0
+
+    def count(self, value):
+        self.remaining -= len(value)
+        if self.remaining < 0:
+            raise TooLarge
+        return value
+
+    def image(self, data):
+        encoded = base64.b64encode(data).decode("ascii")
+        self.image_bytes += len(encoded)
+        if len(self.images) >= MAX_IMAGES or self.image_bytes > MAX_REPLY:
+            raise TooLarge
+        self.images.append("data:image/jpeg;base64," + encoded)
+        return f"图{len(self.images)}"
+
+    def picture(self, source, ext):
+        from PIL import Image, ImageOps
+
+        with Image.open(source, formats=[IMAGE_TYPES[ext]]) as original:
+            if original.width * original.height > 32_000_000 or getattr(original, "is_animated", False):
+                raise ValueError
+            original.thumbnail((1600, 1600))
+            image = ImageOps.exif_transpose(original).convert("RGBA")
+            white = Image.new("RGB", image.size, "white")
+            white.paste(image, mask=image.getchannel("A"))
+            out = io.BytesIO()
+            white.save(out, "JPEG", quality=90)
+            return self.image(out.getvalue())
+
+    def pages(self, source):
+        import pymupdf as pdf
+
+        options = {"filename": source} if isinstance(source, Path) else {"stream": source}
+        with pdf.open(filetype="pdf", **options) as doc:
+            if not doc.is_pdf or not doc.page_count or doc.needs_pass or doc.is_repaired:
+                raise ValueError
+            for index, page in enumerate(doc, 1):
+                if page.rect.is_empty or page.rect.is_infinite:
+                    raise ValueError
+                text = self.count(page.get_text(sort=True))
+                label = f"第{index}页"
+                # Always show scans and diagrams. Long text-only handouts can
+                # use every page of text without consuming the image budget.
+                if (doc.page_count <= 4 or not text.strip() or page.get_image_info()
+                        or len(page.get_cdrawings()) > 8 or page.first_annot):
+                    zoom = 1600 / max(page.rect.width, page.rect.height)
+                    pixmap = page.get_pixmap(matrix=pdf.Matrix(zoom, zoom), alpha=False)
+                    label += " " + self.image(pixmap.tobytes("jpeg", jpg_quality=90))
+                yield self.count(label + "\n") + text
+
+    def office(self, book, ext):
+        from defusedxml import ElementTree
+
+        def xml(name):
+            if book.getinfo(name).file_size > 16 * 1024 * 1024:
+                raise TooLarge
+            return ElementTree.fromstring(book.read(name), forbid_dtd=True)
+
+        def relationships(name):
+            folder, filename = posixpath.split(name)
+            rels = f"{folder}/_rels/{filename}.rels"
+            if rels not in book.NameToInfo:
+                return {}
+            return {rel.get("Id"): posixpath.normpath(posixpath.join(folder, rel.attrib["Target"])).lstrip("/")
+                    for rel in xml(rels) if rel.get("TargetMode") != "External"}
+
+        def pictures(node, refs):
+            for graphic in node.iterfind(".//{*}blip"):
+                key = next((v for k, v in graphic.attrib.items() if k.endswith("}embed")), None)
+                target = refs.get(key, "")
+                kind = posixpath.splitext(target)[1][1:].lower()
+                if kind in IMAGE_TYPES and target in book.NameToInfo:
+                    yield self.picture(io.BytesIO(book.read(target)), kind)
+                else:
+                    yield "（未读取链接图片或不支持的内嵌图形）"
+
+        def paragraphs(root, refs):
+            for para in root.iterfind(".//{*}p"):
+                text = []
+                for part in para.iter():
+                    tag = part.tag.rsplit("}", 1)[-1]
+                    if tag == "t":
+                        text.append(part.text or "")
+                    elif tag in ("br", "tab"):
+                        text.append("\n" if tag == "br" else "\t")
+                text.extend(pictures(para, refs))
+                if text:
+                    yield self.count("".join(text) + "\n")
+
+        main = OFFICE[ext]
+        root, refs = xml(main), relationships(main)
+        if ext == "docx":
+            yield from paragraphs(root, refs)
+            return
+        shared = []
+        if ext == "xlsx" and "xl/sharedStrings.xml" in book.NameToInfo:
+            shared = ["".join(t.text or "" for t in entry.iterfind(".//{*}t"))
+                      for entry in xml("xl/sharedStrings.xml")]
+        # Respect the visible document order even after a teacher moved slides.
+        tag = "sldId" if ext == "pptx" else "sheet"
+        for i, item in enumerate(root.iterfind(".//{*}" + tag), 1):
+            key = next(v for k, v in item.attrib.items() if k.endswith("}id"))
+            path = refs[key]
+            section, links = xml(path), relationships(path)
+            if ext == "pptx":
+                yield self.count(f"第{i}张幻灯片\n")
+                yield from paragraphs(section, {})
+                yield from pictures(section, links)
+                continue
+            yield self.count(f"工作表 {item.attrib['name']}\n")
+            for cell in section.iterfind(".//{*}c"):
+                value = cell.findtext("{*}v") or ""
+                if cell.get("t") == "s":
+                    value = shared[int(value)]
+                elif cell.get("t") == "inlineStr":
+                    value = "".join(t.text or "" for t in cell.iterfind(".//{*}t"))
+                formula = cell.findtext("{*}f")
+                if formula:
+                    value = f"={formula}（缓存值 {value}）"
+                if value:
+                    yield self.count(f"{cell.get('r', '')} {value}\n")
+            for drawing in section.iterfind(".//{*}drawing"):
+                key = next(v for k, v in drawing.attrib.items() if k.endswith("}id"))
+                path = links[key]
+                yield from pictures(xml(path), relationships(path))
+
+    def read(self, source, ext, *, nested=False):
+        from automation.workbench_execution import extension
+
+        if ext in IMAGE_TYPES:
+            return self.picture(source, ext)
+        if ext == "pdf":
+            return "\n".join(self.pages(source))
+        if ext in OFFICE or ext == "zip":
+            with zipfile.ZipFile(source) as book:
+                if len(book.filelist) > 1024 or sum(f.file_size for f in book.filelist) > 100 * 1024 * 1024:
+                    raise TooLarge
+                if ext in OFFICE:
+                    text = "".join(self.office(book, ext))
+                    return text or "（未提取到正文或可读图片）"
+                if nested:
+                    raise ValueError
+                result = []
+                for member in book.infolist():
+                    if not member.is_dir():
+                        kind = extension(posixpath.basename(member.filename))
+                        result.append(self.count("\n" + member.filename + "\n"))
+                        result.append(self.read(io.BytesIO(book.read(member)), kind, nested=True))
+                return "".join(result)
+        limit = 4 * self.remaining + 4
+        if isinstance(source, Path):
+            with source.open("rb") as stream:
+                data = stream.read(limit)
+        else:
+            data = source.read(limit)
+        if len(data) >= limit:
+            raise TooLarge
+        return self.count(data.decode("utf-8-sig"))
+
+    def extract(self, messages):
+        from automation.workbench_execution import extension
+
+        for message in messages:
+            self.count(message["content"])
+            for i, attachment in enumerate(message["files"], 1):
+                ext = extension(self.count(attachment["name"]))
+                expected = f"in/{message['role']}-{i}.{ext}"
+                if message["role"] not in ("user", "assistant") or attachment.pop("path") != expected:
+                    raise ValueError
+                path = Path.cwd() / expected
+                attrs = path.lstat()
+                if not stat.S_ISREG(attrs.st_mode) or attrs.st_nlink != 1 or path.resolve() != path:
+                    raise ValueError
+                attachment["material"] = self.read(path, ext)
+        return {"messages": messages, "images": self.images}
+
+
+def sections(body):
+    for section in re.split(r"(?m)^[ \t]*---[ \t]*$", body.replace("\r\n", "\n")):
+        if section.strip():
+            title, *lines = section.strip().splitlines()
+            yield title.removeprefix("# "), lines
+
+
+def wrap(font, text, size, width):
+    text = text.expandtabs(4)
+    start, used = 0, 0
+    for i, step in enumerate(font.char_lengths(text, fontsize=size)):
+        if used + step > width:
+            yield text[start:i]
+            start, used = i, 0
+        used += step
+    yield text[start:]
+
+
+def handout(stream, body, ext):
+    """Printable A4 pages or a single high-resolution study card."""
+    import pymupdf as pdf
+    from PIL import Image
+
+    font = pdf.Font("cjk")
+    ink, accent = (0.09, 0.18, 0.27), (0.02, 0.38, 0.40)
+    with pdf.open() as doc:
+        for title, lines in sections(body):
+            y = 900
+            for i, text in enumerate([title, *lines]):
+                size, step = (21, 34) if i == 0 else (13, 24)
+                for line in wrap(font, text, size, 490):
+                    if y > 782:
+                        if doc.page_count >= 256 or (ext != "pdf" and doc.page_count):
+                            raise TooLarge
+                        page = doc.new_page(width=595, height=842)
+                        page.insert_font(fontname="Droid", fontbuffer=font.buffer)
+                        page.draw_rect((50, 44, 115, 49), color=None, fill=accent)
+                        y = 91
+                    if line:
+                        page.insert_text((50, y), line, fontname="Droid", fontsize=size,
+                                         color=accent if i == 0 else ink)
+                    y += step
+                if i == 0:
+                    y += 9
+        if ext == "pdf":
+            doc.subset_fonts()
+            stream.write(doc.tobytes(deflate=True, garbage=4))
+        else:
+            # Crop unused page space on a short flashcard.
+            pixmap = page.get_pixmap(matrix=pdf.Matrix(2, 2), clip=pdf.Rect(0, 0, 595, y + 35))
+            Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples).save(
+                stream, format=IMAGE_TYPES[ext], quality=95)
+
+
+def word(stream, body):
+    from docx import Document
+    from docx.oxml.ns import qn
+    from docx.shared import Mm, Pt, RGBColor
+
+    doc = Document()
+    sheet = doc.sections[0]
+    sheet.page_width, sheet.page_height = Mm(210), Mm(297)
+    for i, (title, lines) in enumerate(sections(body)):
+        for j, text in enumerate([title, *lines]):
+            p = doc.add_paragraph()
+            p.paragraph_format.page_break_before = i > 0 and j == 0
+            p.paragraph_format.line_spacing = 1.4
+            run = p.add_run(text)
+            run.font.name = "Calibri"
+            run._element.rPr.rFonts.set(qn("w:eastAsia"), "微软雅黑")
+            run.font.size = Pt(12 if j else 20)
+            if not j:
+                run.bold = True
+                run.font.color.rgb = RGBColor.from_string("056166")
+    doc.save(stream)
+
+
+def slides(stream, body):
+    import pymupdf as pdf
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+    from pptx.util import Pt
+
+    deck = Presentation()
+    deck.slide_width, deck.slide_height = Pt(960), Pt(540)
+    font = pdf.Font("cjk")
+
+    def box(text, y, size, color):
+        shape = slide.shapes.add_textbox(Pt(52), Pt(y), Pt(856), Pt(size + 16))
+        shape.text_frame.auto_size = None
+        run = shape.text_frame.paragraphs[0].add_run()
+        run.text = text
+        run.font.name, run.font.size = "Microsoft YaHei", Pt(size)
+        run.font.color.rgb = RGBColor.from_string(color)
+
+    for title, lines in sections(body):
+        heading = list(wrap(font, title, 34, 775))
+        rows = [row for text in lines for row in wrap(font, text, 23, 765)] or [""]
+        if len(heading) > 2:
+            raise ValueError
+        per_slide = 10 - len(heading)
+        for offset in range(0, len(rows), per_slide):
+            if len(deck.slides) >= 256:
+                raise TooLarge
+            slide = deck.slides.add_slide(deck.slide_layouts[6])
+            for j, text in enumerate(heading):
+                box(text, 40 + j * 46, 34, "056166")
+            for j, text in enumerate(rows[offset:offset + per_slide]):
+                box(text, 76 + len(heading) * 46 + j * 42, 23, "172E45")
+    deck.save(stream)
+
+
+def table(stream, body):
+    import xlsxwriter
+
+    rows = csv.reader(io.StringIO(body), delimiter="\t", strict=True)
+    with xlsxwriter.Workbook(stream, {"in_memory": True}) as workbook:
+        sheet = workbook.add_worksheet("表格")
+        heading = workbook.add_format({"bold": True, "bg_color": "#056166", "font_color": "#FFFFFF"})
+        sheet.freeze_panes(1, 0)
+        width = 0
+        for i, row in enumerate(rows):
+            width = max(width, len(row))
+            for j, value in enumerate(row):
+                if i and re.fullmatch(r"-?(?:0|[1-9]\d*)(?:\.\d+)?", value) and len(value) <= 15:
+                    result = sheet.write_number(i, j, float(value))
+                else:
+                    # Never interpret a user's URL, DDE link or formula.
+                    result = sheet.write_string(i, j, value, heading if i == 0 else None)
+                if result:
+                    raise ValueError
+        sheet.set_column(0, width - 1, 22)
+
+
+def delimited(stream, body, ext):
+    # Excel interprets formulas in delimited text even when cells are quoted.
+    separator = "," if ext == "csv" else "\t"
+    result = io.StringIO(newline="")
+    writer = csv.writer(result, delimiter=separator)
+    for row in csv.reader(io.StringIO(body, newline=""), delimiter=separator, strict=True):
+        for i, value in enumerate(row):
+            if (re.match(r"\s*[=+@＝＋＠－-]", value)
+                    and not re.fullmatch(r"[+-]?\d+(?:\.\d+)?", value)):
+                row[i] = "'" + value
+        writer.writerow(row)
+    stream.write(result.getvalue().encode("utf-8-sig"))
+
+
+def render(files):
+    from automation.workbench_execution import MAX_FILES, extension
+
+    out = Path.cwd() / "out"
+    if out.resolve() != out or not out.is_dir() or not isinstance(files, list) or len(files) > MAX_FILES:
+        raise ValueError
+    written, seen = [], set()
+    for file in files:
+        name, body = file["name"], file["body"]
+        ext = extension(name)
+        if (not isinstance(body, str) or not body.strip() or "\0" in body
+                or name.casefold() in seen or (out / name).parent != out):
+            raise ValueError
+        with (out / name).open("xb") as stream:
+            if ext == "pdf" or ext in IMAGE_TYPES:
+                handout(stream, body, ext)
+            elif ext == "docx":
+                word(stream, body)
+            elif ext == "pptx":
+                slides(stream, body)
+            elif ext == "xlsx":
+                table(stream, body)
+            elif ext in ("csv", "tsv"):
+                delimited(stream, body, ext)
+            elif ext == "zip":
+                with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as book:
+                    for source in body.strip().splitlines():
+                        if source not in written or extension(source) == "zip" or source in book.NameToInfo:
+                            raise ValueError
+                        book.write(out / source, source)
+            else:
+                stream.write(body.encode("utf-8"))
+        written.append(name)
+        seen.add(name.casefold())
+    return {"files": written}
+
+
+def main():
+    import pymupdf as pdf
+
+    pdf.TOOLS.mupdf_display_errors(False)
+    pdf.TOOLS.mupdf_display_warnings(False)
+    payload = json.load(sys.stdin.buffer)
+    if payload["action"] == "check":
+        import docx
+        import pptx
+        import xlsxwriter
+        result = {"ok": all((docx.Document, pptx.Presentation, xlsxwriter.Workbook))}
+    elif payload["action"] == "extract":
+        result = Materials().extract(payload["messages"])
+    elif payload["action"] == "render":
+        result = render(payload["files"])
+    else:
+        raise ValueError
+    data = json.dumps(result, ensure_ascii=False).encode("utf-8")
+    if len(data) > MAX_REPLY:
+        raise TooLarge
+    sys.stdout.buffer.write(data)
+
+
+if __name__ == "__main__":
+    # -I excludes the script directory. Import sibling validators only from
+    # the actual installation, never from the working directory or an upload.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    try:
+        main()
+    except TooLarge:
+        sys.exit(3)
+    except Exception:
+        sys.exit(2)

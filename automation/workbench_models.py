@@ -108,8 +108,8 @@ def _exchange(child):
     raise ValueError
 
 
-def discover(command, cwd, env, cancelled, timeout=25, *, contain=None):
-    """Return only complete catalogs. Never forward server output or error details."""
+def exchange(command, cwd, env, cancelled, timeout, handler, *, contain=None):
+    """One bounded stdio conversation. Reap the CLI even on a partial line or cancellation."""
     deadline = time.monotonic() + timeout
     if timeout <= 0 or cancelled():
         raise TimeoutError
@@ -119,16 +119,16 @@ def discover(command, cwd, env, cancelled, timeout=25, *, contain=None):
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as child:
             result = None
 
-            def read_catalog():
+            def read_server():
                 nonlocal result
                 try:
-                    result = _exchange(child)
-                except (KeyError, TypeError, ValueError, OSError, RecursionError):
+                    result = handler(child)
+                except (KeyError, TypeError, ValueError, OSError, RecursionError, AttributeError):
                     pass
 
             # Pipe reads can block on a partial line. Keep the deadline and
             # cancellation checks independent of the server's response.
-            reader = threading.Thread(target=read_catalog, daemon=True)
+            reader = threading.Thread(target=read_server, daemon=True)
             job = None
             try:
                 if contain is not None:
@@ -160,4 +160,9 @@ def discover(command, cwd, env, cancelled, timeout=25, *, contain=None):
     except TimeoutError:
         raise
     except (OSError, ValueError, subprocess.SubprocessError):
-        raise ValueError("Model catalog unavailable") from None
+        raise ValueError("Codex unavailable") from None
+
+
+def discover(command, cwd, env, cancelled, timeout=25, *, contain=None):
+    """Return only complete catalogs. Never forward server output or error details."""
+    return exchange(command, cwd, env, cancelled, timeout, _exchange, contain=contain)

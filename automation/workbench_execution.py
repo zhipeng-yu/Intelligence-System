@@ -155,7 +155,7 @@ def contain_windows_process(child):
     return job
 
 
-def communicate(root, argv, env, data, cancelled, timeout, error):
+def communicate(root, argv, env, data, cancelled, timeout, error, *, max_bytes=512 * 1024, capacity_error=None):
     if cancelled():
         raise Cancelled
     deadline = time.monotonic() + timeout
@@ -182,7 +182,9 @@ def communicate(root, argv, env, data, cancelled, timeout, error):
             if child.poll() is None:
                 child.kill()
                 child.communicate()
-    if child.returncode or len(output) > 512 * 1024:
+    if capacity_error and (child.returncode == 3 or len(output) > max_bytes):
+        raise TaskError(capacity_error)
+    if child.returncode or len(output) > max_bytes:
         raise TaskError(error)
     return output
 

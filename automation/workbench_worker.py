@@ -1,4 +1,4 @@
-"""Serial workbench consumer with separate loopback demo and managed CLI modes."""
+"""Serial workbench consumer with separate loopback, desktop and managed modes."""
 from __future__ import annotations
 
 import argparse
@@ -321,6 +321,13 @@ def process(site, executor, root, job, lease):
             body, headers = result_body(site, lease, content, files)
         except TaskError as error:
             body, headers = multipart(lease.ticket, "failed", str(error), [])
+        except ExecutorOffline:
+            # Release a still-valid lease promptly. Never replay the model turn.
+            if not lease.cancelled():
+                failure = multipart(lease.ticket, "failed", INTERRUPTED, [])
+                with contextlib.suppress(Rejected, Unavailable):
+                    site.request("result", *failure)
+            raise
         except (Rejected, Cancelled):
             raise
         except Exception:
@@ -402,19 +409,29 @@ def watch_input(stop):
 def main():
     parser = argparse.ArgumentParser(description="乐读 AI 工作台后台程序")
     parser.add_argument("--base-url", required=True, help="乐读站点地址")
-    parser.add_argument("--demo", action="store_true", help="只在本地回环地址处理合成测试材料")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--demo", action="store_true", help="只在本地回环地址处理合成测试材料")
+    mode.add_argument("--desktop", action="store_true", help="仅连接乐读正式站，使用本机 Codex 临时对话")
     parser.add_argument("--once", action="store_true", help="最多处理一项任务后退出")
     parser.add_argument("--exit-on-stdin-close", action="store_true", help="预览服务关闭输入流后退出")
     args = parser.parse_args()
-    executor = Demo() if args.demo else Codex(IsolatedHost(args.base_url.rstrip("/")))
-    if not args.demo and not executor.available():
-        print("本机 Codex 工作环境尚未就绪，工作台保持离线。", file=sys.stderr)
-        return 2
     stop = threading.Event()
     if args.exit_on_stdin_close:
         threading.Thread(target=watch_input, args=(stop,), daemon=True).start()
     try:
-        site = Site(args.base_url, os.environ.pop("WORKBENCH_WORKER_KEY", ""), executor.demo)
+        key = os.environ.pop("WORKBENCH_WORKER_KEY", "")
+        if args.desktop:
+            from .workbench_desktop import Desktop, ORIGIN, desktop_key
+            if args.base_url.rstrip("/") != ORIGIN or os.name != "nt":
+                return 2
+            executor = Desktop()
+            key = desktop_key()
+        else:
+            executor = Demo() if args.demo else Codex(IsolatedHost(args.base_url.rstrip("/")))
+        if not args.demo and not executor.available():
+            print("本机 Codex 工作环境尚未就绪，工作台保持离线。", file=sys.stderr)
+            return 2
+        site = Site(args.base_url, key, executor.demo)
         return run(site, executor, stop, once=args.once)
     except KeyboardInterrupt:
         return 0
