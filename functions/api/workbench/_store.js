@@ -1,8 +1,8 @@
 import { attachmentDisposition, json } from '../../_shared.js';
-import { validateFile } from './_files.js';
+import { DIRECT_BYTES, MAX_BYTES, validateFile } from './_files.js';
 
-export const MAX_FILES = 5;
-export const MAX_BYTES = 50 * 1024 * 1024;
+export const MAX_FILES = 500;
+export { MAX_BYTES };
 export const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 export const validText = (value, max) => typeof value === 'string' && value.length <= max && !value.includes('\0');
 export const bad = (error, status = 400) => json({ error }, status);
@@ -19,7 +19,7 @@ export async function service(env) {
     typeof env.WORKBENCH_WORKER_KEY === 'string' && env.WORKBENCH_WORKER_KEY.length >= 32;
   const state = enabled && await env.DB.prepare('SELECT * FROM workbench_service WHERE singleton=1').first();
   const online = Boolean(state && state.ready && state.seen_ms > Date.now() - 20000 && state.demo === Number(demo));
-  return { online, demo };
+  return { online, demo, models: state?.models ? JSON.parse(state.models) : [] };
 }
 
 // A lost execution may already have consumed model time. Never enqueue it again automatically.
@@ -33,7 +33,7 @@ export async function expire(db) {
 
 export async function readBody(request, multipart) {
   const type = request.headers.get('content-type') || '';
-  const limit = multipart ? MAX_BYTES + 512 * 1024 : 4096;
+  const limit = multipart ? DIRECT_BYTES + 512 * 1024 : 4096;
   if (!(multipart ? /^multipart\/form-data;/i : /^application\/json\b/i).test(type)) {
     throw bad('请求格式无效。', 415);
   }
@@ -57,10 +57,27 @@ export async function readBody(request, multipart) {
   }
 }
 
-export async function attachments(form) {
+export async function attachments(form, env, userId, jobId = null) {
   const uploads = form.getAll('files');
-  if (uploads.length > MAX_FILES || uploads.some(f => !(f instanceof File))) throw bad('每次最多提交 5 个文件。');
-  if (uploads.reduce((sum, f) => sum + f.size, 0) > MAX_BYTES) throw bad('附件合计不能超过 50 MB。', 413);
+  if (form.has('upload_ids')) {
+    const fields = form.getAll('upload_ids');
+    let ids;
+    if (uploads.length || fields.length !== 1 || typeof fields[0] !== 'string') throw bad('附件列表无效。');
+    try { ids = JSON.parse(fields[0]); } catch { throw bad('附件列表无效。'); }
+    if (!Array.isArray(ids) || ids.length > MAX_FILES || !ids.every(uuid) || new Set(ids).size !== ids.length) {
+      throw bad('请检查附件列表，每次最多提交 500 个不同的文件。');
+    }
+    if (!ids.length) return [];
+    const total = await one(env.DB, `SELECT count(*) AS n,sum(u.size) AS bytes FROM workbench_uploads u
+      JOIN workbench_cleanup c ON c.object_key=u.object_key
+      WHERE u.user_id=?1 AND u.job_id IS ?2 AND u.ready=1 AND c.staging=1 AND c.due_ms>?3
+        AND u.id IN (SELECT value FROM json_each(?4))`, userId, jobId, Date.now(), JSON.stringify(ids));
+    if (total.n !== ids.length) throw bad('附件尚未上传完成或已失效，请重新上传。', 410);
+    if (total.bytes > MAX_BYTES) throw bad('附件合计不能超过 5000 MiB。', 413);
+    return ids.map(id => ({ id, staged: true }));
+  }
+  if (uploads.length > 5 || uploads.some(f => !(f instanceof File))) throw bad('超过 5 个文件请使用分片上传。');
+  if (uploads.reduce((sum, f) => sum + f.size, 0) > DIRECT_BYTES) throw bad('超过 50 MiB 请使用分片上传。', 413);
   const files = [];
   for (const file of uploads) {
     const info = await validateFile(file);
@@ -75,6 +92,17 @@ export async function attachments(form) {
 export async function storeFiles(env, uploads, jobId, role, mutations, resultId = null) {
   const db = env.DB;
   if (!uploads.length) return db.batch(mutations());
+  if (uploads[0].staged) {
+    // An expired, deleted, consumed or foreign id must abort the WHOLE turn.
+    // LEFT JOIN deliberately produces a NOT NULL violation in that case.
+    // A failed lease UPDATE selects no job, so it consumes no uploads.
+    const ids = JSON.stringify(uploads.map(u => u.id));
+    return db.batch([...mutations(), statement(db, `INSERT INTO workbench_files(id,job_id,role,name,mime,size,object_key)
+      SELECT u.id,j.id,?3,u.name,u.mime,u.size,u.object_key FROM workbench_jobs j CROSS JOIN json_each(?1) a
+      LEFT JOIN workbench_uploads u ON u.id=a.value AND u.user_id=j.user_id AND u.ready=1
+        AND u.job_id IS CASE WHEN ?3='assistant' THEN j.id ELSE NULL END
+      WHERE j.id=?2 AND j.result_id IS ?4 ORDER BY a.key`, ids, jobId, role, resultId)]);
+  }
   await db.batch(uploads.map(u => statement(db,
     'INSERT INTO workbench_cleanup(object_key,due_ms,staging) VALUES(?1,?2,1)', u.key, Date.now() + 3600000)));
   try {
@@ -105,12 +133,32 @@ async function discard(env, uploads) {
 export async function cleanup(env, batches = 1) {
   if (!env.BUCKET) return;
   const db = env.DB;
+  // Multipart uploads are not visible to delete(key). Abort a bounded number
+  // first, then also delete the object in case complete() lost its response.
+  const { results: pending } = await statement(db, `SELECT c.object_key,u.multipart_id FROM workbench_cleanup c
+    JOIN workbench_uploads u ON u.object_key=c.object_key WHERE c.due_ms<=?1 AND u.multipart_id IS NOT NULL
+    ORDER BY c.due_ms LIMIT 5`, Date.now()).all();
+  for (const { object_key: key, multipart_id: id } of pending) {
+    try {
+      await env.BUCKET.resumeMultipartUpload(key, id).abort();
+    } catch (error) {
+      // An absent upload may already have completed or been aborted.
+      if (!/NoSuchUpload|does not exist|not found|10024/i.test(String(error))) {
+        await statement(db, 'UPDATE workbench_cleanup SET staging=0,due_ms=?2 WHERE object_key=?1',
+          key, Date.now() + 15000).run();
+        continue;
+      }
+    }
+    await statement(db, 'UPDATE workbench_uploads SET multipart_id=NULL WHERE object_key=?1', key).run();
+  }
   // R2 accepts batches of keys. Bound work per request, including while the
   // desktop is offline. Back off failed batches so newer deletions can proceed.
-  const batchSize = 200;
+  const batchSize = 1000;
   for (let i = 0; i < batches; i++) {
     const { results } = await statement(db,
-      'SELECT object_key FROM workbench_cleanup WHERE due_ms<=?1 ORDER BY due_ms LIMIT ?2', Date.now(), batchSize).all();
+      `SELECT object_key FROM workbench_cleanup c WHERE due_ms<=?1 AND NOT EXISTS(
+        SELECT 1 FROM workbench_uploads u WHERE u.object_key=c.object_key AND u.multipart_id IS NOT NULL
+      ) ORDER BY due_ms LIMIT ?2`, Date.now(), batchSize).all();
     if (!results.length) break;
     const keys = results.map(row => row.object_key);
     const selected = 'WHERE object_key IN (SELECT value FROM json_each(?1))';
@@ -140,25 +188,32 @@ export async function download(env, file, preview = false) {
 }
 
 export async function history(db, threadId, cursor, count, worker = false) {
-  const { results: rows } = await statement(db, `SELECT seq,id,request_id,content,created_ms,updated_ms,reply
+  const { results: rows } = await statement(db, `SELECT seq,id,request_id,content,created_ms,updated_ms,reply,model,effort,feedback
     FROM workbench_jobs WHERE thread_id=?1 AND seq<?2 ORDER BY seq DESC LIMIT ?3`,
     threadId, cursor, count + 1).all();
   const more = rows.length > count;
   if (more) rows.pop();
   const messages = [];
   if (rows.length) {
-    const { results: files } = await statement(db, `SELECT f.id,f.job_id,f.role,f.name,f.mime,f.size FROM workbench_files f
-      JOIN workbench_jobs j ON j.id=f.job_id WHERE j.thread_id=?1 AND j.seq>=?2 AND j.seq<=?3 ORDER BY f.rowid`,
-      threadId, rows.at(-1).seq, rows[0].seq).all();
     const grouped = new Map();
-    for (const { job_id, role, ...file } of files) {
-      const key = job_id + role;
-      if (!grouped.has(key)) grouped.set(key, []);
-      grouped.get(key).push(file);
+    // Keep each D1 response bounded even with 500 inputs and 500 outputs per turn.
+    let after = 0;
+    for (;;) {
+      const { results: files } = await statement(db, `SELECT f.rowid AS pos,f.id,f.job_id,f.role,f.name,f.mime,f.size FROM workbench_files f
+        JOIN workbench_jobs j ON j.id=f.job_id WHERE j.thread_id=?1 AND j.seq>=?2 AND j.seq<=?3 AND f.rowid>?4
+        ORDER BY f.rowid LIMIT 1000`, threadId, rows.at(-1).seq, rows[0].seq, after).all();
+      for (const { job_id, role, pos, ...file } of files) {
+        const key = job_id + role;
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key).push(file);
+        after = pos;
+      }
+      if (files.length < 1000) break;
     }
     const push = (row, role, content, time) => {
       const message = { id: row.id + '-' + role, role, content, files: grouped.get(row.id + role) || [] };
-      if (!worker) Object.assign(message, { request_id: row.request_id, created_at: iso(time) });
+      if (!worker) Object.assign(message, { request_id: row.request_id, created_at: iso(time),
+        model: row.model, effort: row.effort, ...(role === 'assistant' && { feedback: row.feedback }) });
       messages.push(message);
     };
     for (const row of [...rows].reverse()) {

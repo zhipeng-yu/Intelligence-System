@@ -17,7 +17,10 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .workbench_execution import Cancelled, Codex, Demo, ExecutorOffline, IsolatedHost, TaskError, collect, prepare
+from .workbench_execution import (
+    OUTPUT_ERROR, Cancelled, Codex, Demo, ExecutorOffline, IsolatedHost, TaskError,
+    collect, prepare, validate_options,
+)
 
 
 BASE = "/api/workbench/worker/"
@@ -25,6 +28,9 @@ HEARTBEAT = 5
 RENEW = 20
 LEASE_MARGIN = 75
 REQUEST_TIMEOUT = 12
+SMALL_BYTES = 50 * 1024 * 1024
+READ_BUFFER = 256 * 1024
+UUID = re.compile(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
 INTERRUPTED = "处理已中断，请稍后重新发送。"
 
 
@@ -37,15 +43,24 @@ class Rejected(Exception):
         self.status = status
 
 
-def multipart(ticket, status, content, files):
+def multipart(ticket, status, content, files, upload_ids=()):
     boundary = secrets.token_hex(24)
     parts = []
-    for field, value in {**ticket, "status": status, "content": content}.items():
+    fields = {**ticket, "status": status, "content": content}
+    if upload_ids:
+        fields["upload_ids"] = json.dumps(upload_ids, separators=(",", ":"))
+    for field, value in fields.items():
         parts.append((f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"\r\n\r\n'
                       f'{value}\r\n').encode("utf-8"))
-    for name, mime, data in files:
+    if len(files) > 5 or sum(f.size for f in files) > SMALL_BYTES:
+        raise TaskError(OUTPUT_ERROR)
+    for path, mime, size in files:
+        with path.open("rb") as source:
+            data = source.read(size + 1)
+        if len(data) != size:
+            raise TaskError(OUTPUT_ERROR)
         parts.extend([(f'--{boundary}\r\nContent-Disposition: form-data; name="files"; '
-                       f'filename="{name}"\r\nContent-Type: {mime}\r\n\r\n').encode("utf-8"),
+                       f'filename="{path.name}"\r\nContent-Type: {mime}\r\n\r\n').encode("utf-8"),
                       data, b"\r\n"])
     parts.append(f"--{boundary}--\r\n".encode("ascii"))
     return b"".join(parts), {"Content-Type": "multipart/form-data; boundary=" + boundary}
@@ -68,33 +83,45 @@ class Site:
         self.demo = demo
         self.connection = http.client.HTTPConnection if demo else http.client.HTTPSConnection
 
-    def request(self, action, body, headers, attachment=None):
+    def request(self, action, body, headers, *, method="POST", transfer=None):
         # Direct, fixed-origin requests only. Do not follow redirects or inherit proxies.
-        timeout = 3 if action in ("heartbeat", "renew", "claim") else REQUEST_TIMEOUT
+        timeout = 3 if action in ("heartbeat", "renew") else REQUEST_TIMEOUT
         conn = self.connection(self.host, self.port, timeout=timeout)
         try:
-            conn.request("GET" if attachment else "POST", BASE + action, body,
+            conn.request(method, BASE + action, body,
                          {**headers, "X-Workbench-Key": self.key})
             response = conn.getresponse()
             if response.status == 429 or response.status >= 500:
                 raise Unavailable
             if not 200 <= response.status < 300:
                 raise Rejected(response.status)
-            if attachment:
-                size = attachment["size"]
-                if (response.getheader("Content-Length") != str(size)
-                        or response.headers.get_content_type() != attachment["mime"]):
+            if transfer:
+                item, target, cancelled = transfer
+                remaining = item["size"]
+                if (response.getheader("Content-Length") not in (str(remaining), None)
+                        or response.headers.get_content_type() != item["mime"]):
                     raise Unavailable
-                data = response.read(size + 1)
-                if len(data) != size:
+                while remaining:
+                    if cancelled():
+                        raise Cancelled
+                    chunk = response.read(min(remaining, READ_BUFFER))
+                    if not chunk:
+                        raise Unavailable
+                    try:
+                        target.write(chunk)
+                    except OSError:
+                        raise TaskError("本机无法暂存附件，请释放磁盘空间后重试。") from None
+                    remaining -= len(chunk)
+                if response.read(1):
                     raise Unavailable
-                return data
-            limit = 6 * 1024 * 1024
+                return
+            # Up to 12 pairs of messages, each with 500 Unicode file names.
+            limit = (24 if action == "claim" else 1) * 1024 * 1024
             data = response.read(limit + 1)
             if len(data) > limit:
                 raise Unavailable
             reply = json.loads(data)
-            if not isinstance(reply, dict) or (action != "claim" and reply.get("ok") is not True):
+            if not isinstance(reply, dict) or (action not in ("claim", "uploads") and reply.get("ok") is not True):
                 raise Unavailable
             return reply
         except (http.client.HTTPException, OSError, ValueError) as exc:
@@ -105,21 +132,24 @@ class Site:
     def post(self, action, payload):
         return self.request(action, json.dumps(payload).encode(), {"Content-Type": "application/json"})
 
-    def heartbeat(self, ready):
-        self.post("heartbeat", {"ready": ready, "demo": self.demo})
+    def heartbeat(self, ready, models=()):
+        self.post("heartbeat", {"ready": ready, "demo": self.demo,
+                                "models": list(models) if ready and not self.demo else []})
 
-    def download(self, ticket, item):
-        return self.request("files/" + item["id"], None, {
-            "X-Job-Id": ticket["id"], "X-Job-Lease": ticket["lease"],
-        }, item)
+    def download(self, lease, item, target):
+        target.seek(0)
+        target.truncate()
+        return self.request("files/" + item["id"], None, lease.headers,
+                            method="GET", transfer=(item, target, lease.cancelled))
 
 
 class Lease:
     def __init__(self, job, stop):
         self.ticket = {field: job[field] for field in ("id", "lease")}
-        if (not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", self.ticket["id"])
+        if (not UUID.fullmatch(self.ticket["id"])
                 or not re.fullmatch(r"[a-zA-Z0-9_-]{43}", self.ticket["lease"])):
             raise ValueError
+        self.headers = {"X-Job-Id": self.ticket["id"], "X-Job-Lease": self.ticket["lease"]}
         self.stop = stop
         self.started = self.renewed = time.monotonic()
         self.lost = threading.Event()
@@ -148,7 +178,7 @@ def monitor(site, executor, stop, current):
             stop.set()
             break
         try:
-            site.heartbeat(True)
+            site.heartbeat(True, executor.models)
         except Unavailable:
             pass
         except Rejected:
@@ -193,33 +223,86 @@ def workspace(site):
         yield root
 
 
+def stage(site, lease, output, ids):
+    json_headers = {**lease.headers, "Content-Type": "application/json"}
+    meta = json.dumps({"name": output.path.name, "mime": output.mime, "size": output.size}).encode()
+    upload = lease.retry(lambda: site.request("uploads", meta, json_headers))
+    uid, part_size = upload.get("id"), upload.get("part_size")
+    if not isinstance(uid, str) or not UUID.fullmatch(uid) or uid in ids:
+        raise TaskError(OUTPUT_ERROR)
+    ids.append(uid)
+    if type(part_size) is not int or not 0 < part_size <= SMALL_BYTES:
+        raise TaskError(OUTPUT_ERROR)
+    path = "uploads/" + uid
+    headers = {**lease.headers, "Content-Type": "application/octet-stream"}
+    with output.path.open("rb") as source:
+        for number, offset in enumerate(range(0, output.size, part_size), 1):
+            if lease.cancelled():
+                raise Cancelled
+            length = min(part_size, output.size - offset)
+            chunk = source.read(length)
+            if len(chunk) != length:
+                raise TaskError(OUTPUT_ERROR)
+            part = f"{path}?part={number}"
+            lease.retry(lambda: site.request(part, chunk, headers, method="PUT"))
+            del chunk
+        if source.read(1):
+            raise TaskError(OUTPUT_ERROR)
+    lease.retry(lambda: site.request(path, b"{}", json_headers))
+
+
+def result_body(site, lease, content, files):
+    if len(files) <= 5 and sum(f.size for f in files) <= SMALL_BYTES:
+        return multipart(lease.ticket, "completed", content, files)
+    ids = []
+    try:
+        for output in files:
+            stage(site, lease, output, ids)
+        return multipart(lease.ticket, "completed", content, [], ids)
+    except BaseException:
+        # Do not delete after an uncertain final result: it may have committed.
+        # Unreachable or revoked staging records are swept by the server.
+        until = time.monotonic() + 5
+        for uid in reversed(ids):
+            if time.monotonic() >= until:
+                break
+            try:
+                site.request("uploads/" + uid, None, lease.headers, method="DELETE")
+            except (Rejected, Unavailable):
+                break
+        raise
+
+
 def process(site, executor, root, job, lease):
     with tempfile.TemporaryDirectory(prefix="job-", dir=root) as temporary:
         task = Path(temporary).resolve()
         (task / "in").mkdir(mode=0o700)
         (task / "out").mkdir(mode=0o700)
 
-        def load(item):
-            return lease.retry(lambda: site.download(lease.ticket, item))
+        def load(item, target):
+            if shutil.disk_usage(task).free < item["size"]:
+                raise TaskError("本机暂存空间不足，请减少附件后重试。")
+            lease.retry(lambda: site.download(lease, item, target))
 
         try:
+            model, effort = job.get("model", "default"), job.get("effort", "default")
+            validate_options(executor.models, model, effort)
             messages = prepare(job["messages"], task, load, lease.cancelled, demo=executor.demo)
             # A deletion during download revokes the lease. Verify again before
             # passing any material to an executor, including text-only requests.
             lease.retry(lambda: site.post("renew", lease.ticket))
             if lease.cancelled():
                 raise Cancelled
-            reply = executor.execute(task, messages, lease.cancelled)
+            reply = executor.execute(task, messages, lease.cancelled, model=model, effort=effort)
             content, files = collect(task, reply, lease.cancelled)
-            status = "completed"
+            body, headers = result_body(site, lease, content, files)
         except TaskError as error:
-            status, content, files = "failed", str(error), []
+            body, headers = multipart(lease.ticket, "failed", str(error), [])
         except (Rejected, Cancelled):
             raise
         except Exception:
-            status, content, files = "failed", INTERRUPTED, []
+            body, headers = multipart(lease.ticket, "failed", INTERRUPTED, [])
     # Never rerun an uncertain execution. Retry only the exact same payload and lease.
-    body, headers = multipart(lease.ticket, status, content, files)
     lease.retry(lambda: site.request("result", body, headers))
 
 
@@ -230,7 +313,7 @@ def run(site, executor, stop, once=False):
         current = None
         while not stop.is_set():
             try:
-                site.heartbeat(True)
+                site.heartbeat(True, executor.models)
                 break
             except Unavailable:
                 if once or stop.wait(3):

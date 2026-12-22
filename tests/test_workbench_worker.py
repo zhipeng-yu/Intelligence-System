@@ -16,7 +16,7 @@ from email import policy
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pymupdf as pdf
 from PIL import Image
@@ -146,7 +146,8 @@ class WorkbenchTransport(unittest.TestCase):
             self.assertEqual(worker.run(site, execution.Demo(), threading.Event(), once=True), 0)
             self.assertEqual(events, ["online", "claim", "offline"])
             events.clear()
-            env = {**os.environ, "WORKBENCH_WORKER_KEY": site.key}
+            env = {name: os.environ[name] for name in ("SystemRoot", "TEMP", "TMP", "PATH") if name in os.environ}
+            env["WORKBENCH_WORKER_KEY"] = site.key
             cmd = [sys.executable, "-B", "-m", "automation.workbench_worker", "--demo",
                    "--base-url", f"http://127.0.0.1:{site.port}", "--exit-on-stdin-close"]
             with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -212,6 +213,126 @@ class WorkbenchTransport(unittest.TestCase):
         with self.assertRaises(ValueError):
             worker.Lease(job, threading.Event())
 
+    def test_models_only_from_managed_policy_and_default_does_not_override_cli(self):
+        key = secrets.token_urlsafe(32)
+        for demo in (True, False):
+            site = worker.Site("http://127.0.0.1:8000" if demo else "https://test.invalid", key, demo)
+            with patch.object(site, "post") as call:
+                site.heartbeat(True, ("test-model",))
+                self.assertEqual(call.call_args.args[1]["models"], [] if demo else ["test-model"])
+                site.heartbeat(False)
+                self.assertEqual(call.call_args.args[1]["models"], [])
+        for model, effort in (("--other", "low"), ("test-model", "high\nextra"),
+                              ("test model", "medium"), ("unapproved", "xhigh"), ("default", 42)):
+            with self.assertRaises(execution.TaskError):
+                execution.validate_options(("test-model",), model, effort)
+        with tempfile.TemporaryDirectory() as tmp:
+            host = execution.IsolatedHost()
+            runner = execution.Codex(host)
+            with patch.object(runner, "ready", return_value=True), \
+                    patch.object(host, "authorized_and_isolated", return_value=True), \
+                    patch.object(host, "run", return_value=b'{"content":"ok","files":[]}') as command:
+                runner.execute(Path(tmp), [], lambda: False)
+                argv = command.call_args.args[1]
+                self.assertNotIn("--model", argv)
+                self.assertNotIn("-c", argv)
+
+    def test_full_5000_mib_stream_counter_never_allocates_a_whole_file(self):
+        # A virtual response and counting destination exercise every read/write
+        # without reserving 5 GiB of memory or disk on the test machine.
+        self.assertEqual(execution.LIMIT, 5000 * 1024 * 1024)
+        job, _ = job_with_image()
+        lease = worker.Lease(job, threading.Event())
+        site = worker.Site("http://127.0.0.1:8000", secrets.token_urlsafe(32), True)
+        response = Mock(status=200)
+        response.headers.get_content_type.return_value = "text/plain"
+        response.getheader.return_value = str(execution.LIMIT)
+        site.connection = Mock()
+        site.connection.return_value.getresponse.return_value = response
+        position = 0
+        block = b"x" * worker.READ_BUFFER
+
+        def read(size):
+            self.assertLessEqual(size, 256 * 1024)
+            return block if position < execution.LIMIT else b""
+
+        def write(chunk):
+            nonlocal position
+            position += len(chunk)
+
+        response.read = read
+        sink = Mock()
+        sink.write = write
+        site.download(lease, {"size": execution.LIMIT, "id": "synthetic", "mime": "text/plain"}, sink)
+        self.assertEqual(position, execution.LIMIT)
+        self.assertEqual(site.connection.return_value.request.call_args.args[0], "GET")
+
+    def test_large_claim_and_ordered_chunk_upload_retry_and_cleanup(self):
+        job, _ = job_with_image()
+        lease = worker.Lease(job, threading.Event())
+        site = worker.Site("http://127.0.0.1:8000", secrets.token_urlsafe(32), True)
+        response = Mock(status=200)
+        response.read.return_value = b'{"job":null}' + b' ' * (7 * 1024 * 1024)
+        with patch.object(site, "connection") as create:
+            create.return_value.getresponse.return_value = response
+            self.assertIsNone(site.post("claim", {})["job"])
+            self.assertGreater(response.read.call_args.args[0], len(response.read.return_value))
+
+        created, sent, revoked = [], [], []
+        fail = False
+
+        def receive(action, body, headers, *, method="POST"):
+            self.assertEqual(headers["X-Job-Id"], job["id"])
+            self.assertEqual(headers["X-Job-Lease"], job["lease"])
+            if action == "uploads":
+                self.assertEqual(method, "POST")
+                self.assertTrue(json.loads(body)["name"].endswith(".txt"))
+                created.append(str(uuid.uuid4()))
+                return {"id": created[-1], "part_size": 8 * 1024 * 1024}
+            if method == "PUT":
+                if fail:
+                    raise worker.Rejected(409)
+                self.assertTrue(action.startswith("uploads/" + created[-1] + "?part="))
+                sent.append((int(action.split("=")[-1]), len(body), body[-1]))
+                if len(sent) == 1:
+                    raise worker.Unavailable
+            elif method == "DELETE":
+                revoked.append(action.split("/")[-1])
+            else:
+                self.assertEqual(action, "uploads/" + created[-1])
+                self.assertEqual(json.loads(body), {})
+            return {"ok": True}
+
+        site.request = receive
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp).resolve() / "out"
+            out.mkdir()
+            big = out / "large.txt"
+            with big.open("wb") as target:
+                for _ in range(50):
+                    target.write(b"a" * 1024 * 1024)
+                target.write(b"z")
+            content, outputs = execution.collect(out.parent, {"content": "ok", "files": [big.name]}, lease.cancelled)
+            body, headers = worker.result_body(site, lease, content, outputs)
+            self.assertEqual(sent[0], sent[1])
+            self.assertEqual([n for n, _, _ in sent], [1, 1, 2, 3, 4, 5, 6, 7])
+            self.assertEqual(sent[-1], (7, 2 * 1024 * 1024 + 1, ord("z")))
+            self.assertEqual(json.loads(parts((headers["Content-Type"], body))["upload_ids"]), created)
+            created.clear()
+            names = [f"test{i}.txt" for i in range(6)]
+            for name in names:
+                (out / name).write_bytes(b"test")
+            content, outputs = execution.collect(out.parent, {"content": "ok", "files": names}, lease.cancelled)
+            body, headers = worker.result_body(site, lease, content, outputs)
+            form = parts((headers["Content-Type"], body))
+            self.assertEqual(len(created), 6)
+            self.assertEqual(json.loads(form["upload_ids"]), created)
+            self.assertNotIn("files", form)
+            fail = True
+            with self.assertRaises(worker.Rejected):
+                worker.result_body(site, lease, content, outputs)
+            self.assertEqual(revoked, created[-1:])
+
 
 class WorkbenchExecution(unittest.TestCase):
     def setUp(self):
@@ -235,6 +356,10 @@ class WorkbenchExecution(unittest.TestCase):
         host = execution.IsolatedHost(site)
         policy = dict(site=site, isolated=True, worker_sid="test-id", approved_until=201)
         self.assertTrue(host.permits(policy, "test-id", 200))
+        self.assertTrue(host.permits({**policy, "models": ["test-a", "test.2"]}, "test-id", 200))
+        for models in ("test", ["default"], ["--resume"], ["a", "a"], ["a" * 65], [None],
+                       [f"test-{i}" for i in range(33)]):
+            self.assertFalse(host.permits({**policy, "models": models}, "test-id", 200))
         for changes in ({"site": site + ".invalid"}, {"isolated": False}, {"worker_sid": "other"},
                         {"approved_until": 200}, {"approved_until": "201"}):
             self.assertFalse(host.permits({**policy, **changes}, "test-id", 200))
@@ -249,6 +374,7 @@ class WorkbenchExecution(unittest.TestCase):
         host = execution.IsolatedHost()
         host.profile = self.root / "private-test"
         host.profile.mkdir()
+        host.models = ("test-model.1",)
         host.command = (sys.executable, "-I", "-B", "-c", """
 import json, os, pathlib, sys
 assert 'WORKBENCH_WORKER_KEY' not in os.environ and 'OPENAI_API_KEY' not in os.environ
@@ -259,6 +385,8 @@ if sys.argv[-2:] == ["login", "status"]:
     sys.exit(0)
 assert 'exec' in sys.argv and '--ephemeral' in sys.argv and '--no-subagents' in sys.argv
 assert '--image' in sys.argv and 'workspace-write' in sys.argv
+assert sys.argv[sys.argv.index('--model') + 1] == 'test-model.1'
+assert sys.argv[sys.argv.index('model_reasoning_effort="xhigh"') - 1] == '-c'
 assert 'private-request' in sys.stdin.buffer.read().decode()
 pathlib.Path('out/test.txt').write_text('sample', encoding='utf8')
 print(json.dumps({'content':'ok', 'files':['test.txt']}))
@@ -266,12 +394,15 @@ print(json.dumps({'content':'ok', 'files':['test.txt']}))
         job, data = job_with_image()
         job["messages"][0]["content"] = "private-request"
         stop = self.stop.is_set
-        messages = execution.prepare(job["messages"], self.root, lambda _: data, stop, demo=False)
+        messages = execution.prepare(job["messages"], self.root, lambda _, f: f.write(data), stop, demo=False)
         self.assertEqual(messages[0]["files"][0]["path"], "in/user-1.png")
         with patch.object(host, "authorized_and_isolated", return_value=True), \
                 patch.dict(os.environ, WORKBENCH_WORKER_KEY="synthetic", OPENAI_API_KEY="synthetic"):
-            reply = execution.Codex(host).execute(self.root, messages, stop)
-        self.assertEqual(execution.collect(self.root, reply, stop), ("ok", [("test.txt", "text/plain", b"sample")]))
+            reply = execution.Codex(host).execute(self.root, messages, stop, model="test-model.1", effort="xhigh")
+        content, outputs = execution.collect(self.root, reply, stop)
+        self.assertEqual(content, "ok")
+        self.assertEqual(outputs, [execution.Output(self.root / "out/test.txt", "text/plain", 6)])
+        self.assertEqual(outputs[0].path.read_bytes(), b"sample")
 
     def test_stop_or_timeout_kills_test_child(self):
         argv = [sys.executable, "-I", "-B", "-c", "import time; time.sleep(10)"]
@@ -285,7 +416,8 @@ print(json.dumps({'content':'ok', 'files':['test.txt']}))
         msg = [{"role": "user", "content": "", "files": [
             {"id": "a", "name": "AGENTS.md", "mime": "text/markdown", "size": 3},
             {"id": "b", "name": "AGENTS.md", "mime": "text/markdown", "size": 3}]}]
-        execution.prepare(msg, self.root, lambda f: f["id"].encode() * 3, self.stop.is_set, demo=True)
+        execution.prepare(msg, self.root, lambda f, stream: stream.write(f["id"].encode() * 3),
+                          self.stop.is_set, demo=True)
         self.assertEqual((self.root / "in/user-1.md").read_bytes(), b"aaa")
         self.assertEqual((self.root / "in/user-2.md").read_bytes(), b"bbb")
         self.assertFalse((self.root / "in/AGENTS.md").exists())
@@ -296,7 +428,31 @@ print(json.dumps({'content':'ok', 'files':['test.txt']}))
             with self.assertRaises(execution.TaskError):
                 execution.collect(self.root, {"content": "ok", "files": [name]}, self.stop.is_set)
         with self.assertRaises(execution.TaskError):
-            execution.collect(self.root, {"content": "ok", "files": ["a.txt"] * 6}, self.stop.is_set)
+            execution.collect(self.root, {"content": "ok", "files": ["a.txt"] * 501}, self.stop.is_set)
+
+    def test_500_attachments_and_readable_demo_summary(self):
+        items = [{"id": str(i), "name": "同名.txt", "mime": "text/plain", "size": 3} for i in range(500)]
+        stop = self.stop.is_set
+
+        def prepare(batch):
+            messages = [{"role": "user", "content": "请导出 PNG", "files": batch}]
+            return execution.prepare(messages, self.root, lambda item, out: out.write(item["id"].zfill(3).encode()),
+                                     stop, demo=True)
+
+        for invalid in (items + items[:1], [{**items[0], "size": execution.LIMIT + 1}],
+                        [{**items[0], "size": execution.LIMIT}, items[-1]]):
+            with self.assertRaises(execution.TaskError):
+                prepare(invalid)
+        prepared = prepare(items)
+        self.assertEqual((self.root / "in/user-500.txt").read_bytes(), b"499")
+        reply = execution.Demo().execute(self.root, prepared, stop)
+        self.assertIn("- **已读取**", reply["content"])
+        self.assertIn("每页 1190 × 1684 像素", reply["content"])
+        with pdf.open(self.root / "out" / reply["files"][0]) as doc:
+            text = doc[0].get_text()
+            self.assertIn("另有 496 个附件未展开", text)
+            self.assertIn("003", text)
+            self.assertNotIn("499", text)
 
     def test_images_scan_and_text_formats_are_data(self):
         for ext, fmt in files.IMAGES.items():

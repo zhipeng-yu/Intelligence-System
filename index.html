@@ -507,37 +507,88 @@
     :where(#workbenchView,.wb-history,#wbDrawer) button:hover:not(:disabled), .wb-icon:hover { color: var(--ink); background: var(--paper-deep); }
     :is(#workbenchView,.wb-history,#wbDrawer) :focus-visible { outline-width: 2px; outline-offset: 1px; }
     .wb-icon { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 9px; color: var(--ink-soft); }
-    .wb-history { display: flex; flex: 1; flex-direction: column; margin-top: 18px; padding-top: 14px; min-height: 184px; border-top: 1px solid var(--line); font-size: 14px; }
-    .wb-history #wbNew { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 12px; background: white; border: 1px solid var(--line); }
-    .wb-recent-heading { display: flex; align-items: center; justify-content: space-between; margin: 12px 0 4px; padding-left: 12px; }
-    .wb-recent-heading h3 { color: var(--ink-soft); font-size: 12px; font-weight: 500; }
-    .wb-recent-heading svg { width: 15px; height: 15px; }
-    .wb-history-scroll { overflow-y: auto; scrollbar-width: thin; margin: 0 -4px; padding: 3px 4px; }
-    .wb-history .wb-thread, .wb-history #wbMore { width: 100%; padding: 8px 12px; text-align: left; margin-bottom: 2px; }
-    .wb-thread { display: flex; align-items: center; gap: 8px; }
-    .wb-thread span, #wbTitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .wb-history .wb-thread[aria-current] { background: #e4e4e8; font-weight: 600; }
-    .wb-thread[data-processing]::after { content: ""; width: 6px; height: 6px; background: var(--red); border-radius: 50%; margin-left: auto; flex: none; }
-    #wbMore, #wbListNote { font-size: 13px; color: var(--ink-soft); }
-    #wbListNote { margin: 5px 12px; }
-    #wbListNote:empty, #wbDrawerButton, #wbMobileNew { display: none; }
-    #wbDrawer { width: min(340px,90vw); height: 100dvh; max-height: 100dvh; margin: 0; border: none; border-radius: 0 18px 18px 0; padding: 16px; background: var(--paper); }
-    #wbDrawer[open] { display: flex; flex-direction: column; }
+    .wb-history { display: contents; font-size: 14px; line-height: 1.55; color: #41464c; }
+    .wb-rail-top, #wbNew, #wbAccount, .wb-section-label, .wb-rail-row, .wb-rail-row > button:first-child { display: flex; align-items: center; min-width: 0; }
+    .wb-rail-top { height: 52px; padding: 0 8px 0 10px; margin-bottom: 6px; gap: 4px; }
+    .wb-rail-top strong { font-size: 20px; letter-spacing: -.03em; margin-right: auto; color: #363b42; }
+    .wb-history .wb-icon { width: 32px; height: 32px; color: #6d747c; }
+    .wb-history svg { width: 17px; height: 17px; stroke-width: 1.55; }
+    .wb-history #wbNew, .wb-rail-row > button:first-child { min-height: 34px; gap: 9px; padding: 4px 10px; text-align: left; }
+    .wb-history #wbNew { margin-right: 8px; font-weight: 500; }
+    .wb-history-scroll { overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px 0; margin: 0 -4px 0 -2px; padding-left: 2px; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #dadee3 transparent; }
+    .wb-section-label { justify-content: space-between; margin: 16px 0 2px; padding-left: 10px; min-height: 32px; }
+    .wb-section-label, .wb-section-label h3 { font-size: 14px; font-weight: 500; color: #747a82; }
+    .wb-rail-row { position: relative; border-radius: 10px; }
+    .wb-rail-row > button:first-child { flex: 1; padding-right: 1px; }
+    .wb-rail-row > button:first-child:hover { background: transparent; }
+    .wb-rail-row:hover, #wbAccount:hover, .wb-history #wbNew:hover { background: #edf0f3; }
+    .wb-rail-row:has([aria-current]), .wb-project-row[data-draft] { background: #e9ecef; color: #22272c; }
+    .wb-rail-row span, #wbName, #wbTitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wb-thread[data-processing]::after { content: ""; width: 9px; height: 9px; border: 2px solid #c3c8d0; border-right-color: #4d5359; border-radius: 50%; margin-left: auto; flex: none; }
+    .wb-project-items { margin-left: 17px; padding-left: 5px; border-left: 1px solid #dfe4e9; }
+    .wb-history .wb-rail-action { width: 30px; height: 30px; margin-right: 2px; color: #5d646c; }
+    .wb-history .wb-rail-action svg { width: 16px; height: 16px; }
+    @media (min-width:851px) and (hover:hover) and (pointer:fine) {
+      .wb-rail-row:not(:hover):not(:focus-within) .wb-rail-action, .wb-section-label:not(:hover):not(:focus-within) #wbRefresh { opacity: 0; }
+    }
+    #wbSearchBox { display: flex; gap: 4px; align-items: center; margin: 8px 2px; }
+    #wbSearch { min-height: 36px; font-size: 14px; padding: 6px 10px; border-color: #ccd1d8; }
+    #wbCloseSearch { padding: 7px; }
+    #wbMore, #wbListNote, .wb-rail-empty { font-size: 13px; color: #737a82; }
+    #wbListNote, .wb-rail-empty { margin: 4px 10px; }
+    #wbMore { width: 100%; padding: 8px 10px; text-align: left; }
+    #wbListNote:empty, #wbDrawerButton, #wbMobileNew, #wbExpand { display: none; }
+    #wbAccount { margin: 4px 6px 0 0; padding: 8px 10px; gap: 8px; }
+    #wbAvatar { display: grid; place-items: center; flex: none; width: 21px; height: 21px; border-radius: 50%; background: #23875f; color: white; font: 600 11px/1 var(--body); }
+    #wbAccount svg { margin-left: auto; color: #7a8189; }
+    #wbDrawer { width: min(330px,90vw); height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0 18px 18px 0; padding: 8px 12px max(10px,env(safe-area-inset-bottom)); background: #f6f9fc; }
+    #wbDrawer[open] { display: grid; grid-template-rows: auto auto minmax(0,1fr) auto; grid-template-columns: minmax(0,1fr); }
+    #wbCloseDrawer { position: absolute; right: 10px; top: 13px; }
+    #wbDrawer #wbCollapse { display: none; }
+    #wbDrawer .wb-rail-top { padding-right: 43px; }
+    #wbDrawer .wb-rail-row button, #wbDrawer #wbNew { min-height: 42px; }
+    #wbDrawer .wb-rail-action { width: 36px; }
+    #wbSidebarMenu { position: fixed; width: min(206px,calc(100vw - 20px)); inset: auto; margin: 0; padding: 5px; border-radius: 14px; border-color: #e1e4e8; box-shadow: 0 5px 25px #101d3021; }
+    #wbSidebarMenu::backdrop { background: transparent; }
+    #wbSidebarMenu button { display: block; width: 100%; padding: 8px 12px; color: #303438; font-size: 14px; border: 0; border-radius: 8px; text-align: left; background: none; }
+    #wbSidebarMenu button:hover { background: #f1f3f5; }
+    #wbSidebarMenu .danger, #wbSidebarMenu #wbDeleteThread { color: #aa392e; }
+    #wbSidebarMenu button:focus-visible { outline-offset: -2px; outline-width: 2px; }
+    #wbEdit { width: min(400px,calc(100% - 32px)); }
+    #wbEdit h2 { font-size: 19px; margin-bottom: 14px; }
+    #wbEdit .wb-delete-actions { margin-top: 18px; }
     .wb-header, .wb-tools, .wb-file, .wb-delete-actions { display: flex; align-items: center; gap: 8px; }
-    .wb-header { padding: 11px clamp(16px,2.6vw,40px); border-bottom: 1px solid #ebebee; }
-    #wbTitle { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; letter-spacing: 0; }
-    #wbLogout { padding: 6px 10px; color: var(--ink-soft); font-size: 13px; }
+    .wb-header { padding: 8px 16px; min-height: 50px; }
+    .wb-title { min-width: 0; line-height: 1; font-size: 14px; }
+    #workbenchView #wbTitle { position: relative; display: block; max-width: 100%; font-size: 14px; line-height: 1.55; font-weight: 600; padding: 5px 26px 5px 7px; }
+    #wbTitle::after { content: ""; position: absolute; right: 10px; top: calc(50% - 4px); border-right: 1px solid; border-bottom: 1px solid; width: 5px; height: 5px; transform: rotate(45deg); }
+    #wbMobileNew { margin-left: auto; }
+    .wb-checking :is(#wbSidebarMenu,#wbEdit) { visibility: hidden; }
+    @media (min-width: 851px) {
+      #appShell.workbench-active { grid-template-columns: 264px minmax(0,1fr); background: #f6f9fc; }
+      .workbench-active main { border: 1px solid #eef1f4; border-radius: 14px 0 0 14px; background: #fff; }
+      .workbench-active .sidebar { display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto auto minmax(0,1fr) auto; padding: 0 9px 6px 8px; background: #f6f9fc; border: 0; overflow: hidden; }
+      .workbench-active .sidebar > .brand { display: none; }
+      .workbench-active .side-nav { grid-row: 3; gap: 0; margin-right: 8px; }
+      .workbench-active .side-nav button { min-height: 34px; padding: 4px 10px; color: #41464c; gap: 9px; border: none; }
+      .workbench-active .side-nav .nav-icon { width: 17px; height: 17px; stroke-width: 1.5; }
+      .workbench-active .side-nav button.active { background: transparent; box-shadow: none; font-weight: 500; }
+      .workbench-active .side-nav button:hover { background: #edf0f3; }
+      #appShell.workbench-active.wb-collapsed { grid-template-columns: minmax(0,1fr); }
+      .workbench-active.wb-collapsed .sidebar { display: none; }
+      .workbench-active.wb-collapsed #wbExpand { display: inline-grid; }
+    }
     #wbDemo { font-size: 12px; color: var(--red-dark); background: var(--tint); border-radius: 6px; padding: 2px 7px; }
     #workbenchView { display: flex; flex-direction: column; height: 100%; min-width: 0; overflow: hidden; }
     .wb-checking :is(#wbHistory,#wbTitle,#wbDeleteThread,#wbStream,#wbForm,#wbNotice,#wbConfirm,#imagePreviewDialog) { visibility: hidden; }
     .wb-stream { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 20px; }
-    .wb-column { width: min(100% - 56px,760px); margin-inline: auto; }
-    #wbTranscript { padding: 28px 0 10px; display: grid; grid-template-columns: minmax(0,1fr); gap: 24px; }
+    .wb-column { width: min(100% - 56px,812px); margin-inline: auto; }
+    #wbTranscript { padding: 28px 0 10px; display: grid; grid-template-columns: minmax(0,1fr); gap: 28px; font-size: 15px; color: #202327; }
     #wbTranscript:empty { display: none; }
     #wbEarlier { display: block; margin: 18px auto 0; color: var(--ink-soft); padding: 7px 14px; font-size: 13px; }
-    .wb-entry { min-width: 0; overflow-wrap: anywhere; line-height: 1.8; }
+    .wb-entry { min-width: 0; overflow-wrap: anywhere; line-height: 1.68; }
     .wb-text { white-space: pre-wrap; margin: 0; }
-    .wb-user { justify-self: end; max-width: 88%; background: var(--paper); padding: 10px 17px; border-radius: 18px 18px 5px 18px; }
+    .wb-user { justify-self: end; max-width: 88%; background: #f2f3f5; padding: 10px 17px; border-radius: 20px; }
     .wb-user:has(.wb-file) { width: min(100%,360px); }
     .wb-entry:empty::after { content: "附件已删除"; font-size: 13px; color: var(--ink-soft); }
     .wb-wait { color: var(--ink-soft); }
@@ -558,23 +609,70 @@
     .wb-file img { object-fit: cover; }
     #workbenchView .wb-file-delete:hover:not(:disabled), #wbDeleteThread:hover:not(:disabled) { color: var(--red-dark); background: var(--tint); }
     #workbenchView .wb-file-delete svg { width: 16px; height: 16px; }
-    .wb-compose { padding-block: 14px max(15px,env(safe-area-inset-bottom)); }
+    .wb-compose { position: relative; padding-block: 6px max(13px,env(safe-area-inset-bottom)); }
     #workbenchView[data-empty]::after { content: ""; flex: .72; }
     #workbenchView:not([data-empty]) #wbWelcome { display: none; }
     #wbWelcome { display: flex; justify-content: center; align-items: center; gap: 12px; margin-bottom: 27px; font-size: clamp(23px,3vw,29px); }
     #wbWelcome svg { width: 28px; height: 28px; stroke-width: 1.45; color: var(--red); }
-    #wbForm { padding: 14px 14px 11px; border-radius: 21px; background: white; border: 1px solid #d6d6dd; box-shadow: 0 4px 16px #2526370b,0 1px 3px #25263704; }
+    #wbForm { position: relative; padding: 7px; border-radius: 26px; background: white; border: 1px solid #e6e7e9; box-shadow: 0 2px 12px #15233708,0 8px 40px #15233708; }
     #wbForm:focus-within { border-color: #a3a4ad; }
     #workbenchView.dragging #wbForm { outline: 2px dashed var(--red); outline-offset: 4px; }
-    #wbInput { display: block; border: 0; background: transparent; border-radius: 5px; resize: none; padding: 2px 5px; min-height: 34px; max-height: min(24dvh,200px); line-height: 1.6; }
-    .wb-tools { margin-top: 9px; }
+    #wbInput { display: block; flex: 1; min-width: 32px; width: 0; border: 0; background: transparent; border-radius: 5px; resize: none; padding: 5px 3px; min-height: 34px; max-height: min(24dvh,200px); font-size: 15px; line-height: 1.6; color: #202327; }
+    #wbInput::placeholder { color: #898e95; }
+    #wbInput:focus { outline: none; box-shadow: none; }
+    .wb-tools { align-items: end; gap: 3px; }
+    .wb-tools .wb-icon { height: 34px; width: 34px; }
     #wbAdd { color: var(--ink); }
     #wbAdd svg { width: 23px; height: 23px; }
     #wbLimit, #wbPrivacy { font-size: 12px; color: var(--ink-soft); }
     #wbPrivacy { margin: 9px 0 0; text-align: center; }
-    #wbSend { background: var(--ink); border-radius: 50%; color: white; margin-left: auto; }
+    #wbSend { background: #101113; border-radius: 50%; color: white; margin-left: 2px; }
     #wbSend:hover:not(:disabled) { background: #434449; color: white; }
-    #wbSend:disabled { opacity: .3; }
+    #wbSend:disabled { opacity: .38; }
+    #wbOptions { max-width: 38%; height: 34px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 8px; font-size: 13px; }
+    #wbEffortLabel { color: #696e74; margin-left: 5px; }
+    #wbPrivacy { color: #777d86; font-size: 11px; }
+    .wb-pop { position: absolute; bottom: calc(100% + 7px); z-index: 4; display: grid; gap: 3px; max-height: min(370px,53dvh); overflow-y: auto; width: min(282px,100%); padding: 7px; background: white; border: 1px solid #e5e7ea; border-radius: 17px; box-shadow: 0 8px 36px #1523371f; text-align: left; font-size: 14px; }
+    #wbChoices { right: 0; }
+    #wbAttach { left: 0; }
+    #workbenchView .wb-pop button { display: flex; align-items: center; gap: 10px; padding: 8px 10px; text-align: left; overflow-wrap: anywhere; }
+    #workbenchView .wb-pop button:is(:hover,[aria-pressed=true]) { background: #f2f4f6; }
+    .wb-pop [aria-pressed=true]::after { content: "✓"; margin-left: auto; }
+    .wb-pop small, #wbLimit { display: block; padding: 4px 10px; color: var(--ink-soft); font-size: 12px; }
+    .wb-upload { display: flex; align-items: center; gap: 8px; padding: 2px 8px 7px; color: var(--ink-soft); font-size: 12px; }
+    .wb-upload progress { flex: 1; min-width: 30px; height: 5px; accent-color: var(--ink); }
+    #workbenchView #wbStop { padding: 4px 6px; }
+    .wb-prose { margin-block: 2px 12px; }
+    .wb-prose :is(p,ol,ul,blockquote,pre,h3,h4) { margin: 9px 0; white-space: pre-wrap; }
+    .wb-prose > :first-child { margin-top: 0; }
+    .wb-prose ul, .wb-prose ol { padding-left: 1.75em; }
+    .wb-prose li { padding-left: .25em; }
+    .wb-prose h3 { font-size: 1.16em; }
+    .wb-prose h4 { font-size: 1.04em; }
+    .wb-prose code, .wb-prose pre { border-radius: 6px; background: #f4f5f6; font: 13px/1.65 Consolas,monospace; }
+    .wb-prose code { padding: 2px 5px; }
+    .wb-prose pre { padding: 14px; overflow: auto; white-space: pre; }
+    .wb-prose blockquote { padding-left: 14px; border-left: 3px solid #d6dade; color: #555a62; }
+    .wb-table { overflow: auto; max-width: 100%; }
+    .wb-table table { width: 100%; border-collapse: collapse; }
+    .wb-table :is(th,td) { padding: 7px 9px; border-bottom: 1px solid #e7e9ec; text-align: left; }
+    .wb-output { position: relative; width: min(440px,100%); margin: 0 0 18px; }
+    .wb-output img, #workbenchView .wb-output button { display: block; width: 100%; border-radius: 16px; }
+    .wb-output img { max-height: min(720px,72dvh); object-fit: contain; background: #f4f5f6; box-shadow: 0 0 0 1px #14151a12; cursor: zoom-in; }
+    .wb-output .wb-icon { position: absolute; right: 14px; bottom: 14px; background: #14151a99; color: white; border-radius: 50%; }
+    .wb-output .wb-icon:hover { background: #14151ada; color: white; }
+    .wb-entry:not(.wb-user) .wb-file { width: min(528px,100%); border-radius: 17px; padding: 12px; border-color: #e6e8eb; }
+    .wb-entry:not(.wb-user) .wb-file-name { font-size: 14px; }
+    .wb-entry:not(.wb-user) .wb-file img { object-fit: contain; }
+    .wb-reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 7px 0 0 -5px; color: #737982; }
+    .wb-reply-actions .wb-icon { width: 29px; height: 30px; color: inherit; }
+    .wb-reply-actions .wb-icon[aria-pressed=true] { color: var(--ink); background: #eef0f3; }
+    #workbenchView .wb-reply-actions svg { width: 17px; height: 17px; }
+    .wb-reply-actions [aria-pressed=true] svg { fill: currentColor; }
+    .wb-reply-actions small { padding-left: 7px; font-size: 12px; }
+    .wb-reply-more { display: flex; flex-wrap: wrap; width: 100%; gap: 5px; padding: 6px; font-size: 13px; }
+    #workbenchView .wb-reply-more button { padding: 5px 8px; border: 1px solid #e5e6e8; }
+    #workbenchView .wb-expand-files { display: block; margin-top: 8px; padding: 5px 9px; background: #eff1f4; font-size: 13px; }
     #wbDrafts { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: thin; }
     #wbDrafts:not(:empty) { padding: 3px 3px 10px; }
     #wbDrafts .wb-file { flex: none; width: min(235px,96%); padding: 6px; margin: 0; }
@@ -609,12 +707,15 @@
       .wb-user { max-width: 96%; padding: 9px 13px; }
       .wb-compose { padding-block: 10px max(8px,env(safe-area-inset-bottom)); }
       #workbenchView[data-empty]::after { flex: .47; }
-      #wbForm { padding: 9px 10px; border-radius: 18px; }
+      #wbForm { padding: 6px; border-radius: 24px; }
       #wbPrivacy { font-size: 11px; margin-top: 7px; }
       .wb-icon { width: 40px; height: 40px; }
       #wbLimit { font-size: 11px; }
-      .wb-tools { margin-top: 3px; }
-      #wbInput { font-size: 16px; }
+      .wb-tools { gap: 1px; }
+      #wbOptions { font-size: 12px; padding: 0 4px; }
+      .wb-reply-actions .wb-icon { width: 35px; height: 35px; }
+      .wb-entry:not(.wb-user) .wb-file { padding: 8px 5px 8px 9px; }
+      #wbInput { min-height: 36px; font-size: 16px; }
     }
     @media (max-width: 359px) {
       #appShell .sidebar .brand { display: none; }
@@ -664,17 +765,38 @@
         <button id="gradingNav" type="button" aria-label="辅助批改" data-view="grading"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H5v16h14v-7M9 15l1-4 8-8 3 3-8 8-4 1Z"/></svg><span>辅助批改</span></button>
         <button id="workbenchNav" type="button" aria-label="AI 工作台" data-view="workbench"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3c0 6 3 9 9 9-6 0-9 3-9 9 0-6-3-9-8-9 5 0 8-3 8-9ZM19 2v6M16 5h6"/></svg><span>AI 工作台</span></button>
       </nav>
-      <section id="wbHistory" class="wb-history" aria-labelledby="wbRecentTitle" hidden>
-        <button type="button" id="wbNew"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>新对话</button>
-        <div class="wb-recent-heading">
-          <h3 id="wbRecentTitle">最近对话</h3>
-          <button type="button" id="wbRefresh" class="wb-icon" aria-label="刷新对话列表" title="刷新对话列表"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-.4 5M20 4v6h-6"/></svg></button>
+      <section id="wbHistory" class="wb-history" aria-label="工作台侧栏" hidden>
+        <div class="wb-rail-top">
+          <strong>乐读</strong>
+          <button type="button" id="wbCollapse" class="wb-icon" aria-label="收起侧栏" title="收起侧栏"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></svg></button>
+          <button type="button" id="wbSearchButton" class="wb-icon" aria-expanded="false" aria-controls="wbSearchBox" aria-label="搜索聊天" title="搜索聊天"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg></button>
         </div>
-        <div class="wb-history-scroll">
+        <button type="button" id="wbNew"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M10 14l1-4 8-8 3 3-8 8-4 1Z"/></svg>新聊天</button>
+        <div class="wb-history-scroll" id="wbHistoryScroll">
+          <div id="wbSearchBox" hidden>
+            <input id="wbSearch" type="search" aria-label="搜索聊天" placeholder="搜索聊天" maxlength="100" autocomplete="off">
+            <button type="button" id="wbCloseSearch" aria-label="关闭搜索" title="关闭搜索"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+          </div>
+          <div id="wbGroups">
+            <h3 class="wb-section-label">置顶</h3>
+            <div id="wbPinned"></div>
+            <div class="wb-section-label">
+              <h3>项目</h3>
+              <button type="button" class="wb-icon" id="wbCreateProject" aria-label="新建项目" title="新建项目"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg></button>
+            </div>
+            <div id="wbProjects"></div>
+          </div>
+          <div class="wb-section-label">
+            <h3 id="wbRecentTitle">最近</h3>
+            <button type="button" id="wbRefresh" class="wb-icon" aria-label="刷新聊天列表" title="刷新聊天列表"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-.4 5M20 4v6h-6"/></svg></button>
+          </div>
           <div id="wbThreads"></div>
-          <button type="button" id="wbMore" hidden>加载更多对话</button>
+          <button type="button" id="wbMore" hidden>加载更多聊天</button>
           <p id="wbListNote" role="status"></p>
         </div>
+        <button type="button" id="wbAccount" aria-haspopup="dialog" hidden>
+          <span id="wbAvatar" aria-hidden="true"></span><span id="wbName"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5"/></svg>
+        </button>
       </section>
       <div class="side-note"><span>资料有序，教学有据。</span><p>学校资料 · 网络资料<br>教学诊断</p></div>
       <span class="mobile-context">目标学校A · 学校画像</span>
@@ -1040,11 +1162,10 @@
       <section id="workbenchView" aria-labelledby="wbTitle" data-empty hidden>
         <header class="wb-header">
           <button type="button" id="wbDrawerButton" class="wb-icon" aria-haspopup="dialog" aria-controls="wbDrawer" aria-label="对话历史"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
-          <h2 id="wbTitle" tabindex="-1">新对话</h2>
+          <button type="button" class="wb-icon" id="wbExpand" aria-label="展开侧栏" title="展开侧栏"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></svg></button>
+          <h2 class="wb-title"><button type="button" id="wbTitle" aria-haspopup="dialog">新聊天</button></h2>
           <span id="wbDemo" hidden>本地模拟</span>
-          <button type="button" class="wb-icon" id="wbMobileNew" aria-label="新对话" title="新对话"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 14l1-4 8-8 3 3-8 8-4 1Z"/></svg></button>
-          <button type="button" class="wb-icon" id="wbDeleteThread" aria-label="删除对话" title="删除对话" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg></button>
-          <button type="button" id="wbLogout">退出</button>
+          <button type="button" class="wb-icon" id="wbMobileNew" aria-label="新聊天" title="新聊天"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 14l1-4 8-8 3 3-8 8-4 1Z"/></svg></button>
         </header>
         <div id="wbStream" class="wb-stream" tabindex="0" aria-label="对话内容" role="region">
           <button type="button" id="wbEarlier" hidden>查看更早的消息</button>
@@ -1054,15 +1175,24 @@
           <h3 id="wbWelcome"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3c0 6 3 9 9 9-6 0-9 3-9 9 0-6-3-9-8-9 5 0 8-3 8-9ZM19 2v6M16 5h6"/></svg>今天想完成什么？</h3>
           <div id="wbOffline" role="status" hidden>当前服务离线</div>
           <div id="wbNotice" role="status"></div>
+          <div class="wb-upload" id="wbTransfer" hidden><span id="wbProgressText" role="status"></span><progress id="wbProgress" aria-label="上传进度"></progress><button id="wbStop" type="button">取消上传</button></div>
           <form id="wbForm">
             <div id="wbDrafts" aria-label="待发送的附件"></div>
-            <textarea id="wbInput" rows="1" aria-label="消息内容" aria-describedby="wbPrivacy wbLimit" placeholder="描述你的需求，可以附上图片或文件" maxlength="20000" autocomplete="off"></textarea>
             <div class="wb-tools">
               <input type="file" id="wbFiles" multiple hidden>
-              <button type="button" id="wbAdd" class="wb-icon" aria-label="添加附件" title="添加附件"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg></button>
-              <span id="wbLimit"></span>
+              <input type="file" id="wbCamera" accept="image/png,image/jpeg,image/webp" capture="environment" hidden>
+              <button type="button" id="wbAdd" class="wb-icon" aria-label="添加附件" aria-controls="wbAttach" aria-expanded="false" title="添加附件"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg></button>
+              <textarea id="wbInput" rows="1" aria-label="消息内容" aria-describedby="wbPrivacy wbLimit" placeholder="询问 Codex" maxlength="20000" autocomplete="off"></textarea>
+              <button type="button" id="wbOptions" aria-controls="wbChoices" aria-expanded="false" aria-label="选择模型和推理强度"><span id="wbModelLabel">Codex</span><span id="wbEffortLabel">默认</span></button>
               <button type="submit" class="wb-icon" id="wbSend" aria-label="发送" title="发送" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
             </div>
+            <div id="wbAttach" class="wb-pop" role="group" aria-label="附件来源" hidden>
+              <button id="wbBrowse" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 13 7-7a2.5 2.5 0 0 1 3.5 3.5l-9 9a4.5 4.5 0 0 1-6.4-6.4l9-9"/></svg>添加照片和文件</button>
+              <button id="wbShoot" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h5l2-3h4l2 3h5v14H3Z"/><circle cx="12" cy="13" r="4"/></svg>拍照或选择图片</button>
+              <span id="wbLimit"></span>
+              <small>也可以直接粘贴图片或拖入文件。</small>
+            </div>
+            <div id="wbChoices" class="wb-pop" role="group" aria-label="模型和推理强度" hidden></div>
           </form>
           <p id="wbPrivacy">对话与文件会保存在你的账号下，请先遮挡学生姓名等个人信息。</p>
         </div>
@@ -1075,7 +1205,24 @@
     </main>
   </div>
 
-  <dialog id="wbDrawer" aria-labelledby="wbRecentTitle">
+  <dialog id="wbSidebarMenu" aria-label="操作">
+    <div id="wbMenuItems"></div>
+    <button type="button" id="wbLogout" hidden>退出登录</button>
+    <div id="wbDeleteAction" hidden><button type="button" id="wbDeleteThread">删除聊天</button></div>
+  </dialog>
+  <dialog id="wbEdit" aria-labelledby="wbEditTitle">
+    <form class="dialog-panel" id="wbEditForm">
+      <h2 id="wbEditTitle"></h2>
+      <input type="text" id="wbEditName" autocomplete="off" aria-labelledby="wbEditTitle" required>
+      <select id="wbMoveTo" aria-labelledby="wbEditTitle" hidden disabled></select>
+      <p id="wbEditError" class="notice error" role="status"></p>
+      <div class="wb-delete-actions">
+        <button type="button" id="wbCancelEdit" class="action-button">取消</button>
+        <button type="submit" id="wbApplyEdit" class="primary-button">保存</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="wbDrawer" aria-label="聊天历史">
     <button type="button" id="wbCloseDrawer" class="wb-icon" aria-label="关闭对话历史" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
   </dialog>
   <dialog id="wbConfirm" aria-labelledby="wbConfirmTitle" aria-describedby="wbConfirmBody">
@@ -3191,7 +3338,7 @@
       if (files.length > limits.max_files) return '每次最多添加 ' + limits.max_files + ' 个文件。';
       if (files.some(file => !file.size)) return '请移除空文件后再添加。';
       if (files.reduce((sum, file) => sum + file.size, 0) > limits.max_bytes) {
-        return '附件合计不能超过 ' + formatSize(limits.max_bytes) + '。';
+        return '附件合计不能超过 ' + limits.max_bytes / (1024 * 1024) + ' MiB。';
       }
       const invalid = files.find(file => !limits.extensions.includes(file.name.toLowerCase().split('.').pop()) || !file.name.includes('.'));
       return invalid ? '暂不支持“' + invalid.name + '”。可添加 ' + limits.extensions.join('、') + ' 文件。' : '';
@@ -3203,9 +3350,55 @@
         (draft.text.trim() || draft.files.length));
     }
 
+    // Staging is per File object in the in-memory draft. Retries resume at the
+    // first unconfirmed part, never matching files by their name or size.
+    async function uploadWorkbenchFiles(draft, request, transfer) {
+      const jsonPost = value => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
+      const cache = draft.staged ??= new Map();
+      const total = draft.files.reduce((n, file) => n + file.size, 0);
+      const ids = [];
+      let previous = 0;
+      for (const [index, file] of draft.files.entries()) {
+        let stage = cache.get(file);
+        const update = () => transfer?.progress?.(previous + (stage?.offset || 0), total, index + 1, draft.files.length);
+        update();
+        try {
+          if (!stage) {
+            const info = await request('uploads', jsonPost({ name: file.name, mime: file.type, size: file.size }));
+            if (!/^[a-f0-9-]{36}$/i.test(info.id) || !Number.isSafeInteger(info.part_size) ||
+                info.part_size < 1 || info.part_size > 50 * 1024 * 1024) throw new Error('上传配置无效。');
+            stage = { id: info.id, step: info.part_size, offset: 0, complete: false };
+            cache.set(file, stage);
+          }
+          const url = 'uploads/' + stage.id;
+          while (stage.offset < file.size) {
+            const end = Math.min(file.size, stage.offset + stage.step);
+            const part = Math.floor(stage.offset / stage.step) + 1;
+            const result = await request(url + '?part=' + part, {
+              method: 'PUT', body: file.slice(stage.offset, end, 'application/octet-stream')
+            });
+            if (!result.ok) throw new Error('文件分片未确认，请重试。');
+            stage.offset = end;
+            update();
+          }
+          if (!stage.complete) {
+            const result = await request(url, jsonPost({}));
+            if (!result.ok) throw new Error('文件尚未保存，请重试。');
+            stage.complete = true;
+          }
+          ids.push(stage.id);
+          previous += file.size;
+        } catch (error) {
+          if ([400,404,409,410,413,415,422].includes(error.status)) cache.delete(file);
+          throw error;
+        }
+      }
+      return ids;
+    }
+
     // An interrupted POST can already have committed. A manual retry checks the
     // original receipt first and always reuses its ID for this unchanged draft.
-    async function deliverWorkbenchDraft(draft, threadId, request) {
+    async function deliverWorkbenchDraft(draft, threadId, request, transfer) {
       function confirmed(result) {
         if (!result?.thread_id || (threadId && result.thread_id !== threadId) || result.request_id !== draft.requestId) {
           throw new Error('未收到有效的收件确认，内容已保留。');
@@ -3218,6 +3411,7 @@
           if (error.status === 404) return null;
           if (error.status === 410) {
             draft.requestId = '';
+            draft.staged?.clear();
             throw new Error('原请求已删除，内容已保留。');
           }
           throw new Error('暂时无法确认收件，内容已保留。请稍后再次点击发送。');
@@ -3231,14 +3425,23 @@
       body.set('request_id', draft.requestId);
       body.set('thread_id', threadId);
       body.set('content', draft.text.trim());
-      draft.files.forEach(file => body.append('files', file));
+      if (!threadId && transfer?.projectId) body.set('project_id', transfer.projectId);
+      body.set('model', transfer?.model || 'default');
+      body.set('effort', transfer?.effort || 'default');
+      if (draft.files.length > 5 || draft.files.reduce((n, f) => n + f.size, 0) > 32 * 1024 * 1024) {
+        body.set('upload_ids', JSON.stringify(await uploadWorkbenchFiles(draft, request, transfer)));
+      } else draft.files.forEach(file => body.append('files', file));
+      transfer?.committing?.();
       try { return confirmed(await request('messages', { method: 'POST', body })); }
       catch (error) {
         if (error.status === 503 && error.message === '当前服务离线') throw error;
         if (!error.status || error.status >= 500 || [408,409].includes(error.status)) {
           const received = await receipt();
           if (received) return received;
-        } else draft.requestId = '';
+        } else {
+          draft.requestId = '';
+          if (body.has('upload_ids') && [400,404,410].includes(error.status)) draft.staged.clear();
+        }
         throw error;
       }
     }
@@ -3275,6 +3478,48 @@
       if (!keepOlder) state.nextHistory = page.next_cursor;
     }
 
+    function organizeWorkbenchPage(owner, page, more) {
+      // A project or pinned conversation may be older than the latest page.
+      // Keep its presence in the rail independent of the pagination cursor.
+      const recent = { threads: owner.threads.filter(item => owner.recentIds.has(item.id)), nextHistory: owner.nextHistory };
+      mergeWorkbenchHistory(recent, page, more);
+      owner.nextHistory = recent.nextHistory;
+      owner.recentIds = new Set(recent.threads.map(thread => thread.id));
+      if (page.projects) owner.projects = page.projects;
+      const extras = more ? owner.threads.filter(t => t.pinned || t.project_id) : [...page.pinned, ...page.grouped];
+      const all = new Map(recent.threads.map(t => [t.id, t]));
+      for (const thread of extras) if (!more || !all.has(thread.id)) all.set(thread.id, thread);
+      owner.threads = [...all.values()];
+    }
+
+    function workbenchSections(owner) {
+      const pinned = [], recent = [], projects = new Map(owner.projects.map(p => [p.id, []]));
+      for (const item of owner.threads) {
+        if (item.pinned) pinned.push(item);
+        if (item.project_id) projects.get(item.project_id)?.push(item);
+        else if (!item.pinned && owner.recentIds.has(item.id)) recent.push(item);
+      }
+      return { pinned, recent, projects };
+    }
+
+    function workbenchDraftProject(owner, projectId) {
+      if (owner.projectId === projectId) return;
+      const previous = owner.drafts.get('');
+      if (previous) owner.projectDrafts.set(owner.projectId, previous);
+      owner.drafts.delete('');
+      owner.projectId = projectId;
+      if (owner.projectDrafts.has(projectId)) {
+        owner.drafts.set('', owner.projectDrafts.get(projectId));
+        owner.projectDrafts.delete(projectId);
+      }
+    }
+
+    function workbenchAccountLabel(status) {
+      const name = status?.display_name?.trim();
+      const last = status?.phone_last4;
+      return name || (/^\d{4}$/.test(last) ? '教师 · ' + last : '教师');
+    }
+
     const workbench = (() => {
       const el = name => document.getElementById('wb' + name);
       const view = document.getElementById('workbenchView');
@@ -3290,6 +3535,19 @@
 
       function reset() {
         clearTimeout(pollTimer);
+        clearTimeout(state?.searchTimer);
+        resetComposer();
+        appShell.classList.remove('wb-collapsed');
+        el('SidebarMenu').close();
+        el('SidebarMenu').setAttribute('aria-label', '操作');
+        el('Edit').close();
+        el('EditForm').onsubmit = null;
+        el('MoveTo').onchange = null;
+        el('ApplyEdit').disabled = el('CancelEdit').disabled = false;
+        el('EditName').value = el('Search').value = '';
+        el('SearchBox').hidden = el('Account').hidden = true;
+        el('SearchButton').setAttribute('aria-expanded', 'false');
+        for (const id of ['Pinned','Projects','MenuItems','EditError','MoveTo','Name','Avatar']) el(id).replaceChildren();
         document.body.classList.remove('wb-checking');
         state?.controller.abort();
         state = null;
@@ -3312,6 +3570,8 @@
         state = {
           userId, controller: new AbortController(), status: null, id: '', detail: null,
           initialized: false, checking: false, receiptIndex: 0, deletedFiles: new Set(),
+          projectId: '', projectDrafts: new Map(), projects: [], folded: new Set(), recentIds: new Set(),
+          query: '', matches: { threads: [] },
           threads: [], drafts: new Map(), listRevision: 0, detailRevision: 0, pollRevision: 0
         };
       }
@@ -3319,10 +3579,11 @@
       async function request(path, options = {}) {
         const owner = state;
         if (!owner?.userId) throw new Error('请重新登录后使用 AI 工作台。');
-        const headers = path === 'status' ? {} : { 'X-Workbench-User': owner.userId };
+        const headers = path === 'status' ? {} : { ...options.headers, 'X-Workbench-User': owner.userId };
         const session = owner.controller.signal;
         const signal = AbortSignal.any
-          ? AbortSignal.any([session, AbortSignal.timeout(options.method ? 120000 : 12000)]) : session;
+          ? AbortSignal.any([session, options.signal, AbortSignal.timeout(options.method ? 180000 : 12000)].filter(Boolean))
+          : options.signal || session;
         const response = await fetch(base + path, {
           ...options, headers, signal, cache: 'no-store', credentials: 'same-origin'
         });
@@ -3346,6 +3607,72 @@
 
       function notice(text = '') { el('Notice').textContent = text; }
 
+      const efforts = { default: '默认', low: '低', medium: '中', high: '高', xhigh: '最高' };
+      const popupButtons = { Attach: 'Add', Choices: 'Options' };
+      function closePopups(focus = false) {
+        for (const [id, trigger] of Object.entries(popupButtons)) {
+          if (!el(id).hidden && focus) el(trigger).focus({ preventScroll: true });
+          el(id).hidden = true;
+          el(trigger).setAttribute('aria-expanded', 'false');
+        }
+      }
+      function togglePopup(id) {
+        const open = el(id).hidden;
+        closePopups();
+        if (!open) return;
+        if (id === 'Choices') {
+          const panel = el(id);
+          panel.replaceChildren(node('small', '模型'));
+          const option = (key, value, label) => {
+            const button = node('button', label);
+            button.type = 'button';
+            button.setAttribute('aria-label', label);
+            button.setAttribute('aria-pressed', String((state[key] || 'default') === value));
+            button.addEventListener('click', () => {
+              if (state.posting) return;
+              state[key] = value;
+              syncComposer();
+              closePopups(true);
+            });
+            panel.append(button);
+          };
+          option('model', 'default', 'Codex 默认模型');
+          for (const model of state.status?.models || []) option('model', model, model);
+          panel.append(node('small', '推理强度'));
+          for (const [value, label] of Object.entries(efforts)) option('effort', value, label);
+          if (state.status?.demo) panel.append(node('small', '演示只验证选项传递，使用固定样例。'));
+        }
+        el(id).hidden = false;
+        el(popupButtons[id]).setAttribute('aria-expanded', 'true');
+        el(id).querySelector('button').focus({ preventScroll: true });
+      }
+      function syncComposer() {
+        if (!state) return;
+        const model = state.model && state.model !== 'default' ? state.model : 'Codex';
+        el('ModelLabel').textContent = model;
+        el('EffortLabel').textContent = efforts[state.effort || 'default'];
+        el('Options').title = model + ' · 推理强度 ' + el('EffortLabel').textContent;
+      }
+      function resetComposer() {
+        closePopups();
+        stopReading();
+        state?.transfer?.abort();
+        el('Transfer').hidden = true;
+        el('Choices').replaceChildren();
+        el('ModelLabel').textContent = 'Codex';
+        el('EffortLabel').textContent = '默认';
+        el('Camera').value = '';
+      }
+      document.addEventListener('pointerdown', event => {
+        if (!event.target.closest('#wbAttach,#wbChoices,#wbAdd,#wbOptions')) closePopups();
+      });
+      el('Form').addEventListener('keydown', event => {
+        if (event.key === 'Escape') closePopups(true);
+      });
+      el('Form').addEventListener('focusout', event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) closePopups();
+      });
+
       function updateControls() {
         const { status, posting, deleting, id, detail } = state;
         el('Demo').hidden = !status?.demo;
@@ -3355,6 +3682,7 @@
         el('DeleteThread').disabled = Boolean(posting || deleting);
         input.readOnly = Boolean(posting);
         picker.disabled = el('Add').disabled = Boolean(!status?.extensions || posting);
+        el('Options').disabled = Boolean(posting || !status?.extensions);
         for (const button of el('Drafts').querySelectorAll('.wb-remove')) button.disabled = Boolean(posting);
         const retry = transcript.querySelector('.wb-retry');
         if (retry) retry.disabled = Boolean(!status?.online || posting || deleting || detail?.thread.status === 'processing');
@@ -3393,8 +3721,15 @@
         path.setAttribute('d', {
           remove: 'M6 6l12 12M6 18 18 6',
           delete: 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',
-          download: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4'
+          download: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
+          copy: 'M8 8h12v13H8zM4 16H3V3h12v2',
+          share: 'M12 15V3m-5 5 5-5 5 5M5 13v7h14v-7',
+          speaker: 'M3 9h4l6-5v16l-6-5H3ZM16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12',
+          up: 'M7 10H3v10h4zM7 10l5-8q3 0 2 7h6q2 0 1 4l-2 7H7',
+          down: 'M7 14H3V4h4zM7 14l5 8q3 0 2-7h6q2 0 1-4l-2-7H7',
+          more: 'M4 12h.5m7.25 0h.5m7.25 0h.5'
         }[type]);
+        if (type === 'more') path.setAttribute('stroke-width', '3');
         svg.append(path);
         button.append(svg);
         return button;
@@ -3431,7 +3766,12 @@
         if (pending) {
           const remove = iconButton('移除 ' + file.name, 'remove', () => {
             if (state.posting) return;
-            draft().files.splice(index, 1);
+            const [removed] = draft().files.splice(index, 1);
+            const stage = draft().staged?.get(removed);
+            if (stage) {
+              draft().staged.delete(removed);
+              request('uploads/' + stage.id, { method: 'DELETE' }).catch(() => {});
+            }
             renderDraftFiles();
             updateDraft();
             input.focus();
@@ -3466,48 +3806,446 @@
         input.focus();
       }
 
+      function renderAccount() {
+        if (!state?.status?.user_id) return;
+        const name = workbenchAccountLabel(state.status);
+        el('Name').textContent = name;
+        el('Avatar').textContent = Array.from(name)[0].toUpperCase();
+        el('Account').hidden = false;
+      }
+
+      function railButton(text, click, className = '') {
+        const button = node('button', text, className);
+        button.type = 'button';
+        button.addEventListener('click', click);
+        return button;
+      }
+
+      function railIcon(kind) {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS(svg.namespaceURI, 'path');
+        path.setAttribute('d', {
+          folder: 'M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18',
+          open: 'M3 17V6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2M3 19l3-8h16l-3 9H5a2 2 0 0 1-2-2v-1Z',
+          more: 'M5 12h.1M12 12h.1M19 12h.1', add: 'M5 12h14M12 5v14'
+        }[kind]);
+        if (kind === 'more') path.setAttribute('stroke-width', '3');
+        svg.append(path);
+        return svg;
+      }
+
+      function railAction(label, kind, handler) {
+        const button = railButton('', event => handler(event.currentTarget), 'wb-icon wb-rail-action');
+        button.title = label;
+        button.setAttribute('aria-label', label);
+        if (kind === 'more') button.setAttribute('aria-haspopup', 'dialog');
+        button.append(railIcon(kind));
+        return button;
+      }
+
+      function threadRow(thread) {
+        const row = node('div', '', 'wb-rail-row');
+        const button = railButton('', () => select(thread.id), 'wb-thread');
+        button.dataset.id = thread.id;
+        button.title = thread.title;
+        button.append(node('span', thread.title));
+        if (thread.id === state.id) button.setAttribute('aria-current', 'true');
+        if (thread.status === 'processing') {
+          button.setAttribute('data-processing', '');
+          button.setAttribute('aria-label', thread.title + '，正在处理');
+        }
+        row.append(button, railAction('聊天选项 · ' + thread.title, 'more', anchor => threadMenu(anchor, thread)));
+        return row;
+      }
+
+      function projectRow(project, items) {
+        const group = node('div');
+        const row = node('div', '', 'wb-rail-row wb-project-row');
+        if (!state.id && project.id === state.projectId) row.setAttribute('data-draft', '');
+        const open = !state.folded.has(project.id);
+        const toggle = railButton('', () => {
+          if (open) state.folded.add(project.id);
+          else state.folded.delete(project.id);
+          renderHistory();
+        });
+        toggle.title = project.name;
+        toggle.dataset.id = project.id;
+        toggle.setAttribute('aria-expanded', String(open));
+        toggle.append(railIcon(open && items.length ? 'open' : 'folder'), node('span', project.name));
+        row.append(toggle, railAction('在“' + project.name + '”中新建聊天', 'add', () => select('', true, project.id)),
+          railAction('项目选项 · ' + project.name, 'more', anchor => openMenu(anchor, [
+            ['在项目中新建聊天', () => select('', true, project.id)],
+            ['重命名项目', () => editItem('project', project)],
+            ['删除项目', () => confirmDeletion(null, null, project), 'danger']
+          ])));
+        group.append(row);
+        if (open && items.length) {
+          const children = node('div', '', 'wb-project-items');
+          children.append(...items.map(threadRow));
+          group.append(children);
+        }
+        return group;
+      }
+
       function renderHistory() {
-        const container = el('Threads');
+        const scroll = el('HistoryScroll');
         const active = document.activeElement;
-        const restore = container.contains(active) && active.dataset.id;
-        container.replaceChildren(...state.threads.map(thread => {
-          const button = node('button', '', 'wb-thread');
-          button.type = 'button';
-          button.dataset.id = thread.id;
-          button.title = thread.title;
-          button.append(node('span', thread.title));
-          if (thread.id === state.id) button.setAttribute('aria-current', 'true');
-          if (thread.status === 'processing') {
-            button.setAttribute('data-processing', '');
-            button.setAttribute('aria-label', thread.title + '，正在处理');
-          }
-          button.addEventListener('click', () => select(thread.id));
-          return button;
-        }));
-        if (restore) [...container.children].find(item => item.dataset.id === restore)?.focus({ preventScroll: true });
-        el('More').hidden = !state.nextHistory;
-        el('ListNote').textContent = state.threads.length ? '' : '暂无对话';
+        const restore = scroll.contains(active) && active.dataset.id;
+        const sections = workbenchSections(state);
+        const searching = Boolean(state.query);
+        const list = searching ? state.matches.threads : sections.recent;
+        el('Groups').hidden = searching;
+        el('RecentTitle').textContent = searching ? '搜索结果' : '最近';
+        el('Pinned').replaceChildren(...sections.pinned.map(threadRow));
+        if (!sections.pinned.length) el('Pinned').append(node('p','暂无置顶聊天','wb-rail-empty'));
+        el('Projects').replaceChildren(...state.projects.map(p => projectRow(p, sections.projects.get(p.id))));
+        el('Threads').replaceChildren(...list.map(threadRow));
+        if (restore) [...scroll.querySelectorAll('[data-id]')].find(item => item.dataset.id === restore)?.focus({ preventScroll: true });
+        el('More').hidden = !(searching ? state.matches.nextHistory : state.nextHistory);
+        el('ListNote').textContent = list.length || !el('More').hidden ? '' : searching ? '未找到相关聊天' : '暂无最近聊天';
+      }
+
+      function newChatTitle() {
+        const project = state.projects.find(item => item.id === state.projectId);
+        return project ? project.name + ' · 新聊天' : '新聊天';
       }
 
       async function loadHistory(more = false) {
         const owner = state;
         const revision = ++owner.listRevision;
+        const params = new URLSearchParams();
+        if (owner.query) params.set('search', owner.query);
+        if (more) params.set('cursor', owner.query ? owner.matches.nextHistory : owner.nextHistory);
         el('More').disabled = true;
         try {
-          const page = await request('threads' + (more ? '?cursor=' + encodeURIComponent(owner.nextHistory) : ''));
+          const page = await request('threads' + (params.toString() ? '?' + params : ''));
           if (owner !== state || revision !== owner.listRevision) return;
-          const firstNew = owner.threads.length;
-          mergeWorkbenchHistory(owner, page, more);
+          const firstNew = el('Threads').childElementCount;
+          if (owner.query) mergeWorkbenchHistory(owner.matches, page, more);
+          else {
+            organizeWorkbenchPage(owner, page, more);
+            if (owner.projectId && !owner.projects.some(p => p.id === owner.projectId)) owner.projectId = '';
+            if (!owner.id) el('Title').textContent = newChatTitle();
+          }
           renderHistory();
-          if (more) el('Threads').children[firstNew]?.focus();
-        } catch (error) {
-          if (owner === state && revision === owner.listRevision) el('ListNote').textContent = '读取失败，请刷新对话列表。';
+          if (more) el('Threads').children[firstNew]?.querySelector('button')?.focus();
+        } catch {
+          if (owner === state && revision === owner.listRevision) el('ListNote').textContent = '读取失败，请刷新聊天列表。';
         } finally {
           if (owner === state && revision === owner.listRevision) el('More').disabled = false;
         }
       }
 
+      function searchChats(open) {
+        if (!state) return;
+        el('SearchBox').hidden = !open;
+        el('SearchButton').setAttribute('aria-expanded', String(open));
+        if (open) {
+          el('HistoryScroll').scrollTop = 0;
+          el('Search').focus();
+        } else {
+          clearTimeout(state.searchTimer);
+          state.query = el('Search').value = '';
+          state.matches = { threads: [] };
+          state.listRevision++;
+          renderHistory();
+          loadHistory();
+          el('SearchButton').focus();
+        }
+      }
+
+      function openMenu(anchor, items, kind = '') {
+        if (!state || state.checking) return;
+        const menu = el('SidebarMenu');
+        el('Logout').hidden = kind !== 'account';
+        el('DeleteAction').hidden = kind !== 'current';
+        el('MenuItems').replaceChildren(...items.map(([text, action, style]) =>
+          railButton(text, () => { menu.close(); action(); }, style)));
+        menu.setAttribute('aria-label', anchor.getAttribute('aria-label') || '操作');
+        const rect = anchor.getBoundingClientRect();
+        menu.showModal();
+        const width = menu.offsetWidth, height = menu.offsetHeight;
+        const x = kind === 'account' ? rect.left : Math.min(rect.left, innerWidth - width - 8);
+        menu.style.left = Math.max(8, x) + 'px';
+        menu.style.top = Math.max(8, rect.bottom + height + 12 <= innerHeight ? rect.bottom + 4 : rect.top - height - 4) + 'px';
+      }
+
+      function threadMenu(anchor, thread) {
+        const current = thread.id === state.id;
+        const actions = [
+          [thread.pinned ? '取消置顶' : '置顶', () => saveSidebar('threads/' + thread.id, { pinned: !thread.pinned })],
+          ['移动到项目', () => editItem('move', thread)],
+          ['重命名', () => editItem('thread', thread)]
+        ];
+        if (!current) actions.push(['删除聊天', () => confirmDeletion(null, thread), 'danger']);
+        openMenu(anchor, actions, current ? 'current' : 'other');
+      }
+
+      function editItem(type, item) {
+        const dialog = el('Edit'), name = el('EditName'), target = el('MoveTo');
+        const move = type === 'move', project = type === 'project';
+        el('EditTitle').textContent = move ? '移动到项目' : !item ? '新建项目' : project ? '重命名项目' : '重命名聊天';
+        el('ApplyEdit').textContent = move ? '移动' : item ? '保存' : '创建';
+        el('EditError').textContent = '';
+        name.disabled = name.hidden = move;
+        target.disabled = target.hidden = !move;
+        name.value = item?.name || item?.title || '';
+        if (move) {
+          target.replaceChildren(new Option('移出项目', ''), ...state.projects.map(p => new Option(p.name, p.id)), new Option('新建项目…', 'new'));
+          target.value = item.project_id || (state.projects[0]?.id ?? 'new');
+          target.onchange = () => {
+            name.hidden = name.disabled = target.value !== 'new';
+            name.value = '';
+            if (!name.hidden) name.focus();
+          };
+          target.onchange();
+        }
+        name.placeholder = project || move ? '项目名称' : '聊天名称';
+        el('EditForm').onsubmit = event => {
+          event.preventDefault();
+          const value = name.value.trim();
+          if (!name.disabled && (!value || Array.from(value).length > 80)) {
+            el('EditError').textContent = '请输入 1 到 80 个字符的名称。';
+            return;
+          }
+          const path = (project ? 'projects' : 'threads') + (item ? '/' + item.id : '');
+          saveSidebar(path, move ? { project_id: target.value || null } : project ? { name: value } : { title: value }, true);
+        };
+        dialog.showModal();
+        (move && name.hidden ? target : name).focus();
+        if (!name.hidden) name.select();
+      }
+
+      async function saveSidebar(path, data, editing = false) {
+        const owner = state;
+        if (!owner || owner.checking || owner.saving || owner.posting || owner.deleting) return;
+        owner.saving = true;
+        el('ApplyEdit').disabled = true;
+        el('CancelEdit').disabled = true;
+        try {
+          if (data.project_id === 'new') {
+            const { project } = await request('projects', jsonRequest('POST', { name: el('EditName').value.trim() }));
+            if (state !== owner) return;
+            data.project_id = project.id;
+            const target = el('MoveTo');
+            target.add(new Option(project.name, project.id));
+            target.value = project.id;
+            target.onchange();
+          }
+          const result = await request(path, jsonRequest(path === 'projects' ? 'POST' : 'PATCH', data));
+          if (state !== owner) return;
+          const thread = result.thread;
+          if (thread) {
+            if (thread.project_id) owner.folded.delete(thread.project_id);
+            for (const row of [...owner.threads, ...owner.matches.threads]) {
+              if (row.id === thread.id) Object.assign(row, thread);
+            }
+            if (owner.id === thread.id) {
+              if (owner.detail) Object.assign(owner.detail.thread, data);
+              el('Title').textContent = el('Title').title = thread.title;
+            }
+          }
+          if (editing) el('Edit').close();
+          if (owner.query && (data.project_id || result.project)) searchChats(false);
+          else await loadHistory();
+        } catch (error) {
+          if (state !== owner) return;
+          const message = error.status ? error.message : '暂时无法确认修改，请刷新聊天列表后重试。';
+          if (editing) el('EditError').textContent = message;
+          else el('ListNote').textContent = message;
+        } finally {
+          if (state === owner) {
+            owner.saving = false;
+            el('ApplyEdit').disabled = el('CancelEdit').disabled = false;
+          }
+        }
+      }
+
+      // Only build known elements from Markdown. Never inject markup or load
+      // arbitrary image URLs from model output.
+      function formattedReply(text) {
+        const body = node('div', '', 'wb-prose');
+        function inline(element, line) {
+          const parts = line.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/);
+          parts.forEach((part, index) => {
+            if (!(index % 2)) element.append(part);
+            else if (part.startsWith('**')) element.append(node('strong', part.slice(2, -2)));
+            else element.append(node('code', part.slice(1, -1)));
+          });
+          return element;
+        }
+        const lines = text.replace(/\r\n?/g, '\n').split('\n');
+        let block;
+        const cells = line => line.trim().replace(/^\||\|$/g, '').split('|').map(v => v.trim());
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          if (!line.trim()) { block = null; continue; }
+          if (line.startsWith('```')) {
+            const code = [];
+            while (++i < lines.length && !lines[i].startsWith('```')) code.push(lines[i]);
+            body.append(node('pre', code.join('\n')));
+            block = null;
+            continue;
+          }
+          if (line.includes('|') && lines[i+1]?.includes('|') && cells(lines[i+1]).every(v => /^:?-{3,}:?$/.test(v))) {
+            const wrap = node('div', '', 'wb-table'), table = node('table');
+            const row = (value, type) => {
+              const tr = node('tr');
+              for (const cell of cells(value)) tr.append(inline(node(type), cell));
+              table.append(tr);
+            };
+            row(line, 'th');
+            i++;
+            while (lines[i+1]?.includes('|')) row(lines[++i], 'td');
+            wrap.append(table);
+            body.append(wrap);
+            block = null;
+            continue;
+          }
+          const match = line.match(/^\s*(#{1,6}|[-*+] |\d+[.)] |>)\s*(.*)$/);
+          const token = match?.[1] || '';
+          const tag = !match ? 'p' : token.startsWith('#') ? (token.length < 3 ? 'h3' : 'h4')
+            : token === '>' ? 'blockquote' : /^\d/.test(token) ? 'ol' : 'ul';
+          if (!block || block.localName !== tag || tag.startsWith('h')) {
+            block = node(tag);
+            body.append(block);
+          }
+          if (tag === 'ol' || tag === 'ul') block.append(inline(node('li'), match[2]));
+          else {
+            if (block.childNodes.length) block.append('\n');
+            inline(block, match?.[2] ?? line);
+          }
+        }
+        return body;
+      }
+
+      let reading;
+      function stopReading() {
+        if (!reading) return;
+        reading.button.setAttribute('aria-pressed', 'false');
+        reading = null;
+        window.speechSynthesis.cancel();
+      }
+      function replyActions(message, question, latest) {
+        const bar = node('div', '', 'wb-reply-actions'), status = node('small');
+        status.setAttribute('role', 'status');
+        const owner = state;
+        function button(label, type, run) {
+          const btn = iconButton(label, type, async () => {
+            status.textContent = '';
+            try { await run(btn); }
+            catch (error) { if (error.name !== 'AbortError') status.textContent = '操作未完成，请重试。'; }
+          });
+          bar.append(btn);
+          return btn;
+        }
+        async function copy() {
+          await navigator.clipboard.writeText(message.content);
+          status.textContent = '已复制';
+        }
+        button('复制回复', 'copy', copy);
+        button('分享回复文字', 'share', async () => {
+          if (navigator.share) await navigator.share({ text: message.content });
+          else { await copy(); status.textContent = '已复制回复文字，可粘贴分享'; }
+        });
+        const speaker = button('朗读回复', 'speaker', btn => {
+          const playing = reading?.button === btn;
+          stopReading();
+          if (playing) return;
+          const speech = window.speechSynthesis;
+          const voice = speech?.getVoices().find(v => v.localService && /^zh/i.test(v.lang));
+          if (!voice) { status.textContent = '此设备暂无本地中文朗读语音'; return; }
+          const utterance = new SpeechSynthesisUtterance(message.content);
+          utterance.voice = voice;
+          utterance.onend = utterance.onerror = () => {
+            if (reading?.utterance === utterance) { reading = null; btn.setAttribute('aria-pressed', 'false'); }
+          };
+          reading = { utterance, button: btn };
+          btn.setAttribute('aria-pressed', 'true');
+          speech.speak(utterance);
+        });
+        speaker.setAttribute('aria-pressed', 'false');
+        const votes = [];
+        for (const [value, label, icon] of [[1,'有帮助','up'],[-1,'没有帮助','down']]) {
+          const btn = button(label, icon, async () => {
+            for (const item of votes) item.disabled = true;
+            try {
+              const data = await request('feedback/' + message.request_id,
+                jsonRequest('PATCH', { feedback: message.feedback === value ? 0 : value }));
+              message.feedback = data.feedback;
+              votes.forEach((item, i) => item.setAttribute('aria-pressed', String(message.feedback === (i ? -1 : 1))));
+            } finally { for (const item of votes) item.disabled = false; }
+          });
+          btn.setAttribute('aria-pressed', String(message.feedback === value));
+          votes.push(btn);
+        }
+        const extra = node('div', '', 'wb-reply-more');
+        extra.hidden = true;
+        const more = button('更多回复操作', 'more', btn => {
+          extra.hidden = !extra.hidden;
+          btn.setAttribute('aria-expanded', String(!extra.hidden));
+          if (!extra.hidden) extra.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        });
+        more.setAttribute('aria-expanded', 'false');
+        bar.addEventListener('keydown', event => {
+          if (event.key !== 'Escape' || extra.hidden) return;
+          extra.hidden = true;
+          more.setAttribute('aria-expanded', 'false');
+          more.focus();
+        });
+        function option(label, fn) {
+          const opt = node('button', label);
+          opt.type = 'button';
+          opt.addEventListener('click', () => {
+            if (owner !== state || state.posting) return;
+            extra.hidden = true;
+            more.setAttribute('aria-expanded', 'false');
+            fn();
+          });
+          extra.append(opt);
+        }
+        function insert(value) {
+          const prefix = input.value ? input.value + '\n' : '';
+          if ((prefix + value).length > input.maxLength) return notice('加入后超过字数上限，请先精简内容。');
+          input.value = prefix + value;
+          updateDraft();
+          input.focus();
+        }
+        option('引用回复', () => insert('> ' + message.content.replaceAll('\n', '\n> ') + '\n\n'));
+        if (question?.content) option('编辑原问题', () => insert(question.content));
+        if (latest) option('重新生成', retryMessage);
+        option('下载 Markdown', () => {
+          const link = node('a');
+          link.href = URL.createObjectURL(new Blob([message.content], { type: 'text/markdown;charset=utf-8' }));
+          link.download = '乐读回复.md';
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+        });
+        bar.append(status, extra);
+        return bar;
+      }
+
+      function outputImage(file) {
+        const figure = node('figure', '', 'wb-output');
+        const open = node('button'), img = node('img');
+        open.type = 'button';
+        open.setAttribute('aria-label', '放大查看 ' + file.name);
+        img.src = fileUrl(file.id) + '?preview=1';
+        img.alt = file.name;
+        img.loading = 'lazy';
+        open.append(img);
+        open.addEventListener('click', () => previewImage(img.src, file.name));
+        const link = iconButton('保存图片 ' + file.name, 'download');
+        link.href = fileUrl(file.id);
+        link.download = file.name;
+        figure.append(open, link);
+        return figure;
+      }
+
       function renderDetail(mode) {
+        stopReading();
         const { thread, messages, next_cursor } = state.detail;
         const oldHeight = stream.scrollHeight, oldTop = stream.scrollTop;
         const atBottom = oldHeight - oldTop - stream.clientHeight < 65;
@@ -3518,10 +4256,30 @@
           const teacher = message.role === 'user';
           const entry = node('article', '', teacher ? 'wb-entry wb-user' : 'wb-entry');
           entry.setAttribute('aria-label', teacher ? '我的消息' : '工作台回复');
-          const files = message.files.map(file => fileCard(file, -1, teacher ? '' : message.created_at));
-          if (teacher) entry.append(...files);
-          if (message.content) entry.append(node('p', message.content, 'wb-text'));
-          if (!teacher) entry.append(...files);
+          if (!teacher) {
+            for (const file of message.files.filter(f => f.mime.startsWith('image/')).slice(0, 4)) entry.append(outputImage(file));
+            if (message.content) entry.append(formattedReply(message.content));
+          }
+          let shown = 0;
+          const more = node('button', '', 'wb-expand-files');
+          more.type = 'button';
+          function showFiles() {
+            for (const file of message.files.slice(shown, shown + 10)) {
+              entry.insertBefore(fileCard(file, -1, teacher ? '' : message.created_at), more);
+              shown++;
+            }
+            if (shown === message.files.length) more.remove();
+            else more.textContent = '更多附件（余 ' + (message.files.length - shown) + ' 个）';
+          }
+          if (message.files.length) {
+            more.addEventListener('click', showFiles);
+            entry.append(more);
+            showFiles();
+          }
+          if (teacher && message.content) entry.append(node('p', message.content, 'wb-text'));
+          if (!teacher && !(index === messages.length - 1 && thread.status === 'failed')) {
+            entry.append(replyActions(message, messages[index-1], index === messages.length - 1));
+          }
           if (!teacher && index === messages.length - 1 && thread.status === 'failed') {
             entry.classList.add('wb-issue');
             const retry = actionButton('重新发送', retryMessage);
@@ -3535,7 +4293,19 @@
         if (mode === 'earlier') {
           stream.scrollTop = oldTop + stream.scrollHeight - oldHeight;
           if (!next_cursor) stream.focus({ preventScroll: true });
-        } else if (mode === 'open' || atBottom) stream.scrollTop = stream.scrollHeight;
+        } else if (mode === 'open' || atBottom) {
+          stream.scrollTop = stream.scrollHeight;
+          // Keep the latest reply visible when deferred images acquire their height.
+          // Stop following as soon as the teacher scrolls up or leaves this thread.
+          let bottom = stream.scrollTop;
+          for (const img of transcript.querySelectorAll('.wb-output img')) {
+            img.addEventListener('load', () => {
+              if (view.hidden || !transcript.contains(img) || stream.scrollTop < bottom - 2) return;
+              stream.scrollTop = stream.scrollHeight;
+              bottom = stream.scrollTop;
+            }, { once: true });
+          }
+        }
         const recent = state.threads.find(item => item.id === thread.id);
         if (recent && (recent.status !== thread.status || recent.request_id !== thread.request_id)) {
           Object.assign(recent, thread);
@@ -3577,25 +4347,32 @@
         }
       }
 
-      function select(id, focus = true) {
+      function select(id, focus = true, projectId = '') {
         if (!state || state.posting || state.deleting) return;
+        stopReading();
+        closePopups();
+        const selected = state.matches.threads.find(t => t.id === id) || state.threads.find(t => t.id === id);
+        if (!el('SearchBox').hidden) searchChats(false);
         drawer.close();
+        workbenchDraftProject(state, id ? '' : projectId);
+        if (projectId) state.folded.delete(projectId);
         state.detailRevision++;
         state.id = id;
         state.loading = false;
         state.detail = null;
         view.toggleAttribute('data-empty', !id);
         stream.tabIndex = id ? 0 : -1;
-        el('Title').textContent = id ? state.threads.find(thread => thread.id === id)?.title || '对话' : '新对话';
+        el('Title').textContent = id ? selected?.title || '聊天' : newChatTitle();
         el('Title').title = '';
         el('Earlier').hidden = true;
         transcript.replaceChildren();
         notice();
         input.value = draft().text;
-        input.placeholder = id ? '继续对话' : '描述你的需求，可以附上图片或文件';
+        input.placeholder = id ? '继续对话' : '询问 Codex';
         renderDraftFiles();
         renderHistory();
         resizeInput();
+        syncComposer();
         updateControls();
         if (id) loadDetail('open');
         if (focus && visible()) (id ? el('Title') : input).focus({ preventScroll: true });
@@ -3610,9 +4387,21 @@
         notice();
         updateControls();
         try {
+          const transfer = new AbortController();
+          owner.transfer = transfer;
           const result = await deliverWorkbenchDraft(draft(), owner.id, (path, options) => {
             if (state !== owner) throw new Error('会话已退出。');
-            return request(path, options);
+            return request(path, path.startsWith('uploads') ? { ...options, signal: transfer.signal } : options);
+          }, {
+            projectId: owner.projectId, model: owner.model, effort: owner.effort,
+            progress(bytes, total, nth, count) {
+              if (state !== owner) return;
+              el('Transfer').hidden = false;
+              el('Progress').max = total;
+              el('Progress').value = bytes;
+              el('ProgressText').textContent = '上传 ' + nth + '/' + count + ' · ' + Math.floor(bytes * 100 / total) + '%';
+            },
+            committing() { if (state === owner) el('Transfer').hidden = true; }
           });
           if (owner !== state) return;
           owner.drafts.delete(owner.id);
@@ -3624,6 +4413,11 @@
         } catch (error) {
           if (owner !== state) return;
           owner.posting = false;
+          if (error.name === 'AbortError') {
+            notice('上传已取消，草稿已保留。');
+            updateControls();
+            return;
+          }
           if (!error.status || error.status === 503) {
             owner.status = { ...owner.status, online: false };
             poll();
@@ -3635,6 +4429,11 @@
           }
           updateControls();
           if (visible()) input.focus();
+        } finally {
+          if (state === owner) {
+            el('Transfer').hidden = true;
+            owner.transfer = null;
+          }
         }
       }
 
@@ -3649,27 +4448,41 @@
         send();
       }
 
-      function confirmDeletion(file = null) {
-        const owner = state, id = owner.id;
-        if (!id || owner.posting || owner.deleting) return;
-        el('ConfirmTitle').textContent = file ? '删除文件？' : '删除这段对话？';
+      function confirmDeletion(file = null, thread = null, project = null) {
+        const owner = state, selected = owner.id;
+        const id = project?.id || thread?.id || selected;
+        if (!id || owner.checking || owner.posting || owner.deleting) return;
+        el('ConfirmTitle').textContent = project ? '删除项目？' : file ? '删除文件？' : '删除这段聊天？';
         el('ConfirmBody').textContent = file
           ? '将永久删除“' + file.name + '”，其他版本仍会保留。' +
             (owner.detail.thread.status === 'processing' ? '此操作也会停止当前处理。' : '')
-          : '“' + el('Title').textContent + '”的全部消息和文件将永久删除，无法恢复。';
+          : project ? '删除“' + project.name + '”后，聊天和文件会保留，置顶状态不变。'
+          : '“' + (thread?.title || el('Title').textContent) + '”的全部消息和文件将永久删除，无法恢复。';
         confirmDialog.returnValue = '';
         confirmDialog.onclose = async () => {
           confirmDialog.onclose = null;
-          if (confirmDialog.returnValue !== 'delete' || owner !== state || owner.id !== id) return;
+          if (confirmDialog.returnValue !== 'delete' || owner !== state || owner.id !== selected || owner.checking) return;
           owner.deleting = true;
-          owner.detailRevision++;
-          owner.loading = false;
+          if (!project && id === selected) {
+            owner.detailRevision++;
+            owner.loading = false;
+          }
           updateControls();
           try {
-            await request(file ? 'files/' + encodeURIComponent(file.id) : 'threads/' + encodeURIComponent(id), { method: 'DELETE' });
+            const path = file ? 'files/' + encodeURIComponent(file.id) : (project ? 'projects/' : 'threads/') + encodeURIComponent(id);
+            await request(path, { method: 'DELETE' });
             if (state !== owner) return;
             owner.deleting = false;
-            if (file) {
+            if (project) {
+              owner.projects = owner.projects.filter(item => item.id !== id);
+              owner.projectDrafts.delete(id);
+              owner.folded.delete(id);
+              if (owner.projectId === id) owner.projectId = '';
+              for (const item of owner.threads) if (item.project_id === id) item.project_id = null;
+              if (owner.detail?.thread.project_id === id) owner.detail.thread.project_id = null;
+              renderHistory();
+              loadHistory();
+            } else if (file) {
               owner.deletedFiles.add(file.id);
               for (const message of owner.detail.messages) message.files = message.files.filter(item => item.id !== file.id);
               renderDetail('refresh');
@@ -3678,7 +4491,9 @@
             } else {
               owner.drafts.delete(id);
               owner.threads = owner.threads.filter(thread => thread.id !== id);
-              select('');
+              owner.matches.threads = owner.matches.threads.filter(thread => thread.id !== id);
+              if (selected === id) select('');
+              else renderHistory();
               loadHistory();
             }
             notice();
@@ -3687,7 +4502,8 @@
             owner.deleting = false;
             notice(error.status ? error.message : '未确认删除结果，请重新打开对话查看。');
             updateControls();
-            loadDetail('open');
+            if (selected && selected === id) loadDetail('open');
+            else loadHistory();
           }
         };
         confirmDialog.showModal();
@@ -3728,10 +4544,12 @@
             refresh = true;
           }
           owner.status = status;
+          renderAccount();
+          syncComposer();
           owner.verifiedAt = Date.now();
           picker.accept = status.extensions.map(ext => '.' + ext).join(',');
           el('Add').title = '添加附件（' + status.extensions.join('、') + '）';
-          el('Limit').textContent = '最多 ' + status.max_files + ' 个文件，合计 ' + formatSize(status.max_bytes);
+          el('Limit').textContent = '最多 ' + status.max_files + ' 个文件，合计 ' + status.max_bytes / (1024 * 1024) + ' MiB';
         } catch {
           if (!current()) return;
           owner.status = { ...owner.status, online: false };
@@ -3758,6 +4576,8 @@
         if (active && state.initialized && Date.now() - state.verifiedAt > 5000) state.checking = true;
         document.body.classList.toggle('wb-checking', active && state.checking);
         if (!active) {
+          stopReading();
+          closePopups();
           drawer.close();
           return;
         }
@@ -3770,6 +4590,49 @@
         poll(true);
       }
 
+      el('Collapse').addEventListener('click', () => {
+        appShell.classList.add('wb-collapsed');
+        el('Expand').focus();
+      });
+      el('Expand').addEventListener('click', () => {
+        appShell.classList.remove('wb-collapsed');
+        el('Collapse').focus();
+      });
+      el('SearchButton').addEventListener('click', () => searchChats(el('SearchBox').hidden));
+      el('CloseSearch').addEventListener('click', () => searchChats(false));
+      el('Search').addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          searchChats(false);
+        }
+      });
+      el('Search').addEventListener('input', () => {
+        const query = el('Search').value.trim();
+        if (query === state.query) return;
+        state.listRevision++;
+        clearTimeout(state.searchTimer);
+        state.query = query;
+        state.matches = { threads: [] };
+        renderHistory();
+        if (query) el('ListNote').textContent = '正在搜索…';
+        state.searchTimer = setTimeout(() => loadHistory(), 200);
+      });
+      el('Account').addEventListener('click', event => openMenu(event.currentTarget, [], 'account'));
+      el('CreateProject').addEventListener('click', () => editItem('project'));
+      el('CancelEdit').addEventListener('click', () => el('Edit').close());
+      el('Edit').addEventListener('cancel', event => { if (state?.saving) event.preventDefault(); });
+      el('SidebarMenu').addEventListener('click', event => {
+        if (event.target === event.currentTarget) event.currentTarget.close();
+      });
+      el('Title').addEventListener('click', event => {
+        const active = state.detail?.thread || state.threads.find(item => item.id === state.id);
+        if (active) threadMenu(event.currentTarget, active);
+        else openMenu(event.currentTarget, [
+          ['新聊天', () => select('')],
+          ['新建项目', () => editItem('project')],
+          ...state.projects.map(p => ['在“' + p.name + '”中新建聊天', () => select('', true, p.id)])
+        ]);
+      });
       el('DrawerButton').addEventListener('click', () => {
         drawer.append(historyPanel);
         drawer.showModal();
@@ -3778,16 +4641,31 @@
       drawer.addEventListener('close', () => {
         if (!drawer.open) document.querySelector('.side-nav').after(historyPanel);
       });
-      mobile.addEventListener('change', () => { if (!mobile.matches) drawer.close(); });
+      mobile.addEventListener('change', () => {
+        if (!mobile.matches) drawer.close();
+        if (visible()) resizeInput();
+      });
       el('CloseDrawer').addEventListener('click', () => drawer.close());
-      el('Logout').addEventListener('click', () => document.getElementById('logoutButton').click());
+      el('Logout').addEventListener('click', () => {
+        el('SidebarMenu').close();
+        drawer.close();
+        document.getElementById('logoutButton').click();
+      });
       el('New').addEventListener('click', () => select(''));
       el('MobileNew').addEventListener('click', () => select(''));
-      el('DeleteThread').addEventListener('click', () => confirmDeletion());
+      el('DeleteThread').addEventListener('click', () => {
+        el('SidebarMenu').close();
+        confirmDeletion();
+      });
       el('More').addEventListener('click', () => loadHistory(true));
       el('Earlier').addEventListener('click', () => loadDetail('earlier'));
       el('Refresh').addEventListener('click', () => poll(true));
-      el('Add').addEventListener('click', () => picker.click());
+      el('Stop').addEventListener('click', () => state?.transfer?.abort());
+      el('Add').addEventListener('click', () => togglePopup('Attach'));
+      el('Options').addEventListener('click', () => togglePopup('Choices'));
+      el('Browse').addEventListener('click', () => { closePopups(); picker.click(); });
+      el('Shoot').addEventListener('click', () => { closePopups(); el('Camera').click(); });
+      el('Camera').addEventListener('change', event => { addFiles(event.target.files); event.target.value = ''; });
       picker.addEventListener('change', () => {
         addFiles(picker.files);
         picker.value = '';
@@ -3823,6 +4701,7 @@
       // Keep drafts in memory but conceal them until the Cookie owner is rechecked.
       document.addEventListener('visibilitychange', () => {
         if (state?.initialized && document.hidden) {
+          stopReading();
           state.checking = true;
           document.body.classList.toggle('wb-checking', !view.hidden);
         }

@@ -17,6 +17,8 @@ function form(fields, files = []) {
 async function setup(t, start = true) {
   const { env, db } = await fixture(t, false, false);
   db.sql.exec(readFileSync(new URL('../migrations/0011_workbench.sql', import.meta.url), 'utf8'));
+  db.sql.exec(readFileSync(new URL('../migrations/0012_workbench_uploads.sql', import.meta.url), 'utf8'));
+  db.sql.exec(readFileSync(new URL('../migrations/0013_workbench_organization.sql', import.meta.url), 'utf8'));
   const objects = new Map();
   env.WORKBENCH_DEMO = '1';
   env.WORKBENCH_WORKER_KEY = id();
@@ -275,4 +277,84 @@ test('all history is paged, context is bounded and replies preserve prior versio
   const page=await call('threads');
   assert.equal(page.threads.length,30);
   assert.equal((await call('threads?cursor='+page.next_cursor)).threads[0].id,first.thread_id);
+});
+
+test('private projects, pinned history, search, moving and removing a project keep the original version', async t => {
+  const {call,claim,reply,request,db}=await setup(t);
+  const mine=await call('projects',{data:{name:'语文备课'}});
+  const foreign=await call('projects',{user:1,data:{name:'语文备课'}});
+  const project_id=mine.project.id;
+  await call('projects',{data:{name:'语文备课'}},409);
+  await call('projects',{data:{name:'  '}},400);
+  await call('projects/'+project_id,{user:1,method:'DELETE'},404);
+  await call('projects/'+project_id,{user:1,method:'PATCH',data:{name:'修改'}},404);
+  await call('projects/'+project_id,{method:'PATCH',data:{name:'课前准备'}});
+  const create=(p,status)=>call('messages',{data:form({project_id:p,request_id:id(),content:'测试课题'},[textFile('练习','素材.txt')])},status);
+  await create(foreign.project.id,404);
+  const a=await create(project_id,202);
+  const job=await claim();
+  await reply(job,[textFile('我的练习')]);
+  const path='threads/'+a.thread_id;
+  const edit=(data,status=200,user=0)=>call(path,{method:'PATCH',data,user},status);
+  await edit({pinned:true,title:'改名'},404,1);
+  await edit({project_id:foreign.project.id},404);
+  await edit({pinned:2},400);
+  await edit({title:'上一课',pinned:true});
+  const list=await call('threads');
+  assert.deepEqual(list.projects,[{id:project_id,name:'课前准备'}]);
+  assert.equal(list.pinned[0].title,'上一课');
+  assert.equal(list.grouped[0].project_id,project_id);
+  assert.deepEqual((await call('threads',{user:1})).pinned,[]);
+  for(const term of ['测试课题','请下载','上一课','素材.txt']) {
+    const url='threads?search='+encodeURIComponent(term);
+    assert.equal((await call(url)).threads[0].id,a.thread_id);
+    assert.equal((await call(url,{user:1})).threads.length,0);
+  }
+  assert.equal((await call('threads?search=%25')).threads.length,0);
+  assert.throws(()=>db.sql.prepare('UPDATE workbench_threads SET project_id=?').run(foreign.project.id));
+  await edit({project_id:null,pinned:false});
+  assert.deepEqual((await call('threads')).grouped,[]);
+  await edit({project_id,pinned:true});
+  const file=(await call(path)).messages[1].files[0];
+  await call('projects/'+project_id,{method:'DELETE'});
+  const after=(await call(path)).thread;
+  assert.equal(after.project_id,null);
+  assert.equal(after.pinned,true);
+  assert.equal(await (await request('files/'+file.id)).text(),'我的练习');
+});
+
+test('model options come from worker heartbeat, feedback is private and stays out of the next job', async t => {
+  const {call,claim,reply,submit}=await setup(t);
+  const heartbeat=(models,status)=>call('worker/heartbeat',{worker:true,data:{demo:true,ready:true,models}},status);
+  await heartbeat(['--flag'],400);
+  await heartbeat(['test-model','test-model'],400);
+  await heartbeat(['test-model'],200);
+  const status=await call('status');
+  assert.deepEqual(status.models,['test-model']);
+  assert.equal(status.max_bytes,5000*1024*1024);
+  assert.equal(status.max_files,500);
+  assert.equal(status.phone_last4,'1234');
+  const post=(model,effort,status)=>call('messages',{data:form({request_id:id(),content:'整理',model,effort})},status);
+  await post('unavailable','high',400);
+  await post('test-model','invalid',400);
+  const a=await post('test-model','xhigh',202);
+  const job=await claim();
+  assert.equal(job.model,'test-model');
+  assert.equal(job.effort,'xhigh');
+  const vote=(feedback,status=200,user=0)=>call('feedback/'+a.request_id,{user,method:'PATCH',data:{feedback}},status);
+  await vote(1,404);
+  await reply(job,[]);
+  await vote(-1,404,1);
+  await vote(2,400);
+  for(const f of [1,-1,0,1]) {
+    await vote(f);
+    const message=(await call('threads/'+a.thread_id)).messages[1];
+    assert.equal(message.feedback,f);
+    assert.equal(message.effort,'xhigh');
+  }
+  await submit({thread_id:a.thread_id});
+  const next=await claim();
+  assert.equal(next.model,'default');
+  assert.equal(next.effort,'default');
+  assert.ok(!('feedback' in next.messages[1]));
 });

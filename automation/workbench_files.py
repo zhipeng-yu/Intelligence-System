@@ -27,11 +27,17 @@ def excerpt(value, limit=65):
     return " ".join(value.split())[:limit]
 
 
-def picture(path, ext):
+def picture(path, ext, preview):
+    # WebP decoders buffer the entire compressed stream before checking pixels.
+    if ext == "webp" and path.stat().st_size > 100 * 1024 * 1024:
+        raise ValueError
     with Image.open(path, formats=[IMAGES[ext]]) as source:
         if source.width * source.height > 32_000_000:
             raise ValueError
         label = f"图片 {source.width} × {source.height} 像素"
+        if not preview:
+            source.load()
+            return label, None
         source.thumbnail((1280, 960))
         image = ImageOps.exif_transpose(source).convert("RGBA")
         white = Image.new("RGB", image.size, "white")
@@ -41,13 +47,15 @@ def picture(path, ext):
         return label, data.getvalue()
 
 
-def document(path):
+def document(path, preview):
     with pdf.open(path, filetype="pdf") as doc:
         if doc.needs_pass or doc.is_repaired or not doc.page_count or not doc.is_pdf:
             raise ValueError
         page = doc[0]
         if page.rect.is_empty or page.rect.is_infinite:
             raise ValueError
+        if not preview:
+            return f"PDF 共 {doc.page_count} 页", None
         zoom = min(1280 / page.rect.width, 960 / page.rect.height)
         preview = page.get_pixmap(matrix=pdf.Matrix(zoom, zoom), alpha=False, annots=False)
         return f"PDF 共 {doc.page_count} 页　{excerpt(page.get_text(), 40)}", preview.tobytes("png")
@@ -141,20 +149,29 @@ def archive(path, ext, budget=None):
         return f"Excel 共 {len(sheets)} 张表　{excerpt(' / '.join(cells), 45)}", None
 
 
-def inspect_file(path):
+def inspect_file(path, preview=True):
     ext = path.suffix.lower()[1:]
     if ext in IMAGES:
-        return picture(path, ext)
+        return picture(path, ext, preview)
     if ext == "pdf":
-        return document(path)
+        return document(path, preview)
     if ext in OFFICE or ext == "zip":
+        if path.stat().st_size > MAX_EXPANDED + 4 * 1024 * 1024:
+            raise ValueError
         return archive(path, ext)
-    text = path.read_text(encoding="utf-8-sig")
-    if "\0" in text or not text.strip():
+    sample = ""
+    with path.open("r", encoding="utf-8-sig") as text:
+        while chunk := text.read(128 * 1024):
+            if "\0" in chunk:
+                raise ValueError
+            if len(sample) < 45:
+                sample = excerpt(sample + chunk, 45)
+    if not sample:
         raise ValueError
-    if ext == "json":
-        json.loads(text)
-    return f"{ext.upper()} 文本　{excerpt(text, 45)}", None
+    # Large JSON is received as UTF-8 text, never materialized as a Python tree.
+    if ext == "json" and path.stat().st_size <= 1024 * 1024:
+        json.loads(path.read_text(encoding="utf-8-sig"))
+    return f"{ext.upper()} 文本　{sample}", None
 
 
 def demo_pdf(path, request, details, preview, answer_page):
@@ -217,25 +234,30 @@ def demo(job):
     last = next((m for m in reversed(messages) if m["role"] == "user" and m["files"]), None)
     details, preview = [], None
     if last:
-        for item in last["files"]:
+        for item in last["files"][:4]:
             summary, image = inspect_file(Path(item["path"]))
             details.append(summary)
             preview = preview or image
+    omitted = len(last["files"]) - len(details) if last else 0
+    notice = f"另有 {omitted} 个附件未展开。" if omitted else ""
     separate = bool(re.search("答案|另起一页|最后一页|末页", request))
     name = "课堂练习（答案另页）.pdf" if separate else "课堂练习.pdf"
-    demo_pdf(Path("out", name), request, details or ["本轮没有可预览的附件。"], preview, separate)
-    text = "测试样例 · 未调用模型。"
+    lines = details + ([notice] if notice else [])
+    demo_pdf(Path("out", name), request, lines or ["本轮没有可预览的附件。"], preview, separate)
+    text = "测试样例 · 未调用模型。\n"
     if details:
-        text += "\n已读取 " + "、".join(details) + "。"
-    text += "\n固定口算题的答案已移至最后一页。" if separate else "\n已生成包含固定口算题和答案的练习样张。"
+        text += "\n- **已读取**　" + "、".join(details) + "。" + notice
+    text += "\n- **文档内容**　" + ("固定口算题的答案已移至最后一页。" if separate else "已生成包含固定口算题和答案的练习样张。")
+    text += f"\n- **PDF**　{name}，共 {2 if separate else 1} 页。"
     outputs = [name]
     if re.search(r"png|(?:导出|保存|转成|生成)(?:成|为)?图片", request, re.I):
         with pdf.open(Path("out", name)) as doc:
             for page in doc:
                 filename = f"课堂练习-第{page.number + 1}页.png"
-                page.get_pixmap(matrix=pdf.Matrix(2, 2), alpha=False).save(Path("out", filename))
+                image = page.get_pixmap(matrix=pdf.Matrix(2, 2), alpha=False)
+                image.save(Path("out", filename))
                 outputs.append(filename)
-        text += "\n另附每页的 PNG 图片。"
+        text += f"\n- **PNG**　另附每页的 PNG 图片。每页 {image.width} × {image.height} 像素。"
     return {"content": text, "files": outputs}
 
 
@@ -251,7 +273,8 @@ if __name__ == "__main__":
             result = {"ok": True}
         elif payload["action"] == "inspect":
             for filename in payload["paths"]:
-                inspect_file(Path(filename))
+                inspect_file(Path(filename), preview=False)
+                pdf.TOOLS.store_shrink(90)
             result = {"ok": True}
         else:
             result = demo(payload)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { crc32, deflateRawSync } from 'node:zlib';
-import { EXTENSIONS, validateFile } from '../functions/api/workbench/_files.js';
+import { EXTENSIONS, MAX_BYTES, metadata, textPart, validateFile } from '../functions/api/workbench/_files.js';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64');
 const webp = Buffer.from('UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAUAmJaQAA3AA/vz0AAA=', 'base64');
@@ -62,13 +62,32 @@ test('workbench names, declared MIME and actual bytes are independently checked'
   assert.equal((await validateFile('x')).status, 400);
   assert.equal((await check('题目.txt', '')).status, 400);
   const oversized = new File(['x'], '大文件.txt');
-  Object.defineProperty(oversized, 'size', { value: 50 * 1024 * 1024 + 1 });
+  Object.defineProperty(oversized, 'size', { value: MAX_BYTES + 1 });
   assert.equal((await validateFile(oversized)).status, 413);
   for (const args of [
     ['x.png', png, 'application/pdf'], ['x.pdf', png, 'application/pdf'], ['x.png', png.subarray(0, -1)],
     ['x.jpg', png], ['x.webp', png], ['x.pdf', '%PDF-1.7'], ['x.pdf', '%PDF-1.7\n/Encrypt 1 0 R\n%%EOF'],
     ['x.png', pdf], ['x.txt', pdf], ['x.md', png], ['x.json', '{}', 'image/jpeg']
   ]) assert.equal((await check(...args)).status, 400, args[0]);
+});
+
+test('workbench allows 5000 MiB and validates UTF-8 across every possible multi-byte split', () => {
+  assert.equal(MAX_BYTES, 5242880000);
+  for (const size of [MAX_BYTES, 50 * 1024 * 1024 + 1]) {
+    assert.equal(metadata({ name: '资料.pdf', size }).size, size);
+  }
+  for (const size of [0, -1, false, null, 1.5, MAX_BYTES + 1]) assert.ok(metadata({ name: '文档.txt', size }).error);
+  for (const c of ['ñ','中','🍎']) {
+    const bytes = Buffer.from(c);
+    for (let n = 1; n < bytes.length; n++) {
+      const state = textPart('课件.txt', Buffer.concat([Buffer.alloc(8,32),bytes.subarray(0,n)]), null, false);
+      assert.equal(state.filled, false);
+      assert.ok(textPart('课件.txt', bytes.subarray(n), state, true).filled);
+      assert.ok(textPart('课件.txt', Buffer.from('y'), state, true).error);
+      assert.ok(textPart('课件.txt', bytes.subarray(0,n), null, true).error);
+    }
+  }
+  for (const data of ['%PDF-1.7', '   ', '输入\0']) assert.ok(textPart('x.txt', Buffer.from(data), null, true).error);
 });
 
 test('text attachments accept UTF-8 with or without a known type and reject invalid text', async () => {

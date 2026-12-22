@@ -1,4 +1,5 @@
-import { MAX_FILE_SIZE } from '../../_shared.js';
+export const MAX_BYTES = 5000 * 1024 * 1024;
+export const DIRECT_BYTES = 50 * 1024 * 1024;
 
 // The first MIME is canonical. Browsers may report no type or a generic binary
 // type, especially for files selected on mobile devices. Always check the bytes.
@@ -204,7 +205,8 @@ async function validArchive(file, ext, budget) {
   for (const entry of entries) {
     const { key, folder, method, size } = entry;
     const innerExt = extension(key.split('/').pop());
-    if (!folder && !office && (!EXTENSIONS.includes(innerExt) || innerExt === 'zip' || size > MAX_FILE_SIZE)) return false;
+    if (!folder && !office && (!EXTENSIONS.includes(innerExt) || innerExt === 'zip' ||
+        (Object.hasOwn(officeMain, innerExt) && size > DIRECT_BYTES))) return false;
     if (office && /(?:^|\/)(?:activex|embeddings|macrosheets|vba[^/]*)(?:\/|$)|\.(?:exe|dll|js|vbs|ps1|bat|cmd|zip)$/i.test(key)) return false;
     const content = await member(file, entry);
     if (!content) return false;
@@ -228,31 +230,70 @@ async function validArchive(file, ext, budget) {
   return office ? manifest && document : hasFiles;
 }
 
-export async function validateFile(file) {
-  if (typeof File === 'undefined' || !(file instanceof File) || !file.size) {
+export function metadata({ name, mime = '', size }) {
+  if (typeof name !== 'string' || typeof mime !== 'string' || !Number.isSafeInteger(size) || size < 1) {
     return { error: '请选择非空文件。', status: 400 };
   }
-  if (file.size > MAX_FILE_SIZE) return { error: '单个文件不能超过 50MB。', status: 413 };
-  const name = file.name.normalize('NFC');
+  if (size > MAX_BYTES) return { error: '单个文件不能超过 5000 MiB。', status: 413 };
+  name = name.normalize('NFC');
   if (!validPart(name)) return { error: '文件名无效，请重命名后重试。', status: 400 };
   const ext = extension(name);
   if (!EXTENSIONS.includes(ext)) return { error: '暂不支持该文件格式。', status: 400 };
-  if (!acceptsMime(ext, file.type.split(';')[0].trim().toLowerCase())) {
+  if (!acceptsMime(ext, mime.split(';')[0].trim().toLowerCase())) {
     return { error: '文件类型与扩展名不符。', status: 400 };
   }
+  return { name, mime: types[ext][0], size };
+}
+
+// Each text part is validated before it reaches R2. Persist at most the three
+// bytes of a UTF-8 sequence that straddles a boundary, never a decoded excerpt.
+export function textPart(name, data, previous, last) {
+  if (!isText(extension(name))) return null;
+  const invalid = '请使用 UTF-8 纯文本文件。';
+  if (!previous && signature(data, [37, 80, 68, 70, 45])) return { error: invalid };
+  let end = data.length;
+  if (!last) {
+    let start = end - 1;
+    while (start > end - 4 && (data[start] & 192) === 128) start--;
+    const lead = data[start];
+    const width = lead >= 240 ? 4 : lead >= 224 ? 3 : lead >= 192 ? 2 : 1;
+    if (start + width > end) end = start;
+  }
+  let filled = previous?.filled || false;
+  try {
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    if (previous?.tail.length) decoder.decode(Uint8Array.from(previous.tail), { stream: true });
+    for (let i = 0; i < end; i += 65536) {
+      const value = decoder.decode(data.subarray(i, Math.min(i + 65536, end)), { stream: true });
+      if (/[\u0000-\u0008\u000b\u000e-\u001f\u007f]/.test(value)) return { error: invalid };
+      filled ||= /\S/.test(value);
+    }
+    decoder.decode();
+  } catch { return { error: invalid }; }
+  return last && !filled ? { error: invalid } : { filled, tail: Array.from(data.subarray(end)) };
+}
+
+export async function validateFile(file) {
+  if (typeof File === 'undefined' || !(file instanceof File)) return { error: '请选择非空文件。', status: 400 };
+  const info = metadata({ name: file.name, mime: file.type, size: file.size });
+  if (info.error) return info;
+  return validateContent(info, file);
+}
+
+export async function validateContent(info, file, checkedText = false) {
+  const ext = extension(info.name);
   try {
     let valid;
     if (ext === 'zip' || Object.hasOwn(officeMain, ext)) {
       valid = await validArchive(file, ext, { entries: 1024, bytes: 100 * 1024 * 1024 });
     } else if (isText(ext)) {
-      valid = await inspectStream(file.stream(), file.size, ext);
+      valid = checkedText || await inspectStream(file.stream(), file.size, ext);
     } else {
       valid = validBinary(ext, file.size, await bytes(file, 0, 32), await bytes(file, -2048));
     }
-    if (valid) {
-      return { name, mime: types[ext][0], size: file.size };
-    }
-  } catch {
+    if (valid) return info;
+  } catch (error) {
+    if (error instanceof Response) throw error;
     // Invalid encoding, truncated records and deflate errors are bad uploads.
   }
   const error = ext === 'zip' || Object.hasOwn(officeMain, ext)

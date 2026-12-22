@@ -1,16 +1,18 @@
 import { json } from '../../_shared.js';
 import { EXTENSIONS } from './_files.js';
+import { upload } from './_uploads.js';
 import {
   MAX_BYTES, MAX_FILES, active, attachments, bad, cleanup, download, expire, history,
   iso, missing, offline, one, readBody, service, statement, storeFiles, uuid, validText
 } from './_store.js';
 
-const lastTurn = `SELECT t.id,t.title,j.seq,j.request_id,j.updated_ms,j.status FROM workbench_threads t
+const lastTurn = `SELECT t.id,t.title,t.pinned,t.project_id,j.seq,j.request_id,j.updated_ms,j.status FROM workbench_threads t
   JOIN workbench_jobs j ON j.seq=(SELECT MAX(seq) FROM workbench_jobs WHERE thread_id=t.id)
   WHERE t.user_id=?1`;
 const publicStatus = status => active(status) ? 'processing' : status;
 const threadView = row => ({
-  id: row.id, title: row.title, request_id: row.request_id, updated_at: iso(row.updated_ms), status: publicStatus(row.status)
+  id: row.id, title: row.title, pinned: !!row.pinned, project_id: row.project_id,
+  request_id: row.request_id, updated_at: iso(row.updated_ms), status: publicStatus(row.status)
 });
 
 function cursor(url) {
@@ -20,8 +22,65 @@ function cursor(url) {
 }
 
 async function list(db, userId, url) {
-  const { results } = await statement(db, lastTurn + ' AND j.seq<?2 ORDER BY j.seq DESC LIMIT 31', userId, cursor(url)).all();
-  return json({ threads: results.slice(0, 30).map(threadView), next_cursor: results.length > 30 ? String(results[29].seq) : null });
+  const search = (url.searchParams.get('search') || '').trim();
+  if (!validText(search, 200)) return bad('搜索内容过长。');
+  const filter = search ? ` AND (instr(lower(t.title),lower(?3)) OR EXISTS(
+    SELECT 1 FROM workbench_jobs m WHERE m.thread_id=t.id AND
+    (instr(lower(m.content),lower(?3)) OR instr(lower(m.reply),lower(?3)) OR EXISTS(
+      SELECT 1 FROM workbench_files f WHERE f.job_id=m.id AND instr(lower(f.name),lower(?3))))))` : '';
+  const { results } = await statement(db, lastTurn + ' AND j.seq<?2' + filter + ' ORDER BY j.seq DESC LIMIT 31',
+    userId, cursor(url), ...(search ? [search] : [])).all();
+  const page = { threads: results.slice(0, 30).map(threadView), next_cursor: results.length > 30 ? String(results[29].seq) : null };
+  if (!search && !url.searchParams.has('cursor')) {
+    const { results: projects } = await statement(db,
+      'SELECT id,name FROM workbench_projects WHERE user_id=?1 ORDER BY rowid DESC', userId).all();
+    const { results: organized } = await statement(db,
+      lastTurn + ' AND (t.pinned=1 OR t.project_id IS NOT NULL) ORDER BY j.seq DESC', userId).all();
+    page.projects = projects;
+    page.pinned = organized.filter(row => row.pinned).map(threadView);
+    page.grouped = organized.filter(row => row.project_id).map(threadView);
+  }
+  return json(page);
+}
+
+const hasProject = (db, user, id) => uuid(id) && one(db,
+  'SELECT 1 FROM workbench_projects WHERE id=?1 AND user_id=?2', id, user);
+
+function label(value) {
+  if (!validText(value, 200) || !value.trim() || Array.from(value.trim()).length > 80 ||
+      /[\u0000-\u001f\u007f]/.test(value)) throw bad('请输入 1 到 80 个字符的名称。');
+  return value.trim();
+}
+
+async function project(db, userId, request, id) {
+  const method = request.method;
+  if (id && !await hasProject(db, userId, id)) return missing();
+  if (id && method === 'DELETE') {
+    await statement(db, 'DELETE FROM workbench_projects WHERE id=?1 AND user_id=?2', id, userId).run();
+    return json({ ok: true });
+  }
+  if (method !== (id ? 'PATCH' : 'POST')) return missing();
+  const name = label((await readBody(request, false)).name);
+  const key = id || crypto.randomUUID();
+  const saved = await statement(db, id
+    ? 'UPDATE OR IGNORE workbench_projects SET name=?3 WHERE id=?1 AND user_id=?2'
+    : 'INSERT OR IGNORE INTO workbench_projects(id,user_id,name) VALUES(?1,?2,?3)', key, userId, name).run();
+  if (!saved.meta.changes) return bad('已有同名项目，请换一个名称。', 409);
+  return json({ project: { id: key, name } });
+}
+
+async function editThread(db, userId, id, request) {
+  const data = await readBody(request, false);
+  if (!Object.keys(data).length || Object.keys(data).some(k => !['title','project_id','pinned'].includes(k)) ||
+      ('pinned' in data && typeof data.pinned !== 'boolean')) return bad('对话设置无效。');
+  if ('project_id' in data && data.project_id !== null && !await hasProject(db, userId, data.project_id)) return missing();
+  const changes = await statement(db, `UPDATE workbench_threads SET
+    title=COALESCE(?3,title), pinned=COALESCE(?4,pinned), project_id=CASE WHEN ?5 THEN ?6 ELSE project_id END
+    WHERE id=?1 AND user_id=?2`, id, userId, 'title' in data ? label(data.title) : null,
+    'pinned' in data ? Number(data.pinned) : null, Number('project_id' in data), data.project_id ?? null).run();
+  if (!changes.meta.changes) return missing();
+  const thread = await one(db, lastTurn + ' AND t.id=?2', userId, id);
+  return thread ? json({ thread: threadView(thread) }) : missing();
 }
 
 async function receipt(db, userId, requestId) {
@@ -43,14 +102,20 @@ async function accept({ request, env }, userId) {
   }
   const prior = await receipt(db, userId, requestId);
   if (prior) return prior;
-  if (!(await service(env)).online) return offline();
+  const available = await service(env);
+  if (!available.online) return offline();
+  const projectId = form.get('project_id') || null;
+  if (projectId && (existing || !await hasProject(db, userId, projectId))) return missing();
+  const model = form.get('model') || 'default', effort = form.get('effort') || 'default';
+  if (!['default', ...available.models].includes(model) ||
+      !['default','low','medium','high','xhigh'].includes(effort)) return bad('所选模型或推理强度不可用，请重新选择。');
   const threadId = existing || crypto.randomUUID();
   if (existing) {
     const thread = await one(db, lastTurn + ' AND t.id=?2', userId, threadId);
     if (!thread) return missing();
     if (active(thread.status)) return bad('本对话还有正在处理的请求。', 409);
   }
-  const files = await attachments(form);
+  const files = await attachments(form, env, userId);
   const text = content.trim();
   if (!text && !files.length) return bad('请填写需求或添加附件。');
   const jobId = crypto.randomUUID();
@@ -60,9 +125,9 @@ async function accept({ request, env }, userId) {
       const now = Date.now();
       const commands = [];
       if (!existing) commands.push(statement(db,
-        'INSERT INTO workbench_threads(id,user_id,title) VALUES(?1,?2,?3)', threadId, userId, title));
-      commands.push(statement(db, `INSERT INTO workbench_jobs(id,thread_id,user_id,request_id,content,created_ms,updated_ms,status)
-        VALUES(?1,?2,?3,?4,?5,?6,?6,'queued')`, jobId, threadId, userId, requestId, text, now));
+        'INSERT INTO workbench_threads(id,user_id,title,project_id) VALUES(?1,?2,?3,?4)', threadId, userId, title, projectId));
+      commands.push(statement(db, `INSERT INTO workbench_jobs(id,thread_id,user_id,request_id,content,created_ms,updated_ms,status,model,effort)
+        VALUES(?1,?2,?3,?4,?5,?6,?6,'queued',?7,?8)`, jobId, threadId, userId, requestId, text, now, model, effort));
       return commands;
     });
   } catch {
@@ -101,7 +166,8 @@ async function remove(env, userId, type, id) {
   return json({ ok: true });
 }
 
-export async function teacher(context, userId, parts) {
+export async function teacher(context, user, parts) {
+  const userId = user.id;
   const { request, env } = context;
   const db = env.DB;
   const [type, id] = parts;
@@ -115,7 +181,9 @@ export async function teacher(context, userId, parts) {
       if (context.waitUntil) context.waitUntil(sweep);
       else await sweep;
     }
-    return json({ ...availability, user_id: userId, extensions: EXTENSIONS, max_files: MAX_FILES, max_bytes: MAX_BYTES });
+    const display = (user.note || '').trim().replace(/\d{7,}/g, '***').slice(0, 40);
+    return json({ ...availability, user_id: userId, display_name: display, phone_last4: user.phone_last4,
+      extensions: EXTENSIONS, max_files: MAX_FILES, max_bytes: MAX_BYTES });
   }
   if (get && type === 'files' && id) {
     const file = await one(db, `SELECT f.* FROM workbench_files f JOIN workbench_jobs j ON j.id=f.job_id
@@ -123,6 +191,16 @@ export async function teacher(context, userId, parts) {
     return download(env, file, url.searchParams.get('preview') === '1');
   }
   if (request.headers.get('X-Workbench-User') !== userId) return bad('登录账号已变更，请刷新页面。', 403);
+  if (type === 'uploads') return upload(context, parts, userId);
+  if (type === 'projects') return project(db, userId, request, id);
+  if (request.method === 'PATCH' && type === 'threads' && id) return editThread(db, userId, id, request);
+  if (request.method === 'PATCH' && type === 'feedback' && id) {
+    const { feedback } = await readBody(request, false);
+    if (![-1,0,1].includes(feedback)) return bad('反馈内容无效。');
+    const saved = await statement(db, `UPDATE workbench_jobs SET feedback=?3 WHERE user_id=?1 AND request_id=?2
+      AND status='completed'`, userId, id, feedback).run();
+    return saved.meta.changes ? json({ feedback }) : missing();
+  }
   if (request.method === 'DELETE' && id && ['threads', 'files'].includes(type)) return remove(env, userId, type, id);
   if (get && type === 'requests' && id) {
     await expire(db);

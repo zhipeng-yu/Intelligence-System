@@ -15,11 +15,57 @@ const fileOnly = { files: [file], text: '' };
 test('workbench validates file collections against server limits before accepting a selection, drop or paste', () => {
   assert.equal(workbenchAttachmentError(Array(5).fill(file), limits), '');
   assert.match(workbenchAttachmentError(Array(6).fill(file), limits), /5/);
-  assert.match(workbenchAttachmentError([file, { ...file, size: limits.max_bytes }], limits), /50MB/);
+  assert.match(workbenchAttachmentError([file, { ...file, size: limits.max_bytes }], limits), /50 MiB/);
   assert.match(workbenchAttachmentError([{ ...file, size: 0 }], limits), /空文件/);
   assert.match(workbenchAttachmentError([{ ...file, name: '封面.png.exe' }], limits), /暂不支持/);
   assert.match(workbenchAttachmentError([{ ...file, name: 'pdf' }], limits), /暂不支持/);
   assert.equal(workbenchAttachmentError([file, { ...file, name: '封面.png' }], limits), '');
+});
+
+test('the composer accepts both 100x boundaries and refuses a single extra byte or file', () => {
+  const expanded = { ...limits, max_files: 500, max_bytes: 5000 * 1024 * 1024 };
+  const full = { ...file, size: expanded.max_bytes };
+  assert.equal(workbenchAttachmentError(Array(500).fill(file), expanded), '');
+  assert.equal(workbenchAttachmentError([full], expanded), '');
+  assert.match(workbenchAttachmentError(Array(501).fill({ ...file, size: 1 }), expanded), /500 个文件/);
+  assert.match(workbenchAttachmentError([full, { ...file, size: 1 }], expanded), /5000 MiB/);
+});
+
+test('manual retry resumes at the unconfirmed part, with the project, model and effort on final submission', async () => {
+  const draft = { text: '分组练习', files: Array.from({ length: 6 }, (_, i) => new File(['abcde'], i + '.txt')) };
+  const transfer = { projectId: 'math', model: 'test-model', effort: 'xhigh' };
+  const parts = [], ids = [];
+  let fail = true, submitted;
+  async function request(path, options) {
+    if (path.startsWith('requests/')) throw Object.assign(new Error('not submitted'), { status: 404 });
+    if (path === 'uploads') {
+      const id = crypto.randomUUID();
+      ids.push(id);
+      return { id, part_size: 2 };
+    }
+    if (path === 'messages') {
+      submitted = options.body;
+      return { thread_id: 'created', request_id: submitted.get('request_id') };
+    }
+    if (options.method === 'PUT') {
+      parts.push([path, await options.body.text()]);
+      if (fail && parts.length === 2) throw new TypeError('lost connection');
+    }
+    return { ok: true };
+  }
+  await assert.rejects(deliverWorkbenchDraft(draft, '', request, transfer), /lost connection/);
+  const receiptId = draft.requestId;
+  fail = false;
+  const result = await deliverWorkbenchDraft(draft, '', request, transfer);
+  assert.equal(ids.length, 6);
+  assert.equal(parts.length, 19);
+  assert.deepEqual(parts.slice(0, 4), [[1,'ab'], [2,'cd'], [2,'cd'], [3,'e']].map(([n, text]) =>
+    ['uploads/' + ids[0] + '?part=' + n, text]));
+  assert.equal(result.request_id, receiptId);
+  assert.deepEqual(JSON.parse(submitted.get('upload_ids')), ids);
+  assert.equal(submitted.get('project_id'), 'math');
+  assert.equal(submitted.get('model'), 'test-model');
+  assert.equal(submitted.get('effort'), 'xhigh');
 });
 
 test('offline, in-flight, and unloaded conversation states prevent both initial sends and follow-ups', () => {

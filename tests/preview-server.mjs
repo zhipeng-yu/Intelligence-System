@@ -1,5 +1,8 @@
 // Offline by default. The local Ark session accepts the synthetic photos selected for that run.
 import { createServer } from 'node:http';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { previewBucket } from './workbench-preview-bucket.mjs';
 import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -36,6 +39,8 @@ if (arkMode) {
 }
 const { env, call, db } = await fixture({ after() {} }, false, false);
 db.sql.exec(readFileSync(new URL('../migrations/0011_workbench.sql', import.meta.url), 'utf8'));
+db.sql.exec(readFileSync(new URL('../migrations/0012_workbench_uploads.sql', import.meta.url), 'utf8'));
+db.sql.exec(readFileSync(new URL('../migrations/0013_workbench_organization.sql', import.meta.url), 'utf8'));
 if (workbenchDemo) {
   env.WORKBENCH_DEMO = '1';
   env.WORKBENCH_WORKER_KEY = randomToken();
@@ -46,6 +51,7 @@ env.BUCKET = {
   async get(key) { const bytes = imageObjects.get(key); return bytes ? { body: bytes, arrayBuffer: async () => bytes.buffer } : null; },
   async delete(keys) { for (const key of [keys].flat()) imageObjects.delete(key); }
 };
+if (workbenchDemo) env.BUCKET = previewBucket(env.BUCKET);
 let failNextAI = false;
 let repeatNextAI = false;
 let failNextGrading = false;
@@ -221,7 +227,7 @@ async function previewWorkbench(incoming) {
   if (authenticated) headers.set('Cookie', 'ledu_session=session-0');
   const request = new Request('http://' + host + incoming.url, {
     method: incoming.method, headers,
-    ...(incoming.method === 'POST' ? { body: incoming, duplex: 'half' } : {})
+    ...(['POST','PATCH','PUT'].includes(incoming.method) ? { body: incoming, duplex: 'half' } : {})
   });
   return workbench({ env, request });
 }
@@ -443,7 +449,10 @@ const server = createServer(async (incoming, outgoing) => {
     }
   } else response = new Response('Not found', { status: 404 });
   outgoing.writeHead(response.status, Object.fromEntries(response.headers));
-  outgoing.end(Buffer.from(await response.arrayBuffer()));
+  if (response.body) {
+    try { await pipeline(Readable.fromWeb(response.body), outgoing); }
+    catch { outgoing.destroy(); }
+  } else outgoing.end();
 }).listen(previewPort, '127.0.0.1', () => {
   previewPort = server.address().port;
   console.log(`Local acceptance page ready at http://127.0.0.1:${previewPort}`);

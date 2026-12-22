@@ -17,7 +17,7 @@ export async function onRequest(context) {
     if (request.method !== 'GET' && request.headers.has('Origin') && request.headers.get('Origin') !== url.origin) {
       return bad('请从乐读网站操作。', 403);
     }
-    return await teacher(context, user.id, parts);
+    return await teacher(context, user, parts);
   } catch (error) {
     if (error instanceof Response) return error;
     // Never include uploaded text, database bindings or credentials in logs.
