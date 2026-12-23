@@ -1,0 +1,86 @@
+[
+  {
+    "id": 1,
+    "firstVisibleMs": 53794,
+    "totalMs": 53800,
+    "checks": {
+      "files_readable": [
+        true,
+        true
+      ],
+      "portrait_4k": [
+        true,
+        true
+      ]
+    }
+  },
+  {
+    "id": 2,
+    "firstVisibleMs": 394567,
+    "totalMs": 301084,
+    "checks": {
+      "anchors": [
+        true,
+        true
+      ],
+      "files_readable": [
+        null,
+        true
+      ],
+      "image_files": [
+        null,
+        true
+      ],
+      "labelled": [
+        true,
+        true
+      ],
+      "length_tiers": [
+        true,
+        true
+      ],
+      "pages_in_book": [
+        true,
+        true
+      ],
+      "question_groups": [
+        true,
+        true
+      ],
+      "two_lessons": [
+        true,
+        true
+      ]
+    }
+  },
+  {
+    "id": 3,
+    "firstVisibleMs": 15356,
+    "totalMs": 16124,
+    "checks": {
+      "files_readable": [
+        true,
+        true
+      ],
+      "portrait": [
+        true,
+        true
+      ]
+    }
+  },
+  {
+    "id": 4,
+    "firstVisibleMs": 29550,
+    "totalMs": 29540,
+    "checks": {
+      "files_readable": [
+        true,
+        true
+      ],
+      "portrait": [
+        true,
+        true
+      ]
+    }
+  }
+]

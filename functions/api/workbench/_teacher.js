@@ -144,6 +144,19 @@ function resolveSelection(available, model, effort) {
 
 const invalidSelection = () => bad('所选模型或推理强度不可用，请重新选择。');
 
+function turnOptions(form) {
+  if (!form.has('options')) return '';
+  const raw = form.get('options');
+  if (typeof raw !== 'string' || raw.length > 160 || form.getAll('options').length !== 1) return null;
+  const allowed = { grade: [...'一二三四五六'], style: ['简洁','讲解','图文'], budget: ['local','review'] };
+  try {
+    const options = JSON.parse(raw);
+    if (!options || typeof options !== 'object' || Array.isArray(options) ||
+        Object.entries(options).some(([k,v]) => !Object.hasOwn(allowed,k) || !allowed[k].includes(v))) return null;
+    return JSON.stringify(options);
+  } catch { return null; }
+}
+
 async function accept({ request, env }, userId) {
   const db = env.DB;
   const form = await readBody(request, true);
@@ -162,6 +175,8 @@ async function accept({ request, env }, userId) {
   const selection = resolveSelection(available, form.get('model') ?? 'default', form.get('effort') ?? 'default');
   if (!selection || form.getAll('model').length > 1 || form.getAll('effort').length > 1) return invalidSelection();
   const { model, effort } = selection;
+  const options = turnOptions(form);
+  if (options === null) return bad('本轮教学偏好或工具设置无效。');
   const threadId = existing || crypto.randomUUID();
   if (existing) {
     const thread = await one(db, lastTurn + ' AND t.id=?2', userId, threadId);
@@ -181,6 +196,8 @@ async function accept({ request, env }, userId) {
         'INSERT INTO workbench_threads(id,user_id,title,project_id) VALUES(?1,?2,?3,?4)', threadId, userId, title, projectId));
       commands.push(statement(db, `INSERT INTO workbench_jobs(id,thread_id,user_id,request_id,content,created_ms,updated_ms,status,model,effort)
         VALUES(?1,?2,?3,?4,?5,?6,?6,'queued',?7,?8)`, jobId, threadId, userId, requestId, text, now, model, effort));
+      if (options) commands.push(statement(db,
+        'UPDATE workbench_jobs SET turn_options=?1 WHERE id=?2 AND user_id=?3', options, jobId, userId));
       return commands;
     });
   } catch {

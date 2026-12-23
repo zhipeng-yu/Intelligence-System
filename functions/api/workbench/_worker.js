@@ -105,7 +105,9 @@ async function claim(env, { parallel = 1 }) {
     AND status='queued' AND (SELECT count(*) FROM workbench_jobs WHERE status='running')<?4`,
     now, now + LEASE, hash, Math.min(parallel, state.parallel)).run();
   if (!assigned.meta.changes) return json({ job: null });
-  const row = await one(db, `SELECT id,thread_id,seq,model,effort FROM workbench_jobs WHERE status='running' AND lease_hash=?1`, hash);
+  // Older local databases have no turn_options. Only the explicit fields
+  // below ever leave this endpoint.
+  const row = await one(db, `SELECT * FROM workbench_jobs WHERE status='running' AND lease_hash=?1`, hash);
   if (!row) return json({ job: null });
   const { messages, next_cursor } = await history(db, row.thread_id, row.seq + 1, CONTEXT_TURNS, true);
   if (messages.at(-1)?.id !== row.id + '-user' ||
@@ -117,7 +119,8 @@ async function claim(env, { parallel = 1 }) {
       if (message.files.length) message.defer_files = true;
     }
   }
-  return json({ job: { id: row.id, lease, thread_id: row.thread_id, model: row.model, effort: row.effort, messages, next_cursor } });
+  return json({ job: { id: row.id, lease, thread_id: row.thread_id, model: row.model, effort: row.effort, messages, next_cursor,
+    ...(row.turn_options && { options: JSON.parse(row.turn_options) }) } });
 }
 
 // Older pages and file versions are scoped to the active job. Neither the

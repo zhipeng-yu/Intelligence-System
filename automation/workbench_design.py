@@ -20,11 +20,22 @@ TOOLS_HELP = (
     '"w":900,"h":80,"align":"center","valign":"center"}]}。base 保留整图原像素尺寸，仅 PNG。'
     '坐标以原图 pixels 为准，原点左上，颜色 #RRGGBB。只改字时先读图定位，在平缓底色上用'
     '{"type":"clear","x":...,"y":...,"w":...,"h":...} 取上下窄带纹理抹掉旧字再叠字，切勿覆盖插画。'
+    '仅上方或下方是干净底色时给 clear 加 sample:"top" 或 "bottom"，避免把花纹带进字里。'
     '仅改一处图案可在 base 上叠改绘的 image 图层，crop:[x,y,w,h] 指定源图裁取区域。'
     'changed_box 返回新旧 PNG 全部变化像素的外接框 [x,y,w,h]，框外像素相同。'
     '从空画布开始可设 width,height,background。'
+    '海报推荐用 PNG，设成品实际 width,height。按构图先铺整幅 image（fit:cover，focus:[0.5,0.5] 控制裁切偏向），'
+    'image 可用 feather:[左,上,右,下] 像素淡化边缘以衔接背景。再加精确文字和角标。'
+    '顶层加 "poster":{"required":["逐字文案"],"forbidden":["旧文案"],'
+    '"brand_count":2,"qr":"bottom_right","min_mobile_px":12}，各项可选。'
+    '文案检查只认排字层，不识别底图。缩到390宽后字号不足12px会提示，显式 min_mobile_px 为硬下限。'
+    '指定保留的角标用 image 加 role:"brand"，只从 in/ 原件按 crop 裁出，等比完整保留，勿重画。旧稿仅供参考时，不要粘贴其带底角标。'
+    '预留纯白码位用 {"type":"qr_space","x":...,"y":...,"w":...}，qr 可为 required、bottom_right、none。'
+    '角标、码位禁止后续覆盖。文字可设 min_size 自动在下限与 size 间适配文本框，无法适配时调整版面。'
+    '局部修订用 base，可设 poster.change_regions:[[x,y,w,h],...] 限制允许改动的范围，框外像素不可变化。'
     '支持 png/jpg/webp/pdf/pptx。多页 PDF、可编辑文字 PPTX 用 pages:[{background,layers},...] '
     '代替 layers，preview_page 从1开始。默认 PDF 1240×1754（A4，150dpi，可设 dpi），PPTX 1600×900。'
+    '课件中每个 image 单独可替换，需独立移动的非文字图层另加 separate:true。'
     '图层从后向前，x,y,w,h 定位。text 支持 text,size,bold,font（yahei/song/kai/hei/fang/arial/xingkai/zhongsong/deng），'
     'align（left/center/right），valign（top/center/bottom），line_height（像素），wrap（默认自动换行）。'
     'image 的 src 仅限本任务 in/、work/、out/ 下的 PNG/JPG/WebP，fit 为 contain/cover/stretch。'
@@ -183,6 +194,23 @@ def wrap(text, font, width):
         yield line.rstrip()
 
 
+def fit_size(text, layer, key, bold, width, height, size, *, outline=False):
+    """Pick the largest fitting face without silently crossing the requested minimum."""
+    minimum = round(number(layer["min_size"], 4, size))
+    lo, hi = minimum, size
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        face = typeface(key, mid, bold)
+        usable = width - 2 * max(1, round(mid * .022)) if outline else width
+        step = round(number(layer.get("line_height", mid * 1.35), 1, 4096))
+        rows = wrap(text, face, usable) if layer.get("wrap", True) else text.split("\n")
+        if all(n*step <= height and face.getlength(row) <= usable for n, row in enumerate(rows, 1)):
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    return max(minimum, hi)
+
+
 def add_ppt_text(slide, rows, x, top, w, step, key, size, bold, ink, align, scale):
     from pptx.dml.color import RGBColor
     from pptx.enum.text import MSO_AUTO_SIZE, PP_ALIGN
@@ -230,6 +258,10 @@ class Canvas:
             raise ValueError
         if ext in IMAGE_TYPES and len(self.pages) != 1:
             raise ValueError
+        self.poster = None
+        if "poster" in spec:
+            from automation.workbench_poster import Poster
+            self.poster = Poster(self, spec["poster"])
         self.doc = self.deck = self.preview = None
         self.fonts = {}
         if ext == "pdf":
@@ -273,6 +305,8 @@ class Canvas:
         contrast = sorted(distance(p) for p in points)
         if contrast[-1] < 5:
             self.error("文字与底色相同，换用反差更大的颜色")
+        elif self.poster:
+            self.poster.contrast(points, rgb)
         elif contrast[len(points)//2] < 65:
             self.warn("文字与背景反差偏小，请放大检查")
         if not self.probes:
@@ -282,12 +316,14 @@ class Canvas:
         self.probes.append((self.layer_num, points))
 
     def check_cover(self):
+        last = self.layer_num
         for self.layer_num, points in self.probes:
             visible = sum(self.visibility.getpixel(p) >= 32 for p in points)
             if not visible:
                 self.error("文字被后续图层遮住，请调整图层顺序")
             elif visible < len(points) * .85:
-                self.warn("部分文字可能被后续图层遮挡")
+                (self.error if self.poster else self.warn)("部分文字可能被后续图层遮挡")
+        self.layer_num = last
 
     def flush(self):
         from PIL import Image
@@ -330,12 +366,17 @@ class Canvas:
             self.warn("所选字体不支持部分字符，已整层改用微软雅黑")
         elif absent:
             self.error("字体缺字，请换字或换字体：" + "".join(sorted(absent)[:12]))
+        outline = self.ext in IMAGE_TYPES and bold and FONTS[key][1] == FONTS[key][2]
+        if "min_size" in layer:
+            size = fit_size(text, layer, key, bold, w, h, size, outline=outline)
+        if self.poster and text.strip():
+            self.poster.label(text, size)
         face = typeface(key, size, bold)
-        stroke = max(1, round(size * .022)) if (self.ext in IMAGE_TYPES and bold and
-                                                 FONTS[key][1] == FONTS[key][2]) else 0
+        stroke = max(1, round(size * .022)) if outline else 0
+        inset = stroke if self.poster or "min_size" in layer else 0
         ink = color(layer.get("color", "#152B39"))
         step = round(number(layer.get("line_height", size * 1.35), 1, 4096))
-        rows = list(wrap(text, face, w)) if layer.get("wrap", True) else text.split("\n")
+        rows = list(wrap(text, face, w-2*inset)) if layer.get("wrap", True) else text.split("\n")
         align, valign = layer.get("align", "left"), layer.get("valign", "top")
         halign = {"left": 0, "center": .5, "right": 1}[align]
         valign = {"top": 0, "center": .5, "bottom": 1}[valign]
@@ -360,7 +401,7 @@ class Canvas:
             advance = face.getlength(row)
             if advance * size > MAX_PIXELS:
                 raise ValueError
-            left = round(x + (w - advance) * halign)
+            left = round(x + inset + (w - 2*inset - advance) * halign)
             pos = left, baseline + i * step
             rect = draw.textbbox(pos, row, font=face, anchor="ls", stroke_width=stroke)
             l, t, r, b = rect
@@ -371,9 +412,11 @@ class Canvas:
             if len(self.bounds) < 1024:
                 for a, c, d, e in self.bounds:
                     if min(r, d) - max(l, a) > 3 and min(b, e) - max(t, c) > 3:
-                        self.warn("文字与其他文字区域重叠，请检查预览")
+                        (self.error if self.poster else self.warn)("文字与其他文字区域重叠，请检查预览")
                         break
                 self.bounds.append(rect)
+            elif self.poster:
+                raise ValueError
             if self.doc is not None:
                 writer.append(tuple(p * self.scale for p in pos), row, font=self.fonts[key, bold],
                               fontsize=size * self.scale)
@@ -382,7 +425,7 @@ class Canvas:
                     self.check_ink(rect, pos, row, face, ink, stroke)
                 draw.text(pos, row, font=face, anchor="ls", fill=ink, stroke_width=stroke)
         if overflow:
-            self.warn(f"文字越界，已排成 {len(rows)} 行，建议扩大文本框或减小字号")
+            (self.error if self.poster else self.warn)(f"文字越界，已排成 {len(rows)} 行，建议扩大文本框或减小字号")
         if self.doc is not None and text.strip():
             writer.write_text(self.page, color=tuple(v / 255 for v in bytes.fromhex(ink[1:])))
 
@@ -392,8 +435,12 @@ class Canvas:
         kind = layer.get("type", "text")
         x, y = (round(number(layer.get(k, 0), -8192, 8192)) for k in ("x", "y"))
         w = round(number(layer.get("w", self.w - max(x, 0)), 1, 8192))
-        h = round(number(layer.get("h", self.h - max(y, 0)), 1, 8192))
+        default_h = w if kind == "qr_space" else self.h - max(y, 0)
+        h = round(number(layer.get("h", default_h), 1, 8192))
         if w * h > MAX_PIXELS:
+            raise ValueError
+        brand = layer.get("role") == "brand"
+        if (brand and (not self.poster or kind != "image")) or (kind == "qr_space" and not self.poster):
             raise ValueError
         if kind == "text":
             self.label(layer, x, y, w, h)
@@ -401,7 +448,11 @@ class Canvas:
         fill = layer.get("fill", "#142C39")
         stroke = round(number(layer.get("stroke", 2), 1, 512))
         radius = round(number(layer.get("radius", 0), 0, 8192))
-        if kind == "clear":
+        if kind == "qr_space":
+            if set(layer) - {"type", "x", "y", "w", "h"} or "w" not in layer:
+                raise ValueError
+            part = Image.new("RGBA", (w, h), "white")
+        elif kind == "clear":
             if self.base is None or x < 0 or x+w > self.w or y < 1 or y+h >= self.h:
                 raise ValueError
             # Preserve the paper grain between strokes. Sample narrow bands
@@ -410,6 +461,13 @@ class Canvas:
             pad = min(8, y, self.h-y-h)
             top = self.canvas.crop((x, y-pad, x+w, y))
             bottom = self.canvas.crop((x, y+h, x+w, y+h+pad))
+            sample = layer.get("sample", "both")
+            if sample == "top":
+                bottom = top
+            elif sample == "bottom":
+                top = bottom
+            elif sample != "both":
+                raise ValueError
             original = self.canvas.crop((x, y, x+w, y+h))
             texture = Image.new("RGBA", (w, h))
             for row in range(0, h, pad):
@@ -442,19 +500,32 @@ class Canvas:
                 method = layer.get("fit", "contain")
                 resize = Image.Resampling.LANCZOS
                 scale = (w / src.width, h / src.height)
+                if self.poster and "crop" in layer and (brand or (y < self.h/5 and h < self.h/6)):
+                    self.poster.check_inset(src, x, y, w, h)
+                if brand:
+                    if (not layer["src"].startswith("in/") or method != "contain" or radius
+                            or layer.get("opacity", 1) != 1 or layer.get("outline") or "feather" in layer
+                            or not src.getbbox()):
+                        self.error("品牌角标须使用 in/ 原件的非空区域，保持 contain、原始透明度和完整边缘")
+                    if min(scale) > 1.4:
+                        self.warn(f"角标原件仅 {src.width}×{src.height} 像素，放大后请核对笔画")
                 main_image = w*h >= self.w*self.h/2
                 if main_image and (min(scale) if method == "contain" else max(scale)) > 1.4:
                     self.warn(f"原图只有 {src.width}×{src.height} 像素，放大不会增加细节")
                 if main_image and method == "cover" and max(scale)/min(scale) > 1.1:
                     self.warn("铺满会裁去较多内容，检查人物、标志和边缘")
                 if method == "cover":
-                    part = ImageOps.fit(src, (w, h), resize)
+                    fx, fy = layer.get("focus", (.5, .5))
+                    part = ImageOps.fit(src, (w, h), resize, centering=(number(fx, 0, 1), number(fy, 0, 1)))
                 elif method == "stretch":
                     part = src.resize((w, h), resize)
                 elif method == "contain":
                     part = ImageOps.pad(src, (w, h), resize, color=(0, 0, 0, 0))
                 else:
                     raise ValueError
+                if "feather" in layer:
+                    from automation.workbench_artwork import feather
+                    feather(part, layer["feather"])
             else:
                 part = paint((w, h), fill) if fill is not None else Image.new("RGBA", (w, h))
             if radius or kind == "ellipse":
@@ -479,8 +550,15 @@ class Canvas:
         if self.probes:
             self.visibility.paste(0, (x, y, x+part.width, y+part.height), part.getchannel("A"))
         self.canvas.alpha_composite(part, (x, y))
+        if brand or kind == "qr_space":
+            self.poster.protect("品牌角标" if brand else "二维码留白", x, y, w, h)
         if self.doc is not None or self.deck is not None:
+            separate = self.deck is not None and (kind == "image" or layer.get("separate") is True)
+            if separate:
+                self.flush()
             self.overlay.alpha_composite(part, (x, y))
+            if separate:
+                self.flush()
 
     def save(self, stream):
         for n, page in enumerate(self.pages, 1):
@@ -496,6 +574,8 @@ class Canvas:
             for self.layer_num, layer in enumerate(items(page["layers"], 2000), 1):
                 self.layer(layer)
             self.check_cover()
+            if self.poster:
+                self.poster.finish()
             self.flush()
             if self.selected == n:
                 if self.doc is None:
@@ -513,12 +593,15 @@ class Canvas:
         else:
             if self.base is not None:
                 from PIL import ImageChops
-                diff = ImageChops.difference(self.canvas, self.base).getbbox(alpha_only=False)
+                difference = ImageChops.difference(self.canvas, self.base)
+                diff = difference.getbbox(alpha_only=False)
                 if not diff:
                     self.error("成品与底图完全一致，请核对修改")
                 else:
                     x, y, r, b = diff
                     self.result["changed_box"] = [x, y, r-x, b-y]
+                    if self.poster:
+                        self.poster.check_changes(difference)
             self.preview.save(stream, format=IMAGE_TYPES[self.ext], quality=96)
         if self.preview is None:
             raise ValueError

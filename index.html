@@ -712,11 +712,45 @@
     .wb-table { overflow: auto; max-width: 100%; }
     .wb-table table { width: 100%; border-collapse: collapse; }
     .wb-table :is(th,td) { padding: 7px 9px; border-bottom: 1px solid #e7e9ec; text-align: left; }
+    .wb-table :is(th,td):first-child { min-width: calc(2.25em + 18px); }
     .wb-output { position: relative; width: min(440px,100%); margin: 0 0 18px; }
     .wb-output img, #workbenchView .wb-output button { display: block; width: 100%; border-radius: 16px; }
     .wb-output img { max-height: min(720px,72dvh); object-fit: contain; background: #f4f5f6; box-shadow: 0 0 0 1px #14151a12; cursor: zoom-in; }
     .wb-output .wb-icon { position: absolute; right: 14px; bottom: 14px; background: #14151a99; color: white; border-radius: 50%; }
     .wb-output .wb-icon:hover { background: #14151ada; color: white; }
+    .wb-prose .wb-output { margin: 0 auto; width: min(100%,520px); }
+    .wb-prose .wb-output img { max-height: 410px; }
+    .wb-illustration { margin: 20px 0; }
+    .wb-illustration figcaption { margin-top: 8px; color: var(--ink-soft); font-size: 13px; text-align: center; }
+    .wb-lesson { margin: 17px 0; font-size: .96em; overflow-wrap: anywhere; }
+    .wb-lesson > div { min-width: 0; }
+    .wb-quiz { padding: 15px 18px; border: 1px solid #dfe5e8; border-radius: 14px; background: #fcfdfd; }
+    .wb-quiz > p { margin: 5px 0; }
+    .wb-quiz > p:first-child { font-weight: 600; margin-top: 0; }
+    .wb-quiz details { margin-top: 12px; border-top: 1px solid #e5ebec; padding-top: 8px; }
+    .wb-quiz summary { color: #186456; font-weight: 600; cursor: pointer; padding-block: 3px; width: fit-content; }
+    .wb-quiz summary:focus-visible { outline: 2px solid #186456; outline-offset: 3px; }
+    .wb-quiz details p { margin-bottom: 0; }
+    .wb-timeline { padding-left: 6px; }
+    .wb-timeline > div { position: relative; padding: 0 0 17px 20px; }
+    .wb-timeline > div:not(:last-child)::before { content: ""; position: absolute; inset: 13px auto -13px 0; border-left: 2px solid #b8d7d2; }
+    .wb-timeline > div::after { content: ""; position: absolute; top: .55em; left: -4px; width: 10px; height: 10px; border-radius: 50%; background: #24766a; box-shadow: 0 0 0 3px white; }
+    .wb-timeline strong { color: #186456; }
+    .wb-lesson strong { display: block; margin-bottom: 2px; }
+    .wb-chapters { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0 12px; }
+    #workbenchView .wb-chapters button { max-width: 100%; font-size: 13px; color: #185c52; background: #edf6f5; padding: 7px 12px; border-radius: 9px; }
+    #workbenchView .wb-chapters button:focus-visible { outline: 2px solid #186456; outline-offset: 2px; }
+    .wb-compare, .wb-map { display: grid; gap: 10px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .wb-compare > div, .wb-map > div { padding: 12px 15px; border-radius: 12px; background: #edf6f5; color: #16463e; }
+    .wb-compare > div:nth-child(even), .wb-map > div:nth-child(even) { background: #fdf3e7; color: #613e17; }
+    .wb-map > div:first-child { grid-column: 1 / -1; text-align: center; background: #24564f; color: white; margin: 0 auto 11px; position: relative; }
+    .wb-map > div:first-child::after { content: ""; position: absolute; top: 100%; left: 50%; height: 21px; border-left: 2px solid #aabdb7; }
+    .wb-bars > div { display: grid; grid-template-columns: minmax(55px,24%) 1fr; align-items: center; gap: 10px; margin-block: 8px; }
+    .wb-bars span { display: block; padding-left: 7px; background: linear-gradient(to right,#c6e7df var(--amount),transparent var(--amount)); }
+    #wbChoices .wb-prefs { display: flex; gap: 3px; flex-wrap: wrap; }
+    #workbenchView #wbChoices .wb-prefs button { gap: 4px; font-size: 13px; padding: 7px 8px; }
+    #workbenchView #wbChoices .wb-prefs [aria-pressed=true] { color: #125747; background: #e4f2ef; }
+    #wbPrefsNote { font-size: 12px; margin: 0 0 7px; color: #315e58; }
     .wb-entry:not(.wb-user) .wb-file { width: min(528px,100%); border-radius: 17px; padding: 12px; border-color: #e6e8eb; }
     .wb-entry:not(.wb-user) .wb-file-name { font-size: 14px; }
     .wb-entry:not(.wb-user) .wb-file img { object-fit: contain; }
@@ -1243,6 +1277,7 @@
           <h3 id="wbWelcome"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3c0 6 3 9 9 9-6 0-9 3-9 9 0-6-3-9-8-9 5 0 8-3 8-9ZM19 2v6M16 5h6"/></svg>今天想完成什么？</h3>
           <div id="wbOffline" role="status" hidden>当前服务离线</div>
           <div id="wbModelNotice" role="status" hidden></div>
+          <div id="wbPrefsNote" role="status" hidden></div>
           <div id="wbNotice" role="status"></div>
           <div class="wb-upload" id="wbTransfer" hidden><span id="wbProgressText" role="status"></span><progress id="wbProgress" aria-label="上传进度"></progress><button id="wbStop" type="button">取消上传</button></div>
           <form id="wbForm">
@@ -3537,6 +3572,7 @@
       if (!threadId && transfer?.projectId) body.set('project_id', transfer.projectId);
       body.set('model', transfer?.model || 'default');
       body.set('effort', transfer?.effort || 'default');
+      if (transfer?.options && Object.keys(transfer.options).length) body.set('options', JSON.stringify(transfer.options));
       if (draft.files.length > 5 || draft.files.reduce((n, f) => n + f.size, 0) > 32 * 1024 * 1024) {
         body.set('upload_ids', JSON.stringify(await uploadWorkbenchFiles(draft, request, transfer)));
       } else draft.files.forEach(file => body.append('files', file));
@@ -3771,6 +3807,7 @@
       reducedMotion.addEventListener('change', () => composerMove?.cancel());
 
       function reset() {
+        if (history.state?.workbench) history.replaceState(null, '');
         composerMove?.cancel();
         releaseLiveReply();
         clearTimeout(pollTimer);
@@ -3807,6 +3844,7 @@
 
       function signIn(userId) {
         state = {
+          options: {},
           userId, controller: new AbortController(), status: null, id: '', detail: null,
           initialized: false, checking: false, receiptIndex: 0, deletedFiles: new Set(),
           projectId: '', projectDrafts: new Map(), projects: [], folded: new Set(), recentIds: new Set(),
@@ -3908,6 +3946,41 @@
           });
           group.append(button);
         }
+        function presets(title, key, items) {
+          const group = section(title);
+          group.classList.add('wb-prefs');
+          for (const [value, label] of items) {
+            const button = node('button', label);
+            button.type = 'button';
+            button.dataset.choice = key + '-' + value;
+            button.setAttribute('aria-pressed', String((state.options[key] || '') === value));
+            button.addEventListener('click', () => {
+              if (!state || state.posting) return;
+              if (value) state.options[key] = value;
+              else delete state.options[key];
+              syncComposer();
+            });
+            group.append(button);
+          }
+        }
+        presets('工具与用量', 'budget', [['','按需'],['local','仅本地工具'],['review','本轮独立复核']]);
+        panel.append(node('small', state.options.budget === 'local'
+          ? '主模型仍需联网。关闭额外搜索、生图和助手。'
+          : state.options.budget === 'review'
+            ? '同型号同档位加一次独立复核，必要时再改一次。会增加用量和等待时间，发送后关闭。'
+            : '可按需搜索、生图或请助手协作，会增加用量。'));
+        presets('默认年级', 'grade', [['','不限'], ...[...'一二三四五六'].map(n => [n,n])]);
+        presets('表达偏好', 'style', [['','自动'], ...['简洁','讲解','图文'].map(v => [v,v])]);
+        panel.append(node('small', '以本轮要求为准。偏好仅本页有效，刷新或退出后清除。'));
+        const clear = node('button', '清除偏好和工具设置');
+        clear.type = 'button';
+        clear.dataset.choice = 'reset';
+        clear.addEventListener('click', () => {
+          if (!state || state.posting) return;
+          state.options = {};
+          syncComposer();
+        });
+        panel.append(clear);
         const modelGroup = section('模型');
         for (const model of models) {
           option(modelGroup, 'model', model.id, model.name, model.is_default, () => {
@@ -3952,10 +4025,15 @@
           if (input.value) resizeInput();
         }
         el('Options').title = strength ? label + ' · 推理强度 ' + strength : label;
+        const { grade, style, budget } = state.options;
+        const summary = [grade && grade + '年级', style,
+          budget === 'review' ? '本轮独立复核 · 额外用量' : budget === 'local' ? '仅本地工具' : ''].filter(Boolean).join(' · ');
+        el('PrefsNote').hidden = !summary;
+        if (el('PrefsNote').textContent !== summary) el('PrefsNote').textContent = summary;
         if (el('ModelNotice').textContent !== error) el('ModelNotice').textContent = error;
         if (el('Choices').hidden) return;
         if (!models.length) return closePopups(true);
-        const signature = JSON.stringify([models, state.model, state.effort, state.status.demo]);
+        const signature = JSON.stringify([models, state.model, state.effort, state.status.demo, state.options]);
         if (focusGroup || state.choiceSignature !== signature) {
           renderChoices(choice, focusGroup);
           state.choiceSignature = signature;
@@ -3968,6 +4046,8 @@
         el('Transfer').hidden = true;
         el('Choices').replaceChildren();
         el('ModelNotice').hidden = true;
+        el('PrefsNote').hidden = true;
+        el('PrefsNote').textContent = '';
         el('ModelNotice').textContent = el('Options').title = '';
         el('ModelLabel').textContent = 'Codex';
         el('EffortLabel').textContent = '默认';
@@ -4410,6 +4490,42 @@
       // Only build known elements from Markdown. Never inject markup or load
       // arbitrary image URLs from model output.
       function formattedReply(text) {
+        return formatContent(text);
+      }
+      function lessonBlock(type, lines, complete) {
+        const labels = { quiz: '课堂互动', timeline: '时间轴', compare: '对比', map: '知识图', bars: '数量比较' };
+        if (!Object.hasOwn(labels, type)) return null;
+        const rows = lines.map(v => v.trim()).filter(Boolean);
+        if (rows.length > 24) return null;
+        const box = node('section', '', 'wb-lesson wb-' + type);
+        box.setAttribute('aria-label', labels[type]);
+        if (type === 'quiz') {
+          const at = rows.findIndex(line => /^答案[：:]/.test(line));
+          if (complete && (at < 1 || !rows[at].slice(3).trim())) return null;
+          for (const row of rows.slice(0, at < 0 ? rows.length : at)) box.append(node('p', row));
+          if (complete) {
+            const details = node('details');
+            details.append(node('summary', '查看答案与解析'), node('p', rows.slice(at).join('\n').slice(3).trim()));
+            box.append(details);
+          }
+          return box;
+        }
+        const pairs = rows.map(row => row.split('|').map(v => v.trim()));
+        if (pairs.length < 2 || pairs.some(pair => pair.length !== 2 || !pair[0] || !pair[1])) return complete ? null : box;
+        let max;
+        if (type === 'bars') {
+          if (pairs.some(([,v]) => !/^\d{1,10}(?:\.\d{1,6})?$/.test(v))) return complete ? null : box;
+          max = Math.max(...pairs.map(([,v]) => Number(v))) || 1;
+        }
+        for (const [label,value] of pairs) {
+          const row = node('div'), detail = node('span', value);
+          if (type === 'bars') detail.style.setProperty('--amount', (Number(value) / max * 100) + '%');
+          row.append(node('strong', label), detail);
+          box.append(row);
+        }
+        return box;
+      }
+      function formatContent(text, files, used = new Set()) {
         const body = node('div', '', 'wb-prose');
         function inline(element, line) {
           // Text nodes only. Explicit HTTP(S) links show their destination
@@ -4444,7 +4560,23 @@
           if (line.startsWith('```')) {
             const code = [];
             while (++i < lines.length && !lines[i].startsWith('```')) code.push(lines[i]);
-            body.append(node('pre', code.join('\n')));
+            const special = lessonBlock(line.slice(3).trim(), code, i < lines.length);
+            body.append(special || node('pre', code.join('\n')));
+            block = null;
+            continue;
+          }
+          const picture = line.match(/^!\[([^\]\n]{1,250})\]\(([^/\\():\n]{1,240}\.(?:png|jpe?g|webp))\)\s*$/i);
+          if (picture) {
+            // Resolve by name only within this verified assistant message.
+            // A streamed placeholder cannot contact storage before delivery.
+            const image = files?.find(f => f.name === picture[2] && /^image\/(?:png|jpeg|webp)$/.test(f.mime));
+            const illustration = node('figure', '', 'wb-illustration');
+            if (image && !used.has(image.id) && used.size < 24) {
+              used.add(image.id);
+              illustration.append(outputImage(image));
+            }
+            illustration.append(node('figcaption', picture[1] + (files && !image ? '（图片不可用）' : '')));
+            body.append(illustration);
             block = null;
             continue;
           }
@@ -4772,9 +4904,30 @@
           const entry = node('article', '', teacher ? 'wb-entry wb-user' : 'wb-entry');
           entry.setAttribute('aria-label', teacher ? '我的消息' : '工作台回复');
           if (!teacher) {
-            for (const file of message.files.filter(f => f.mime.startsWith('image/')).slice(0, 4)) entry.append(outputImage(file));
+            const used = new Set();
+            const body = message.content && formatContent(message.content, message.files, used);
+            for (const file of message.files.filter(f => f.mime.startsWith('image/') && !used.has(f.id)).slice(0, 4)) entry.append(outputImage(file));
             if (message.content) {
-              const body = formattedReply(message.content);
+              if (message.content.length > 1800 && body.querySelectorAll) {
+                const chapters = [...body.querySelectorAll('h3')].filter(h => /^第[一二三四五六七八九十0-9]+(?:节课|课时|课)|^全课总结/.test(h.textContent));
+                if (chapters.length > 1 && chapters.length <= 21) {
+                  const jump = node('nav', '', 'wb-chapters');
+                  jump.setAttribute('aria-label', '讲稿定位');
+                  for (const heading of chapters) {
+                    const button = node('button', heading.textContent.split(/[ ·｜（]/)[0].slice(0, 20));
+                    button.type = 'button';
+                    button.title = heading.textContent;
+                    button.addEventListener('click', () => {
+                      finishTyping?.();
+                      heading.tabIndex = -1;
+                      heading.focus({ preventScroll: true });
+                      heading.scrollIntoView({ block: 'start' });
+                    });
+                    jump.append(button);
+                  }
+                  entry.append(jump);
+                }
+              }
               entry.append(body);
               if (newAnswer && message === answer && thread.status === 'completed') newBody = body;
             }
@@ -4812,7 +4965,8 @@
         if (replaceLast) liveReply.entry.replaceWith(entries[0]);
         else transcript.replaceChildren(...entries);
         if (thread.status !== 'processing') releaseLiveReply();
-        const anchor = newAnswer && (!streamed || answer.files.length) ? entries.at(-1) : null;
+        const reopeningLong = arrival === 'thread' && answer?.role === 'assistant' && answer.content?.length > 1800;
+        const anchor = reopeningLong || (newAnswer && (!streamed || answer.files.length)) ? entries.at(-1) : null;
         if (newBody) typeReply(newBody, shown, anchor);
         transcript.inert = false;
         if (mode === 'earlier') {
@@ -4906,6 +5060,7 @@
         if (projectId) state.folded.delete(projectId);
         state.detailRevision++;
         state.id = id;
+        history.replaceState(id ? { workbench: { user: state.userId, thread: id } } : null, '');
         state.sentId = sentId;
         state.loading = false;
         state.detail = null;
@@ -4948,7 +5103,7 @@
             if (state !== owner) throw new Error('会话已退出。');
             return request(path, path.startsWith('uploads') ? { ...options, signal: transfer.signal } : options);
           }, {
-            projectId: owner.projectId, model: owner.model, effort: owner.effort,
+            projectId: owner.projectId, model: owner.model, effort: owner.effort, options: owner.options,
             progress(bytes, total, nth, count) {
               if (state !== owner) return;
               el('Transfer').hidden = false;
@@ -4960,6 +5115,7 @@
           });
           if (owner !== state) return;
           owner.drafts.delete(owner.id);
+          if (owner.options.budget === 'review') delete owner.options.budget;
           owner.posting = false;
           select(result.thread_id, false, '', result.request_id);
           loadHistory();
@@ -5151,7 +5307,10 @@
         }
         if (!state.initialized) {
           state.initialized = true;
-          select('', false);
+          const previous = history.state?.workbench;
+          const resume = previous?.user === state.userId && /^[\da-f-]{36}$/i.test(previous?.thread) &&
+            performance.getEntriesByType('navigation')[0]?.type === 'reload';
+          select(resume ? previous.thread : '', false);
         }
         updateControls();
         resizeInput();

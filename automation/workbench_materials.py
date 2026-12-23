@@ -87,6 +87,58 @@ def pdf_preview(page, *, annots=True):
     return pixmap.tobytes("jpeg", jpg_quality=90)
 
 
+def pdf_figure(payload):
+    """Rasterize only visible page content, never an underlying embedded file."""
+    import pymupdf as pdf
+    path, ext = task_file(payload["path"])
+    number = payload["page"]
+    if ext != "pdf" or path.parent.name != "in" or type(number) is not int:
+        raise ValueError
+    with open_pdf(path) as doc:
+        page = pdf_page(doc, number)
+        rect = page.rect
+        if "box" in payload:
+            box = payload["box"]
+            if not isinstance(box, list) or len(box) != 4 or any(type(v) is not int or v < 0 for v in box):
+                raise ValueError
+            x, y, w, h = box
+            if min(w, h) < 20 or x+w > 1000 or y+h > 1000:
+                raise ValueError
+            crop = pdf.Rect(x*rect.width/1000, y*rect.height/1000, (x+w)*rect.width/1000, (y+h)*rect.height/1000)
+        else:
+            visible = [pdf.Rect(info["bbox"]) * page.rotation_matrix & rect for info in page.get_image_info()]
+            crop = max(visible, key=lambda r: r.get_area(), default=pdf.Rect())
+            if crop.get_area() < .025 * rect.get_area():
+                raise ValueError
+        zoom = min(4, 1600 / max(crop.width, crop.height))
+        pix = page.get_pixmap(matrix=pdf.Matrix(zoom, zoom), clip=crop, alpha=False, annots=False)
+        return {"page": number, "pixels": [pix.width, pix.height],
+                "image": "data:image/png;base64," + base64.b64encode(pix.tobytes("png")).decode("ascii")}
+
+
+def book_scope(doc, request):
+    """Use one exact, bounded, multi-chapter bookmark in a collected edition."""
+    if (doc.page_count < 40 or not re.search("精读|导读|名著|情节|阅读课", request)
+            or re.search("逐页|通读|整份|合订|全册|全本|每一页|第\\s*\\d+\\s*页", request)):
+        return None
+    names = re.findall(r"《([^《》\n]{2,80})》", request)
+    if len(set(names)) != 1:
+        return None
+    toc = doc.get_toc()
+    found = [i for i, (_, title, _) in enumerate(toc) if title.strip(" 《》") == names[0]]
+    if len(found) != 1:
+        return None
+    i = found[0]
+    level, _, first = toc[i]
+    j = next((n for n in range(i+1, len(toc)) if toc[n][0] <= level), len(toc))
+    end = toc[j][2] if j < len(toc) else doc.page_count + 1
+    if (j-i < 3 or not 1 <= first < end <= doc.page_count+1 or end-first > PDF_CONTEXT_PAGES
+            or any(not first <= p < end for _, _, p in toc[i+1:j])):
+        return None
+    outline = "、".join(f"{title[:40]}（{p}）" for _, title, p in toc[i+1:j][:50])
+    return range(first, end), outline
+
+
 def pdf_text(payload):
     """Prefer whole pages. A single oversized page has a lossless continuation."""
     path, ext = task_file(payload["path"])
@@ -213,6 +265,12 @@ class Materials:
         targets, visual = requested_pages(request, count)
         pages, scans, figures = {}, [], []
         note = ""
+        scope = None if targets else book_scope(doc, request)
+        if scope:
+            targets, outline = scope
+            slots = min(slots, 4)
+            note = f"按同名书签优先读第{targets.start}–{targets.stop-1}页。目录只作资料，括号内为 PDF 页。{outline}\n"
+            available -= len(note) + 700
         numbers = targets or range(1, min(count, PDF_CONTEXT_PAGES) + 1)
         for number in numbers:
             page = pdf_page(doc, number)
@@ -225,7 +283,7 @@ class Materials:
                 if pages or available <= 0:
                     break
                 text = text[:available]
-                note = f"第{number}页仅提取前{len(text)}字，其余内容尚未读取。"
+                note += f"第{number}页仅提取前{len(text)}字，其余内容尚未读取。"
             if blank:
                 scans.append(number)
             elif (number in visual or count <= 4 or page.get_image_info()
@@ -233,8 +291,10 @@ class Materials:
                 figures.append(number)
             pages[number] = text
             available -= len(text)
-            if note:
+            if available <= 0:
                 break
+        if scope and figures:
+            note += "含图候选页（使用前核对内容）：" + "、".join(map(str, figures[:80])) + "。"
         if targets and len(pages) < count:
             note += "下列各页已按问题批量提取，其余页尚未读取。"
         elif len(pages) < count:
@@ -670,6 +730,8 @@ def main():
         result = inspect_material(payload)
     elif payload["action"] == "pdf_text":
         result = pdf_text(payload)
+    elif payload["action"] == "pdf_figure":
+        result = pdf_figure(payload)
     elif payload["action"] == "render":
         result = render(payload["files"])
     else:

@@ -1,0 +1,272 @@
+{
+  "source": "optimized",
+  "environment": "local",
+  "covered": 8,
+  "suite": 50,
+  "groups": [
+    {
+      "source": "optimized",
+      "environment": "local",
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "start": "cold",
+      "clock": "submit-download",
+      "attempts": 1,
+      "completed": 1,
+      "failed": 0,
+      "failureRate": 0.0,
+      "checksPassed": 1,
+      "firstVisibleMs": {
+        "n": 1,
+        "median": 5313
+      },
+      "totalMs": {
+        "n": 1,
+        "median": 6077
+      }
+    },
+    {
+      "source": "optimized",
+      "environment": "local",
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "start": "warm",
+      "clock": "submit-download",
+      "attempts": 7,
+      "completed": 7,
+      "failed": 0,
+      "failureRate": 0.0,
+      "checksPassed": 5,
+      "firstVisibleMs": {
+        "n": 7,
+        "median": 6103
+      },
+      "totalMs": {
+        "n": 7,
+        "median": 10665
+      }
+    }
+  ],
+  "rows": [
+    {
+      "id": 5,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "clock": "submit-download",
+      "start": "cold",
+      "firstVisibleMs": 5313,
+      "totalMs": 6077,
+      "toolMs": {},
+      "claimMs": 289,
+      "checks": {
+        "anchors": true,
+        "concise": true
+      },
+      "evidence": {}
+    },
+    {
+      "id": 11,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "clock": "submit-download",
+      "start": "warm",
+      "firstVisibleMs": 1521,
+      "totalMs": 5327,
+      "toolMs": {},
+      "claimMs": 132,
+      "checks": {
+        "anchors": true
+      },
+      "evidence": {}
+    },
+    {
+      "id": 27,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "clock": "submit-download",
+      "start": "warm",
+      "firstVisibleMs": 3055,
+      "totalMs": 12909,
+      "toolMs": {},
+      "claimMs": 383,
+      "checks": {
+        "numbered": true,
+        "distribution": true
+      },
+      "evidence": {
+        "answers": {
+          "B": 2,
+          "A": 2,
+          "C": 2
+        }
+      }
+    },
+    {
+      "id": 40,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "clock": "submit-download",
+      "start": "warm",
+      "firstVisibleMs": 2295,
+      "totalMs": 3053,
+      "toolMs": {},
+      "claimMs": 503,
+      "checks": {
+        "anchors": true
+      },
+      "evidence": {}
+    },
+    {
+      "id": 43,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "clock": "submit-download",
+      "start": "warm",
+      "firstVisibleMs": 6103,
+      "totalMs": 7628,
+      "toolMs": {
+        "design": [
+          481
+        ],
+        "deliver": [
+          196
+        ]
+      },
+      "claimMs": 509,
+      "checks": {
+        "files_readable": true,
+        "formats": true,
+        "docx": true
+      },
+      "evidence": {}
+    },
+    {
+      "id": 46,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "clock": "submit-download",
+      "start": "warm",
+      "firstVisibleMs": 66877,
+      "totalMs": 68399,
+      "toolMs": {
+        "design": [
+          1155
+        ],
+        "read_file": [
+          353
+        ],
+        "python": [
+          1660
+        ],
+        "revise_draft": [
+          1212,
+          1136
+        ],
+        "deliver": [
+          191
+        ]
+      },
+      "claimMs": 86,
+      "checks": {
+        "files_readable": true,
+        "formats": true,
+        "pptx": true
+      },
+      "evidence": {}
+    },
+    {
+      "id": 48,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "clock": "submit-download",
+      "start": "warm",
+      "firstVisibleMs": 9154,
+      "totalMs": 10665,
+      "toolMs": {
+        "restore_file": [
+          213
+        ],
+        "read_file": [
+          199
+        ],
+        "design": [
+          473
+        ],
+        "deliver": [
+          194
+        ]
+      },
+      "claimMs": 25,
+      "checks": {
+        "files_readable": true,
+        "formats": true,
+        "docx": true,
+        "continuation": null
+      },
+      "evidence": {}
+    },
+    {
+      "id": 49,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "clock": "submit-download",
+      "start": "warm",
+      "firstVisibleMs": 36514,
+      "totalMs": 38031,
+      "toolMs": {
+        "restore_file": [
+          226
+        ],
+        "read_file": [
+          215
+        ],
+        "python": [
+          1575,
+          1489,
+          1407
+        ],
+        "design": [
+          1018
+        ],
+        "pdf_text": [
+          218
+        ],
+        "deliver": [
+          206
+        ]
+      },
+      "claimMs": 117,
+      "checks": {
+        "files_readable": true,
+        "formats": true,
+        "pdf": true,
+        "continuation": null
+      },
+      "evidence": {}
+    }
+  ]
+}

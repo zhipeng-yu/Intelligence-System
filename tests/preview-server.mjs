@@ -47,6 +47,7 @@ db.sql.exec(readFileSync(new URL('../migrations/0015_workbench_progress.sql', im
 db.sql.exec(readFileSync(new URL('../migrations/0016_workbench_parallel_chats.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0017_workbench_four_chats.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0018_workbench_eight_chats.sql', import.meta.url), 'utf8'));
+db.sql.exec(readFileSync(new URL('../migrations/0019_workbench_options.sql', import.meta.url), 'utf8'));
 if (workbenchDemo) {
   env.WORKBENCH_DEMO = '1';
   env.WORKBENCH_WORKER_KEY = randomToken();

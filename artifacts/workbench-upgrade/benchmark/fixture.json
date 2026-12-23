@@ -1,0 +1,273 @@
+{
+  "source": "fixture",
+  "environment": "local",
+  "covered": 8,
+  "suite": 50,
+  "groups": [
+    {
+      "source": "fixture",
+      "environment": "local",
+      "model": "unknown",
+      "effort": "unknown",
+      "start": "unknown",
+      "clock": "unknown",
+      "attempts": 8,
+      "completed": 8,
+      "failed": 0,
+      "failureRate": 0.0,
+      "checksPassed": 8,
+      "firstVisibleMs": {
+        "n": 0,
+        "median": null
+      },
+      "totalMs": {
+        "n": 0,
+        "median": null
+      }
+    }
+  ],
+  "rows": [
+    {
+      "id": 28,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "unknown",
+      "effort": "unknown",
+      "clock": "unknown",
+      "start": "unknown",
+      "firstVisibleMs": null,
+      "totalMs": null,
+      "toolMs": {
+        "audit_lesson": [
+          4
+        ],
+        "deliver": [
+          208
+        ]
+      },
+      "claimMs": null,
+      "checks": {
+        "files_readable": true,
+        "anchors": true,
+        "interactive": true
+      },
+      "evidence": {}
+    },
+    {
+      "id": 40,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "unknown",
+      "effort": "unknown",
+      "clock": "unknown",
+      "start": "unknown",
+      "firstVisibleMs": null,
+      "totalMs": null,
+      "toolMs": {
+        "pdf_text": [
+          232,
+          189,
+          186
+        ]
+      },
+      "claimMs": null,
+      "checks": {
+        "anchors": true
+      },
+      "evidence": {}
+    },
+    {
+      "id": 43,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "unknown",
+      "effort": "unknown",
+      "clock": "unknown",
+      "start": "unknown",
+      "firstVisibleMs": null,
+      "totalMs": null,
+      "toolMs": {
+        "read_file": [
+          305
+        ],
+        "design": [
+          524
+        ],
+        "deliver": [
+          279
+        ]
+      },
+      "claimMs": null,
+      "checks": {
+        "files_readable": true,
+        "formats": true,
+        "docx": true
+      },
+      "evidence": {}
+    },
+    {
+      "id": 44,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "unknown",
+      "effort": "unknown",
+      "clock": "unknown",
+      "start": "unknown",
+      "firstVisibleMs": null,
+      "totalMs": null,
+      "toolMs": {
+        "design": [
+          1078
+        ],
+        "read_file": [
+          291
+        ],
+        "deliver": [
+          210
+        ]
+      },
+      "claimMs": null,
+      "checks": {
+        "files_readable": true,
+        "formats": true,
+        "pdf": true
+      },
+      "evidence": {}
+    },
+    {
+      "id": 45,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "unknown",
+      "effort": "unknown",
+      "clock": "unknown",
+      "start": "unknown",
+      "firstVisibleMs": null,
+      "totalMs": null,
+      "toolMs": {
+        "design": [
+          389
+        ],
+        "deliver": [
+          193
+        ]
+      },
+      "claimMs": null,
+      "checks": {
+        "files_readable": true,
+        "formats": true,
+        "xlsx": true
+      },
+      "evidence": {}
+    },
+    {
+      "id": 46,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "unknown",
+      "effort": "unknown",
+      "clock": "unknown",
+      "start": "unknown",
+      "firstVisibleMs": null,
+      "totalMs": null,
+      "toolMs": {
+        "design": [
+          1135
+        ],
+        "read_file": [
+          309
+        ],
+        "deliver": [
+          222
+        ]
+      },
+      "claimMs": null,
+      "checks": {
+        "files_readable": true,
+        "formats": true,
+        "pptx": true
+      },
+      "evidence": {}
+    },
+    {
+      "id": 48,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "unknown",
+      "effort": "unknown",
+      "clock": "unknown",
+      "start": "unknown",
+      "firstVisibleMs": null,
+      "totalMs": null,
+      "toolMs": {
+        "history": [
+          0
+        ],
+        "restore_file": [
+          229
+        ],
+        "read_file": [
+          210
+        ],
+        "design": [
+          556
+        ],
+        "deliver": [
+          225
+        ]
+      },
+      "claimMs": null,
+      "checks": {
+        "files_readable": true,
+        "formats": true,
+        "docx": true,
+        "continuation": true
+      },
+      "evidence": {}
+    },
+    {
+      "id": 49,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "unknown",
+      "effort": "unknown",
+      "clock": "unknown",
+      "start": "unknown",
+      "firstVisibleMs": null,
+      "totalMs": null,
+      "toolMs": {
+        "history": [
+          0
+        ],
+        "restore_file": [
+          228
+        ],
+        "read_file": [
+          250
+        ],
+        "design": [
+          1222
+        ],
+        "deliver": [
+          226
+        ]
+      },
+      "claimMs": null,
+      "checks": {
+        "files_readable": true,
+        "formats": true,
+        "pdf": true,
+        "continuation": true
+      },
+      "evidence": {}
+    }
+  ]
+}

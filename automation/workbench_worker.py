@@ -861,6 +861,8 @@ def process(site, executor, root, job, lease):
                 def earlier(cursor):
                     return lease.retry(lambda: site.post("history", {**lease.ticket, "cursor": cursor}))
                 options["history"] = History(job["messages"], job.get("next_cursor"), earlier, load)
+            if job.get("options") and getattr(executor, "uses_options", False) is True:
+                options["options"] = job["options"]
             lease.event("execute")
             reply = executor.execute(task, messages, lease.cancelled, model=model, effort=effort, **options)
             lease.event("collect")
@@ -886,10 +888,13 @@ def process(site, executor, root, job, lease):
             if lease.progress:
                 lease.progress.close()
                 lease.progress = None
-    # Never rerun an uncertain execution. Retry only the exact same payload and lease.
-    lease.event("return")
-    _deliver(site, lease, "result", body, headers)
-    lease.event("acknowledged")
+        # Body and staged IDs are already immutable. On Windows, deleting a
+        # large, recently opened PDF can stall for over a minute. Acknowledge
+        # before cleanup, but keep the slot and private scope until it ends.
+        lease.event("return")
+        _deliver(site, lease, "result", body, headers)
+        lease.event("acknowledged")
+    lease.event("cleaned")
 
 
 def _perform(site, executor, root, job, lease, draining):

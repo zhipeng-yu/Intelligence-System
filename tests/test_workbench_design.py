@@ -54,6 +54,20 @@ class DesignTests(unittest.TestCase):
             return
         return json.loads(proc.stdout)
 
+    def test_presentation_objects_can_be_moved_individually(self):
+        from pptx import Presentation
+        from pptx.enum.shapes import MSO_SHAPE_TYPE
+        picture = {"type": "image", "src": "in/user-1.png", "x": 10, "y": 10, "w": 120, "h": 60}
+        spec = {"name": "课堂.pptx", "width": 640, "height": 480, "layers": [
+            picture, {**picture, "x": 300}, {"type": "ellipse", "separate": True,
+                                            "x": 420, "y": 90, "w": 40, "h": 40}]}
+        self.invoke(spec)
+        page = Presentation(self.out / "课堂.pptx").slides[0]
+        pictures = [s for s in page.shapes if s.shape_type == MSO_SHAPE_TYPE.PICTURE]
+        self.assertEqual(len(pictures), 4)  # background, two pictures, one movable marker
+        self.assertEqual(pictures[1].width, pictures[2].width)
+        self.assertLess(pictures[1].left, pictures[2].left)
+
     def test_poster_preview_overflow_and_atomic_redraw(self):
         spec = {**self.model, "name": "选拔海报.png"}
         answer = self.invoke(spec)

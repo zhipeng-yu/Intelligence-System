@@ -25,6 +25,7 @@ async function setup(t, version = 16) {
   if (version >= 16) parallelChats();
   if (version >= 17) fourChats();
   if (version >= 18) eightChats();
+  if (version >= 19) migrate('0019_workbench_options');
   env.WORKBENCH_DEMO = '1';
   env.WORKBENCH_WORKER_KEY = id();
   env.BUCKET = { async put() {}, async delete() {} };
@@ -74,6 +75,32 @@ async function setup(t, version = 16) {
 }
 
 const empty = (req, status = 'processing') => ({ request_id: req.request_id, status, revision: 0 });
+
+test('0019 isolates finite preferences per turn, clears them at completion and never exposes them in text', async t => {
+  const { call, sql, send, claim, finish, progress, poll } = await setup(t, 19);
+  for (const options of ['null','[]','{"budget":"ultra"}','{"grade":"0"}','{"tool":"shell"}','{"__proto__":"x"}']) {
+    await call('messages',{body:form({ request_id:id(), content:'短答', options })},400);
+  }
+  const choices = { grade:'三', style:'图文', budget:'review' };
+  const receipt = await send(0, {options:JSON.stringify(choices)});
+  await send(1);
+  const job = await claim(2), other = await claim(2);
+  assert.deepEqual(job.options, choices);
+  assert.equal(other.options, undefined);
+  assert.equal(job.messages[0].content, '请写一首小诗');
+  const draft = '```quiz\n哪一个？\nA. 一\nB. 二\n答案：B\n```';
+  await progress(job, {text:draft});
+  assert.equal((await poll(receipt)).text, draft);
+  await poll(receipt, 0, 1, 404);
+  await finish(job);
+  assert.equal(sql.prepare('SELECT turn_options FROM workbench_jobs WHERE id=?').get(job.id).turn_options, null);
+  const page = await call('threads/' + receipt.thread_id);
+  assert.ok(page.messages.every(row => !row.options && !row.turn_options));
+  await finish(other);
+  await send(0, {options:JSON.stringify(choices)});
+  await finish(await claim(), 'failed');
+  assert.equal(sql.prepare('SELECT count(*) n FROM workbench_jobs WHERE turn_options IS NOT NULL').get().n, 0);
+});
 
 test('public snapshots replace older revisions, stay out of history and disappear with the result', async t => {
   const { call, send, claim, progress, poll, finish, count } = await setup(t);

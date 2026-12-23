@@ -1,0 +1,236 @@
+{
+  "source": "baseline",
+  "environment": "local",
+  "covered": 4,
+  "suite": 50,
+  "groups": [
+    {
+      "source": "baseline",
+      "environment": "local",
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "start": "warm",
+      "clock": "submit-download",
+      "attempts": 4,
+      "completed": 4,
+      "failed": 0,
+      "failureRate": 0.0,
+      "checksPassed": 4,
+      "firstVisibleMs": {
+        "n": 4,
+        "median": 120926.0
+      },
+      "totalMs": {
+        "n": 4,
+        "median": 122070.5
+      }
+    }
+  ],
+  "rows": [
+    {
+      "id": 1,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "clock": "submit-download",
+      "start": "warm",
+      "firstVisibleMs": 124000,
+      "totalMs": 124762,
+      "toolMs": {
+        "read_file": [
+          845,
+          137,
+          138
+        ],
+        "generate_image": [
+          56031
+        ],
+        "design": [
+          3236
+        ],
+        "deliver": [
+          294
+        ]
+      },
+      "claimMs": 155,
+      "checks": {
+        "files_readable": true,
+        "portrait_4k": true
+      },
+      "evidence": {
+        "pixels": [
+          [
+            2160,
+            3840
+          ]
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "clock": "submit-download",
+      "start": "warm",
+      "firstVisibleMs": 21298,
+      "totalMs": 117828,
+      "toolMs": {},
+      "claimMs": 421,
+      "checks": {
+        "two_lessons": true,
+        "length_tiers": true,
+        "question_groups": true,
+        "pages_in_book": true,
+        "labelled": true,
+        "anchors": true
+      },
+      "evidence": {
+        "cjk": [
+          227,
+          379,
+          245,
+          230,
+          398,
+          228,
+          238,
+          382,
+          236
+        ],
+        "questions_ok": 9,
+        "answers": {
+          "B": 8,
+          "A": 1
+        },
+        "cited_pages": [
+          [
+            11,
+            15
+          ],
+          [
+            15,
+            23
+          ],
+          [
+            20,
+            31,
+            34,
+            35
+          ],
+          [
+            36,
+            44,
+            45,
+            46,
+            50,
+            54
+          ],
+          [
+            66,
+            76
+          ],
+          [
+            77,
+            80
+          ],
+          [
+            81,
+            85
+          ],
+          [
+            108,
+            123
+          ],
+          [
+            123,
+            124
+          ]
+        ],
+        "source_type": "改写",
+        "concentrated": true
+      }
+    },
+    {
+      "id": 3,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "clock": "submit-download",
+      "start": "warm",
+      "firstVisibleMs": 144304,
+      "totalMs": 145823,
+      "toolMs": {
+        "read_file": [
+          860,
+          717,
+          138
+        ],
+        "generate_image": [
+          63449
+        ],
+        "design": [
+          3310
+        ],
+        "deliver": [
+          279
+        ]
+      },
+      "claimMs": 349,
+      "checks": {
+        "files_readable": true,
+        "portrait": true
+      },
+      "evidence": {
+        "pixels": [
+          [
+            2160,
+            3840
+          ]
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": true,
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "clock": "submit-download",
+      "start": "warm",
+      "firstVisibleMs": 117852,
+      "totalMs": 119379,
+      "toolMs": {
+        "generate_image": [
+          64590
+        ],
+        "design": [
+          2957,
+          2952
+        ],
+        "deliver": [
+          238
+        ]
+      },
+      "claimMs": 141,
+      "checks": {
+        "files_readable": true,
+        "portrait": true
+      },
+      "evidence": {
+        "pixels": [
+          [
+            1024,
+            1536
+          ]
+        ]
+      }
+    }
+  ]
+}

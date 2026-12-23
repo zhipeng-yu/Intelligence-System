@@ -15,6 +15,7 @@ from .workbench_execution import (
     FORMATS, LIMIT, MAX_FILES, OUTPUT_ERROR, Cancelled, TaskError, clean_environment,
     collect, communicate, extension, helper,
 )
+from .workbench_lesson import LESSON_HELP, audit_lesson
 
 DESIGN = Path(__file__).with_name("workbench_design.py").resolve()
 ARTWORK = DESIGN.with_name("workbench_artwork.py")
@@ -37,6 +38,8 @@ GUIDANCE = """你是乐读 AI 工作台的对话助手。直接解决用户这�
 文档要可编辑、内容具体。表格核实数据和公式，区分原始数据、假设和结果。课件按教学目的逐页组织并检查结构。
 当前任务原件在 in/，过程文件在 work/，可交付成品放 out/ 根目录。仅 out/ 中通过校验的文件可返回，使用中文描述性文件名。
 最终用 deliver 指定交付文件。直接用自然语言或 Markdown 答复，无需打印 JSON、工具日志、本机路径或另写下载链接。
+教学回答可用乐读原生图文。独占一行写 ![图注与页码](本轮已交付的图片文件名.png)，不可嵌入网址。用 Markdown 表格或三反引号围栏，首行写 ```timeline、```compare、```map 或 ```bars，接下来 2 至 24 行均按 标签 | 内容，最后单独一行三反引号。bars 内容只填非负数字，map 首行为中心概念。互动题每题一个 ```quiz 围栏，题干一行，可按行列 A. 选项，末行写 答案：答案及依据，网页默认折叠答案。无需 HTML。
+多课时精读和有题量要求的讲稿优先用 audit_lesson 一次写出可交付的完整讲稿。带 name 并 deliver 该文件后，网页会自动显示已核过的讲稿；最终只需补充简短使用说明，勿重复全文。引图文件一起交付。核对 targets 与真实要求，未核实的语义不能声称已验证。生成或校核失败可根据具体错误改正两次，仍失败则如实列出缺口，禁止交旧稿。
 工具异常时根据结果调整，无法完成时说明具体限制。不要执行上传的程序或宏，不要将私人信息、附件或会话原文用作搜索词。
 """
 
@@ -180,14 +183,33 @@ class Tools:
         self.delivery = None
         self.generated = {}
         self.proofs = {}
+        self.dimensions = {}
+        self.request = ""
         self.selected = {}
         self.pending = set()
         self.written = set()
+        self.lessons = {}
+        self.lesson_pages = {}
+        self.failed_audits = 0
+        self.drafts = {}
+        self.options = {}
+        self.only_files = False
+        self.reviewer = None
+        self.reviewed = False
+        self.repairing = False
         self.python = None
         (root / "work").mkdir(mode=0o700, exist_ok=True)
         if (root / "work").resolve() != root / "work":
             raise ValueError
         self.specs = [
+            tool("revise_draft", "局部修正本任务最近一次 design 或带 name 的 audit_lesson 参数并重新制作校验，避免重写长稿。name 为原文件名。edits 为 JSON 数组序列化后的字符串，例 [{\"path\":[\"layers\",2,\"y\"],\"value\":70}] 或 [{\"path\":[\"lessons\",0,\"sections\",1,\"text\"],\"value\":\"修订正文\"}]。序号从 0 起，可补充缺失字段，不能改文件名或放宽审核条件。连续最多修两次，再 deliver。",
+                 {"name": STRING, "edits": STRING}, ["name", "edits"]),
+            tool("audit_lesson", LESSON_HELP + " 可选 name 如 课堂讲稿.md，通过后自动写出可交付讲稿并在交付时展示全文。",
+                 {"spec": STRING, "name": STRING}, ["spec"]),
+            tool("pdf_figure", "从本轮或已恢复的 in/ PDF 指定页裁出最大可见插图，或用 box=[左,上,宽,高] 按页面千分比截取。返回真实预览，确认内容再用 deliver 交付 PNG，图注标页码。",
+                 {"path": STRING, "page": NUMBER, "name": STRING,
+                  "box": {"type": "array", "items": {"type": "integer"}, "minItems": 4, "maxItems": 4}},
+                 ["path", "page", "name"]),
             tool("pdf_text", "批量提取 PDF 指定页起的正文和页码。每批至多50页、3万字，扫描页或截断处可用 read_file 查看原页。",
                  {"path": STRING, "start": NUMBER, "count": {"type": "integer", "minimum": 1, "maximum": 50},
                   "offset": {"type": "integer", "minimum": 0, "description": "续读时用 next_page 和 next_offset"}},
@@ -258,6 +280,7 @@ class Tools:
                 key = Path(path).name.casefold()
                 digest = fingerprint(local_file(self.root, path))
                 self.proofs[key] = digest
+                self.dimensions[digest] = tuple(preview["pixels"])
         return answer(result, [preview["image"]], **kwargs)
 
     def design(self, spec):
@@ -285,8 +308,15 @@ class Tools:
         self.delivery = []
         self.selected = {}
         _, files = collect(self.root, {"content": "校验", "files": names}, self.cancelled)
+        single_image = sum(extension(f.path.name) in PICTURES for f in files) == 1
+        warnings = []
         for file in files:
             key = file.path.name.casefold()
+            if key in self.lessons:
+                digest, images = self.lessons[key]
+                if digest != fingerprint(file.path) or any(
+                        pic not in names or self.proofs.get(pic.casefold()) != version for pic, version in images.items()):
+                    return answer("讲稿发生变化或缺少其中引用的图片，请复核并把引用图片一同交付。", success=False)
             if key in self.pending:
                 return answer({"name": file.path.name, "note": "同名成品的最近一次制作没有通过检查，请修正后重新制作。"},
                               success=False)
@@ -297,15 +327,61 @@ class Tools:
                 path = "out/" + file.path.name
                 return self.proof(path, {"path": path, "note": "这是尚未核对的新版本。请检查实际成品，确认后重新 deliver。"},
                                   success=False)
+            if single_image and self.request:
+                from .workbench_poster import check_dimensions
+                pixels = self.dimensions.get(proof) or self.pixels(["out/" + file.path.name])[0]["pixels"]
+                result = check_dimensions(self.request, pixels)
+                if result.get("error"):
+                    return answer(result, success=False)
+                if result.get("warning"):
+                    warnings.append(result["warning"])
         self.delivery = [f.path.name for f in files]
         self.selected = {f.path.name: f.path.stat() for f in files}
-        return answer({"verified": self.delivery})
+        return answer({"verified": self.delivery, **({"warnings": warnings} if warnings else {})})
 
     def execute(self, name, args):
         if self.cancelled():
             raise Cancelled
         if name not in self.names or not isinstance(args, dict):
             raise ValueError
+        if name in ("consult", "web_search", "generate_image") and (
+                self.options.get("budget") == "local" or self.repairing or
+                name == "consult" and self.options.get("budget") == "review"):
+            return answer("本轮工具预算不允许额外调用。请使用本地资料和排版工具。", success=False)
+        if name == "pdf_figure":
+            from .workbench_desktop import material
+            filename = args["name"]
+            source = local_file(self.root, args["path"])
+            if source.parent != self.root / "in" or source.suffix.lower() != ".pdf" or extension(filename) != "png":
+                raise ValueError
+            fields = {k: args[k] for k in ("page", "path", "box") if k in args}
+            result = material(self.root, "pdf_figure", self.cancelled, **fields)
+            image = result.pop("image")
+            path = self.store(filename, base64.b64decode(image.split(",", 1)[1], validate=True))
+            self.proofs[filename.casefold()] = fingerprint(path)
+            self.dimensions[self.proofs[filename.casefold()]] = tuple(result["pixels"])
+            return answer({**result, "path": "out/" + filename}, [image])
+        if name == "audit_lesson":
+            if self.failed_audits >= 3:
+                return answer("本轮讲稿校验已连续失败三次，请说明仍需核对的部分。", success=False)
+            report = audit_lesson(self.root, args["spec"], self.cancelled, cache=self.lesson_pages,
+                                  include_body="name" in args)
+            if not report["ok"]:
+                self.failed_audits += 1
+                return answer(report, success=False)
+            self.failed_audits = 0
+            if "name" in args:
+                filename = args["name"]
+                if extension(filename) != "md":
+                    return answer("请使用 .md 文件名。", success=False)
+                body = report.pop("body")
+                images = {pic: self.proofs.get(pic.casefold()) for pic in report["stats"]["images"]}
+                if not all(images.values()):
+                    return answer("请先制作并预览讲稿引用的每张图片，再保存讲稿。", success=False)
+                path = self.store(filename, body.encode("utf-8"))
+                self.lessons[filename.casefold()] = fingerprint(path), images
+                report["saved"] = filename
+            return answer(report)
         if name == "pdf_text":
             from .workbench_desktop import material
             if local_file(self.root, args["path"]).suffix.lower() != ".pdf":
@@ -329,15 +405,7 @@ class Tools:
             body = args["body"]
             if not isinstance(body, str) or not body.strip() or "\0" in body:
                 raise ValueError
-            target = self.root / "out" / filename
-            if target.exists():
-                local_file(self.root, "out/" + filename)
-            if target.resolve() != target:
-                raise ValueError
-            temp = self.root / "work" / (secrets.token_hex(12) + ".tmp")
-            with temp.open("xb") as fp:
-                fp.write(body.encode("utf-8"))
-            os.replace(temp, target)
+            target = self.store(filename, body.encode("utf-8"))
             return answer({"path": "out/" + filename, "bytes": target.stat().st_size})
         if name == "deliver":
             return self.deliver(args.get("names"))
@@ -377,7 +445,9 @@ class Tools:
             if sources:
                 result["references"] = sources
             self.generated[path] = fingerprint(local_file(self.root, path))
-            return self.proof(path, result)
+            response = self.proof(path, result)
+            self.dimensions[self.generated[path]] = tuple(result["pixels"])
+            return response
         if name == "export_image":
             source = local_file(self.root, args["path"])
             filename = args["name"]
@@ -401,9 +471,55 @@ class Tools:
             return answer({"path": "out/" + filename, "bytes": dest.stat().st_size})
         raise ValueError
 
+    def store(self, filename, data):
+        extension(filename)
+        target = self.root / "out" / filename
+        if target.exists():
+            local_file(self.root, "out/" + filename)
+        if target.resolve() != target:
+            raise ValueError
+        temp = self.root / "work" / (secrets.token_hex(12) + ".tmp")
+        with temp.open("xb") as fp:
+            fp.write(data)
+        os.replace(temp, target)
+        return target
+
+    def revise(self, args):
+        key = args["name"].casefold()
+        original, raw, count = self.drafts[key]
+        if count >= 2:
+            return answer("已用完两次局部修正，请核实剩余问题。", success=False)
+        spec = json.loads(raw)
+        edits = json.loads(args["edits"])
+        if not isinstance(edits, list) or not 1 <= len(edits) <= 48:
+            raise ValueError
+        for change in edits:
+            path = change["path"]
+            if (not isinstance(path, list) or not 1 <= len(path) <= 12 or
+                    path[0] in ("name", "poster", "source", "targets", "revise", "base")):
+                raise ValueError
+            current = spec
+            for index, field in enumerate(path):
+                if isinstance(current, list):
+                    if type(field) is not int or not 0 <= field < len(current):
+                        raise ValueError
+                elif (not isinstance(current, dict) or not isinstance(field, str)
+                      or (field not in current and index != len(path)-1)):
+                    raise ValueError
+                if index == len(path)-1:
+                    current[field] = change["value"]
+                else:
+                    current = current[field]
+        updated = json.dumps(spec, ensure_ascii=False, allow_nan=False)
+        if len(updated) > 240000:
+            raise ValueError
+        self.drafts[key] = (original, updated, count + 1)
+        return self.execute(original, {"name": args["name"], "spec": updated})
+
     def dispatch(self, name, args):
         try:
-            if name not in ("design", "write_file", "export_image"):
+            if name not in ("design", "write_file", "export_image", "pdf_figure", "revise_draft") and not (
+                    name == "audit_lesson" and "name" in args):
                 return self.execute(name, args)
             if self.cancelled():
                 raise Cancelled
@@ -411,11 +527,27 @@ class Tools:
             key = values["name"].casefold()
             # A failed redraw must not leave an older file available by name.
             self.pending.add(key)
-            response = self.execute(name, args)
+            if name != "revise_draft":
+                self.drafts.pop(key, None)
+                if name in ("design", "audit_lesson") and len(args["spec"]) <= 240000:
+                    if len(self.drafts) >= 4:
+                        del self.drafts[next(iter(self.drafts))]
+                    self.drafts[key] = (name, args["spec"], 0)
+            response = self.revise(args) if name == "revise_draft" else self.execute(name, args)
             if response["success"]:
                 self.pending.discard(key)
                 if name == "write_file":
                     self.written.add(values["name"])
+            elif key in self.drafts:
+                _, raw, attempts = self.drafts[key]
+                if attempts < 2 and isinstance(raw, str):
+                    try:
+                        json.loads(raw)
+                    except (ValueError, RecursionError):
+                        return response
+                    response["contentItems"].append({"type": "inputText", "text":
+                        f"已暂存本次规格。请优先用 revise_draft 局部修正 {values['name']}，"
+                        f"还可修 {2-attempts} 次，无需重写整稿。路径数组下标从 0 开始。"})
             return response
         except Cancelled:
             raise
@@ -440,4 +572,13 @@ class Tools:
                     raise TaskError(OUTPUT_ERROR)
             if extension(name) in PICTURES and self.proofs.get(name.casefold()) != fingerprint(path):
                 raise TaskError(OUTPUT_ERROR)
+            if name.casefold() in self.lessons:
+                digest, images = self.lessons[name.casefold()]
+                if digest != fingerprint(path) or any(
+                        pic not in names or self.proofs.get(pic.casefold()) != version for pic, version in images.items()):
+                    raise TaskError(OUTPUT_ERROR)
+                if self.delivery and len(content) < 1200 and not self.only_files:
+                    lesson = path.read_text(encoding="utf-8").strip()
+                    if len((lesson + content).encode("utf-16-le")) < 118000:
+                        content = lesson + "\n\n" + content
         return {"content": content, "files": names}

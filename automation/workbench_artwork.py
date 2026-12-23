@@ -28,6 +28,28 @@ def region(bounds, width, height):
     return x, y, x+w, y+h
 
 
+def feather(image, edges):
+    """Fade only the requested margins of a composited illustration, preserving source alpha."""
+    from PIL import ImageChops
+
+    left, top, right, bottom = edges
+    w, h = image.size
+    if (not all(type(n) is int and n >= 0 for n in edges) or left + right > w or top + bottom > h):
+        raise ValueError
+    alpha = image.getchannel("A")
+    ramp = Image.linear_gradient("L")
+    for depth, box, turn in (
+            (left, (0, 0, left, h), Image.Transpose.ROTATE_90),
+            (right, (w-right, 0, w, h), Image.Transpose.ROTATE_270),
+            (top, (0, 0, w, top), None),
+            (bottom, (0, h-bottom, w, h), Image.Transpose.ROTATE_180)):
+        if depth:
+            strip = alpha.crop(box)
+            gradient = ramp if turn is None else ramp.transpose(turn)
+            alpha.paste(ImageChops.multiply(strip, gradient.resize(strip.size)), box)
+    image.putalpha(alpha)
+
+
 def decode(root, payload):
     from automation.workbench_design import picture
     paths = payload["paths"]

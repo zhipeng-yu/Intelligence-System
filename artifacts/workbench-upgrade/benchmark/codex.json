@@ -1,0 +1,190 @@
+{
+  "source": "codex",
+  "environment": "local",
+  "covered": 4,
+  "suite": 50,
+  "groups": [
+    {
+      "source": "codex",
+      "environment": "local",
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "start": "unknown",
+      "clock": "turn",
+      "attempts": 4,
+      "completed": 4,
+      "failed": 0,
+      "failureRate": 0.0,
+      "checksPassed": 4,
+      "firstVisibleMs": {
+        "n": 0,
+        "median": null
+      },
+      "totalMs": {
+        "n": 4,
+        "median": 103334.0
+      }
+    }
+  ],
+  "rows": [
+    {
+      "id": 1,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": null,
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "clock": "turn",
+      "start": "unknown",
+      "firstVisibleMs": null,
+      "totalMs": 97663,
+      "toolMs": null,
+      "claimMs": null,
+      "checks": {
+        "files_readable": true,
+        "portrait_4k": true
+      },
+      "evidence": {
+        "pixels": [
+          [
+            2160,
+            3840
+          ]
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": null,
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "clock": "turn",
+      "start": "unknown",
+      "firstVisibleMs": null,
+      "totalMs": 234409,
+      "toolMs": null,
+      "claimMs": null,
+      "checks": {
+        "files_readable": true,
+        "two_lessons": true,
+        "length_tiers": true,
+        "question_groups": true,
+        "pages_in_book": true,
+        "labelled": true,
+        "quotes_on_page": true,
+        "anchors": true
+      },
+      "evidence": {
+        "cjk": [
+          770,
+          239,
+          239,
+          203,
+          241,
+          576,
+          192,
+          277,
+          574
+        ],
+        "questions_ok": 9,
+        "answers": {
+          "A": 4,
+          "C": 1,
+          "B": 4
+        },
+        "cited_pages": [
+          [
+            16,
+            17
+          ],
+          [
+            30
+          ],
+          [
+            37,
+            38
+          ],
+          [
+            51
+          ],
+          [
+            62,
+            63
+          ],
+          [
+            70,
+            71
+          ],
+          [
+            82
+          ],
+          [
+            98,
+            100
+          ],
+          [
+            122,
+            123
+          ]
+        ],
+        "source_type": "引文",
+        "concentrated": false,
+        "matched_quotes": 9
+      }
+    },
+    {
+      "id": 3,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": null,
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "clock": "turn",
+      "start": "unknown",
+      "firstVisibleMs": null,
+      "totalMs": 109005,
+      "toolMs": null,
+      "claimMs": null,
+      "checks": {
+        "files_readable": true,
+        "portrait": true
+      },
+      "evidence": {
+        "pixels": [
+          [
+            2160,
+            4420
+          ]
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "completed": true,
+      "status": "completed",
+      "manifestMatches": null,
+      "model": "gpt-6.2-sol",
+      "effort": "medium",
+      "clock": "turn",
+      "start": "unknown",
+      "firstVisibleMs": null,
+      "totalMs": 79866,
+      "toolMs": null,
+      "claimMs": null,
+      "checks": {
+        "files_readable": true,
+        "portrait": true
+      },
+      "evidence": {
+        "pixels": [
+          [
+            2160,
+            3840
+          ]
+        ]
+      }
+    }
+  ]
+}
