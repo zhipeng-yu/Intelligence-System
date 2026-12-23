@@ -130,6 +130,8 @@
     .admin-quota button { min-height: 46px; }
     #adminUsers .item-row form { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
     #adminUsers .update-meta { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+    #adminBatchPreview { max-height: 260px; overflow: auto; overflow-wrap: anywhere; padding-left: 30px; font-size: 14px; line-height: 1.9; }
+    #adminBatchPreview:empty { display: none; }
     #accountForm, #searchForm { margin-top: 22px; }
     #bindingQr { margin-top: 20px; max-width: 100%; border-radius: 12px; }
     #bindingStatus { color: var(--ink); font-weight: 600; }
@@ -1050,6 +1052,21 @@
             <button class="primary-button wide" type="submit">添加白名单用户</button>
           </form>
           <p class="notice" id="adminQuotaHelp" hidden>工作台按上报的 token 数统计。每周一北京时间 00:00 重置，余额不结转。调整额度会保留本周已用量，设为 0 可暂停发送。</p>
+          <details id="adminBatch" hidden>
+            <summary>批量开通工作台</summary>
+            <div class="form-field" id="adminBatchEntry">
+              <label for="adminBatchInput">教师名单</label>
+              <p id="adminBatchHint">每行填写姓名、手机号、档位（高、中、低），用空格或制表符分隔。最多 50 人，已有账号不会更改。</p>
+              <textarea id="adminBatchInput" aria-describedby="adminBatchHint" autocomplete="off" spellcheck="false"></textarea>
+            </div>
+            <p class="notice" id="adminBatchMessage" role="status" aria-live="polite"></p>
+            <ol id="adminBatchPreview" aria-label="核对名单和开通结果"></ol>
+            <div class="update-actions">
+              <button type="button" id="adminBatchCheck" class="action-button">核对名单</button>
+              <button type="button" id="adminBatchConfirm" class="primary-button" hidden>确认开通</button>
+              <button type="button" id="adminBatchClear" class="action-button">清空</button>
+            </div>
+          </details>
           <div class="item-list" id="adminUserList"></div>
           <p class="notice" id="adminMessage" role="status" aria-live="polite"></p>
         </div>
@@ -3289,6 +3306,7 @@
 
     function renderAdminUsers(users, presets) {
       const next = document.querySelector('#adminNewQuota');
+      configureAdminBatch(presets);
       next.hidden = document.querySelector('#adminQuotaHelp').hidden = !presets;
       if (presets && !newUserQuota) newUserQuota = quotaPicker(next, presets);
       if (!presets) {
@@ -3308,6 +3326,101 @@
         return row;
       }));
     }
+
+    function parseAdminBatch(text, presets) {
+      const rows = [];
+      const seen = new Set();
+      for (const [i, line] of text.split(/\r\n?|\n/).entries()) {
+        if (!line.trim()) continue;
+        if (rows.length === 50) throw new Error('每批最多 50 人。');
+        const [note, phone, level, extra] = line.trim().split(/[ \t]+/);
+        if (extra || !/^\p{L}[\p{L}\p{M}·.'-]{0,49}$/u.test(note) || !/^1[3-9]\d{9}$/.test(phone)
+            || !/^[高中低]$/.test(level)) throw new Error('请检查第 ' + (i + 1) + ' 行的姓名、手机号和档位。');
+        if (seen.has(phone)) throw new Error('第 ' + (i + 1) + ' 行的手机号重复。');
+        seen.add(phone);
+        const limit = presets[{ 高: 'high', 中: 'medium', 低: 'low' }[level]];
+        rows.push({ note, phone, tail: phone.slice(-4), level, limit });
+      }
+      if (!rows.length) throw new Error('请先填写教师名单。');
+      return rows;
+    }
+
+    function setupAdminBatch() {
+      const field = suffix => document.getElementById('adminBatch' + suffix);
+      const box = field(''), entry = field('Entry'), input = field('Input'), message = field('Message');
+      const check = field('Check'), confirm = field('Confirm'), clear = field('Clear'), preview = field('Preview');
+      let presets, pending;
+      function reset() {
+        if (pending) pending.length = 0;
+        pending = null;
+        input.value = '';
+        preview.replaceChildren();
+        showMessage(message);
+        entry.hidden = check.hidden = clear.disabled = false;
+        confirm.hidden = true;
+      }
+      clear.addEventListener('click', () => { reset(); input.focus(); });
+      window.addEventListener('pagehide', reset);
+      check.addEventListener('click', () => {
+        if (!presets || !canAccessModules || !isAdmin || check.hidden) return;
+        try { pending = parseAdminBatch(input.value, presets); }
+        catch (error) { return showMessage(message, error.message, 'error'); }
+        input.value = '';
+        entry.hidden = check.hidden = true;
+        preview.replaceChildren(...pending.map(row => node('li',
+          row.note + ' · 尾号 ' + row.tail + ' · ' + row.level + '档 ' + row.limit.toLocaleString('zh-CN') + ' token')));
+        showMessage(message, '共 ' + pending.length + ' 人。请核对姓名、尾号和每周额度。');
+        confirm.hidden = confirm.disabled = false;
+      });
+      confirm.addEventListener('click', async () => {
+        if (!pending || confirm.disabled || !canAccessModules || !isAdmin) return;
+        confirm.disabled = clear.disabled = true;
+        const rows = pending;
+        let existing = 0, verified = 0;
+        for (const [i, row] of rows.entries()) {
+          showMessage(message, '正在提交第 ' + (i + 1) + ' 人，共 ' + rows.length + ' 人…');
+          row.status = '待核实';
+          try {
+            const response = await apiFetch('/api/admin/users', jsonRequest('POST',
+              { phone: row.phone, note: row.note, weekly_tokens: row.limit }));
+            if (response.status === 201) row.id = (await response.json()).user.id;
+          } catch (error) {
+            if (error.status === 409) {
+              row.status = '已有账号，未更改';
+              existing++;
+            } else {
+              row.status = '提交异常，请核实';
+              if ([401, 403, 429].includes(error.status)) break;
+            }
+          } finally { row.phone = ''; }
+        }
+        if (rows !== pending) return;
+        for (const row of rows) row.phone = '';
+        const users = await refreshAdminUsers().catch(() => null);
+        if (rows !== pending) return;
+        rows.forEach((row, i) => {
+          const saved = row.id && users?.find(item => item.id === row.id);
+          if (saved?.enabled === 1 && saved.note === row.note && saved.phone_last4 === row.tail
+              && saved.quota?.limit === row.limit) {
+            row.status = '已开通';
+            verified++;
+          }
+          preview.children[i].textContent += ' · ' + (row.status || '未提交');
+        });
+        const other = rows.length - existing - verified;
+        showMessage(message, '已核实开通 ' + verified + ' 人，已有账号 ' + existing + ' 人，待处理 ' + other + ' 人。'
+          + (users ? '' : '刷新失败，请重新核实。'), other || !users ? 'error' : 'success');
+        pending = null;
+        confirm.hidden = true;
+        clear.disabled = false;
+      });
+      return values => {
+        presets = values && ['low', 'medium', 'high'].every(key => Number.isSafeInteger(values[key])) ? values : null;
+        box.hidden = !presets;
+        if (!presets) { reset(); box.open = false; }
+      };
+    }
+    const configureAdminBatch = setupAdminBatch();
 
     function clearBindingImage() {
       const image = document.querySelector('#bindingQr');
@@ -3405,6 +3518,7 @@
       const data = await (await apiFetch('/api/admin/users')).json();
       if (!canAccessModules) return;
       renderAdminUsers(data.users || [], data.presets);
+      return data.users || [];
     }
 
     async function deleteAccount(item, button) {
@@ -3527,6 +3641,7 @@
       canUndo = Boolean(profileData.can_undo);
       document.querySelector('#modeBadge').textContent = isAdmin ? '管理模式' : '登录用户';
       adminUsers.hidden = !isAdmin;
+      if (!isAdmin) configureAdminBatch(null);
       renderProfile();
       renderDocuments();
       return profileData.turnstile_site_key || '';
@@ -5727,6 +5842,7 @@
       if (diagnosisBusy) return;
       appShell.hidden = true;
       canAccessModules = false;
+      configureAdminBatch(null);
       clearTimeout(moduleNoticeTimer);
       moduleNotice.textContent = '';
       workbench.reset();

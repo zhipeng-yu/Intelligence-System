@@ -126,3 +126,96 @@ test('teacher allocation uses the server presets, accepts custom zero and saves 
   assert.equal(saved.teacher, teacher);
   assert.deepEqual({ ...saved.patch }, { weekly_tokens: 23456 });
 });
+
+const syntheticPhone = i => '139' + String(i).padStart(8, '0');
+const roster = ['高', '中', '低'].map((level, i) => '合成老师\t' + syntheticPhone(i) + '  ' + level).join('\n\n');
+function batchUi(overrides = {}) {
+  const elements = {};
+  const field = key => elements[key] ??= {
+    addEventListener(type, fn) { this[type] = fn; },
+    replaceChildren(...children) { this.children = children; }, focus() {}
+  };
+  const ui = {
+    isAdmin: true, canAccessModules: true, presets, window: field('window'),
+    document: { getElementById: id => field(id.slice('adminBatch'.length)) },
+    node: (_, textContent) => ({ textContent }),
+    showMessage(el, text = '') { el.textContent = text; },
+    jsonRequest: (method, body) => ({ method, body }), ...overrides
+  };
+  runInNewContext(helpers + snippet('    function parseAdminBatch(', '    function clearBindingImage(')
+    + 'this.configure = configureAdminBatch; configure(presets);', ui);
+  return { ui, ...elements };
+}
+
+test('batch checking rejects invalid or repeated phones, invalid names and levels and over 50 entries', () => {
+  const { ui, Input, Check, Message } = batchUi();
+  const phone = syntheticPhone(0);
+  for (const value of ['', phone + ' ' + phone + ' 低', '合成老师 1234 低', '合成老师 ' + phone + ' 无',
+    '合成老师 ' + phone + ' 低 高', roster + '\n合成老师 ' + phone + ' 高']) {
+    Input.value = value;
+    Check.click();
+    assert.match(Message.textContent, /请|重复/);
+    assert.ok(!Message.textContent.includes(phone));
+  }
+  const many = Array.from({ length: 51 }, (_, i) => '甲老师 ' + syntheticPhone(i) + ' 中');
+  assert.throws(() => ui.parseAdminBatch(many.join('\n'), presets), /50/);
+  assert.equal(ui.parseAdminBatch(many.slice(1).join('\r\n'), presets).length, 50);
+});
+
+test('batch posts only on confirmation, masks numbers, skips conflicts and verifies saved limits by ID', async () => {
+  const posts = [], users = [];
+  const { Input, Check, Message, Confirm, Preview, Clear } = batchUi({
+    async apiFetch(url, { method, body }) {
+      const i = posts.push({ url, method, ...body }) - 1;
+      if (i === 1) throw { status: 409 };
+      const user = { id: 'fake-' + i, enabled: 1, note: body.note, phone_last4: body.phone.slice(-4) };
+      users.unshift({ ...user, quota: { ...quota, limit: presets.high } });
+      return { status: 201, json: async () => ({ user }) };
+    },
+    async refreshAdminUsers() { return users; }
+  });
+  Input.value = roster;
+  Check.click();
+  assert.equal(posts.length, 0);
+  assert.equal(Input.value, '');
+  assert.match(Message.textContent, /共 3 人/);
+  assert.match(Preview.children[0].textContent, /合成老师.*尾号 0000.*高档 99,999 token/);
+  assert.doesNotMatch(JSON.stringify(Preview.children), /\d{11}/);
+  const submit = Confirm.click();
+  await Confirm.click();
+  await submit;
+  assert.deepEqual(posts, [presets.high, presets.medium, presets.low].map((limit, i) => ({
+    url: '/api/admin/users', method: 'POST', phone: syntheticPhone(i), note: '合成老师', weekly_tokens: limit
+  })));
+  assert.match(Message.textContent, /开通 1 人，已有账号 1 人，待处理 1 人/);
+  assert.match(Preview.children[1].textContent, /未更改/);
+  assert.match(Preview.children[2].textContent, /待核实/);
+  Clear.click();
+  assert.equal(Preview.children.length, 0);
+  assert.equal(Message.textContent, '');
+});
+
+test('batch stops on lost access, never echoes server errors or continues after logout', async () => {
+  let count = 0;
+  const { ui, Input, Check, Message, Confirm, Preview, Clear } = batchUi({
+    async apiFetch() { count++; throw { status: 403, message: syntheticPhone(0) }; },
+    async refreshAdminUsers() { throw new Error(); }
+  });
+  Input.value = roster;
+  Check.click();
+  await Confirm.click();
+  assert.equal(count, 1);
+  assert.match(Message.textContent, /开通 0 人.*刷新失败/);
+  assert.match(Preview.children[2].textContent, /未提交/);
+  assert.doesNotMatch(JSON.stringify(Preview.children), /\d{11}/);
+  Clear.click();
+  Input.value = roster;
+  Check.click();
+  ui.apiFetch = async () => { count++; throw new Error(); };
+  const request = Confirm.click();
+  ui.configure(null);
+  await request;
+  assert.equal(count, 2);
+  assert.equal(Preview.children.length, 0);
+  assert.equal(Message.textContent, '');
+});
