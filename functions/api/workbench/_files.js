@@ -196,6 +196,27 @@ async function member(file, entry) {
   return file.slice(body, after);
 }
 
+// OPC supports a type declared for every XML part without an Override.
+// The official spreadsheet runtime uses this for xl/workbook.xml.
+function hasMainType(xml, [path, subtype]) {
+  xml = xml.replace(/<!--[\s\S]*?-->/g, '');
+  if (/<!/.test(xml)) return false;
+  const type = 'application/vnd.openxmlformats-officedocument.' + subtype;
+  let fallback, override;
+  for (const [tag, kind] of xml.matchAll(/<(default|override)\s[^<>]*>/g)) {
+    const attr = name => tag.match(new RegExp('\\s' + name + '\\s*=\\s*(["\\x27])([^"\\x27]*)\\1'))?.[2];
+    if (kind === 'default' && attr('extension') === 'xml') {
+      if (fallback !== undefined) return false;
+      fallback = attr('contenttype') || '';
+    }
+    if (kind === 'override' && attr('partname') === '/' + path) {
+      if (override !== undefined) return false;
+      override = attr('contenttype') || '';
+    }
+  }
+  return (override ?? fallback) === type;
+}
+
 async function validArchive(file, ext, budget) {
   const entries = await directory(file, budget);
   if (!entries) return false;
@@ -207,7 +228,7 @@ async function validArchive(file, ext, budget) {
     const innerExt = extension(key.split('/').pop());
     if (!folder && !office && (!EXTENSIONS.includes(innerExt) || innerExt === 'zip' ||
         (Object.hasOwn(officeMain, innerExt) && size > DIRECT_BYTES))) return false;
-    if (office && /(?:^|\/)(?:activex|embeddings|macrosheets|vba[^/]*)(?:\/|$)|\.(?:exe|dll|js|vbs|ps1|bat|cmd|zip)$/i.test(key)) return false;
+    if (office && !folder && /(?:^|\/)(?:activex|embeddings|macrosheets|vba[^/]*)(?:\/|$)|\.(?:exe|dll|js|vbs|ps1|bat|cmd|zip)$/i.test(key)) return false;
     const content = await member(file, entry);
     if (!content) return false;
     const isManifest = office && key === '[content_types].xml';
@@ -224,7 +245,7 @@ async function validArchive(file, ext, budget) {
     } else if (isManifest) {
       const xml = (await data.text()).toLowerCase();
       if (/macroenabled|vbaproject|activex|oleobject/.test(xml)) return false;
-      manifest = xml.includes('/' + main[0]) && xml.includes(main[1]);
+      manifest = hasMainType(xml, main);
     } else if (office && key === main[0] && size) document = true;
   }
   return office ? manifest && document : hasFiles;

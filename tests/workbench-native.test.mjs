@@ -1,0 +1,331 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { fixture } from './network-fixture.mjs';
+import { sha256Hex } from '../functions/_shared.js';
+import { onRequest } from '../functions/api/workbench/[[path]].js';
+
+const id = () => crypto.randomUUID();
+const entry = (job, files = job.native_files) => ({
+  job_id: job.id, thread_id: job.thread_id, scope: job.native_scope, files
+});
+
+function form(fields, attachment) {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(fields)) data.set(key, value);
+  if (attachment) data.append('files', new File([attachment], '同名.txt', { type: 'text/plain' }));
+  return data;
+}
+
+async function setup(t, questions = true) {
+  const { db, env } = await fixture(t, false, false);
+  const dir = new URL('../migrations/', import.meta.url);
+  for (const file of readdirSync(dir).sort().filter(name => name >= '0011' && name.endsWith('.sql'))) {
+    if (!questions && file === '0024_workbench_questions.sql') continue;
+    db.sql.exec(readFileSync(new URL(file, dir), 'utf8'));
+  }
+  Object.assign(env, { WORKBENCH_ENABLED: '1', WORKBENCH_WORKER_KEY: id(),
+    BUCKET: { async put() {}, async delete() {} } });
+  async function call(path, body, { user = 0, auth = path.startsWith('worker/'), method, status = 200 } = {}) {
+    const headers = new Headers();
+    if (auth) headers.set('X-Workbench-Key', env.WORKBENCH_WORKER_KEY);
+    else {
+      headers.set('Cookie', 'ledu_session=session-' + user);
+      headers.set('X-Workbench-User', 'u' + user);
+    }
+    if (body && !(body instanceof FormData)) {
+      headers.set('Content-Type', 'application/json');
+      body = JSON.stringify(body);
+    }
+    const request = new Request('https://test.invalid/api/workbench/' + path,
+      { body, headers, method: method || (body ? 'POST' : 'GET') });
+    const response = await onRequest({ request, env });
+    const data = await response.json();
+    assert.equal(response.status, status, path + ' ' + (data.error || response.status));
+    return data;
+  }
+  await call('worker/heartbeat', { ready: true, demo: false, metered: true, parallel: 4, max_parallel: 8 });
+  const send = (thread_id = '', attachment, user = 0) => call('messages',
+    form({ thread_id, request_id: id(), content: '练习' }, attachment), { status: 202, user });
+  const claim = async (native = true) => (await call('worker/claim', { native, parallel: 8 })).job;
+  const finish = (job, attachment, status = 'completed') => call('worker/result', form({
+    id: job.id, lease: job.lease, status, content: '答复',
+    usage: JSON.stringify({ tokens: 17, complete: true, images: 0 })
+  }, attachment));
+  const check = (entries, options) => call('worker/native-check', { entries }, options);
+  const remove = path => call(path, null, { method: 'DELETE' });
+  return { db, call, send, claim, finish, check, remove };
+}
+
+test('only native claims get opaque chat scopes and counts across paginated history', async t => {
+  const { call, send, claim, finish, check } = await setup(t);
+  const { thread_id } = await send('', '第一页');
+  const legacy = (await call('worker/claim', { parallel: 8 })).job;
+  assert.equal('native_scope' in legacy || 'native_files' in legacy, false);
+  await finish(legacy, '第一版');
+  for (let n = 0; n < 11; n++) {
+    await send(thread_id);
+    const job = await claim('true');
+    assert.equal('native_scope' in job || 'native_files' in job, false);
+    await finish(job);
+  }
+  await send(thread_id, '本轮');
+  const job = await claim();
+  assert.ok(job.next_cursor);
+  assert.equal(job.messages.flatMap(m => m.files).length, 1);
+  assert.equal(job.native_files, 3);
+  assert.match(job.native_scope, /^[a-f0-9]{64}$/);
+  assert.equal('user_id' in job, false);
+  assert.deepEqual(await check([entry(job)]), { ok: true, keep: [] }); // still running
+  await finish(job, '本轮成品');
+  assert.deepEqual(await check([entry(job)]), { ok: true, keep: [] });
+  assert.deepEqual(await check([entry(job, 4)]), { ok: true, keep: [job.id] });
+  await send(thread_id, '新问题');
+  const again = await claim();
+  assert.equal(again.native_scope, job.native_scope);
+  assert.equal(again.native_files, 5);
+  assert.deepEqual(await check([entry(job, 4)]), { ok: true, keep: [job.id] });
+  await finish(again);
+  assert.doesNotMatch(JSON.stringify(await call('threads/' + thread_id)), /native_scope|native_files/);
+});
+
+test('native cleanup counts immutable history through each completed turn, not later uploads', async t => {
+  const { send, claim, finish, check, remove } = await setup(t);
+  await send('', '第一份');
+  const a = await claim();
+  await finish(a, '答案');
+  await send(a.thread_id, '第二份');
+  const b = await claim();
+  await finish(b);
+  const saved = [entry(a, 2), entry(b, 3)];
+  assert.deepEqual(await check(saved), { ok: true, keep: [a.id, b.id] });
+  await remove('files/' + b.messages.at(-1).files[0].id);
+  assert.deepEqual(await check(saved), { ok: true, keep: [a.id] });
+  await send(a.thread_id, '替补文件');
+  const c = await claim();
+  await finish(c);
+  assert.deepEqual(await check([...saved, entry(c)]), { ok: true, keep: [a.id, c.id] });
+  await remove('files/' + a.messages[0].files[0].id);
+  assert.deepEqual(await check([...saved, entry(c)]), { ok: true, keep: [] });
+  await send(a.thread_id);
+  const d = await claim();
+  await finish(d);
+  assert.deepEqual(await check([entry(d)]), { ok: true, keep: [d.id] });
+  await remove('threads/' + a.thread_id);
+  assert.deepEqual(await check([entry(d)]), { ok: true, keep: [] });
+});
+
+test('native check requires worker auth, matches owner and chat, and excludes failed turns', async t => {
+  const { send, claim, finish, check } = await setup(t);
+  for (const owner of [0, 0, 1]) await send('', null, owner);
+  const a = await claim(), b = await claim(), c = await claim();
+  assert.equal(new Set([a, b, c].map(job => job.native_scope)).size, 3);
+  // Fair dispatch switches teachers on the second claim, then returns to u0.
+  for (const [job, owner] of [[a, 'u0'], [b, 'u1'], [c, 'u0']]) {
+    assert.equal(job.native_scope, await sha256Hex(JSON.stringify(['workbench/native', owner, job.thread_id])));
+  }
+  await finish(a);
+  await finish(b);
+  await finish(c, null, 'failed');
+  await check([entry(a)], { auth: false, status: 401 });
+  assert.deepEqual(await check([entry(c), entry(b), entry(a)]), { ok: true, keep: [b.id, a.id] });
+  assert.deepEqual(await check([{ ...entry(a), scope: b.native_scope },
+    { ...entry(b), thread_id: a.thread_id }, { ...entry(c), job_id: id() }]), { ok: true, keep: [] });
+});
+
+test('native cleanup uses one D1 statement per bounded batch and rejects malformed entries', async t => {
+  const { db, send, claim, finish, check } = await setup(t);
+  await send();
+  const job = await claim();
+  await finish(job);
+  const entries = [entry(job), ...Array.from({ length: 31 }, () => ({ ...entry(job), job_id: id() }))];
+  const prepare = db.prepare.bind(db);
+  let queries = 0;
+  db.prepare = sql => { queries++; return prepare(sql); };
+  assert.deepEqual(await check(entries), { ok: true, keep: [job.id] });
+  assert.equal(queries, 1);
+  for (const invalid of [null, {}, [null], [...entries, entry(job)], [entry(job), entry(job)],
+    [entry(job, -1)], [entry(job, 1.5)], [entry(job, '0')], [{ ...entry(job), scope: 'wrong' }],
+    [{ ...entry(job), job_id: 'unknown' }], [{ ...entry(job), thread_id: null }]]) {
+    await check(invalid, { status: 400 });
+  }
+  assert.equal(queries, 1);
+});
+
+const ask = job => ({
+  id: job.id, lease: job.lease, question_id: id(), blocking: true,
+  questions: [{ title: '选择版式', options: ['横版', '竖版'] }, { title: '需要补充什么？', options: [] }]
+});
+const poll = req => 'threads/' + req.thread_id + '/progress?request_id=' + req.request_id;
+const answerPath = req => 'questions/' + req.request_id;
+const answer = (q, answers = ['其他版式', '补充日期']) => ({ question_id: q.question_id, answers });
+const visible = q => ({ id: q.question_id, questions: q.questions, blocking: q.blocking });
+const waiting = { ok: true, answers: null };
+
+test('questions survive repeated polls without text revisions, and only the first answer is accepted', async t => {
+  const { db, call, send, claim, finish } = await setup(t);
+  const req = await send(), job = await claim(), first = ask(job), second = { ...ask(job), blocking: false };
+  const lease = () => db.sql.prepare('SELECT lease_until FROM workbench_jobs WHERE id=?').get(job.id).lease_until;
+  const until = lease();
+  assert.deepEqual(await call('worker/question', first), waiting);
+  assert.deepEqual(await call(poll(req)), {
+    request_id: req.request_id, status: 'processing', revision: 0, question: visible(first)
+  });
+  await call('worker/progress', { id: job.id, lease: job.lease, revision: 4, stage: '正在处理', text: '草稿' });
+  assert.deepEqual(await call('worker/question', second), waiting);
+  assert.deepEqual(await call(poll(req) + '&after=4'), {
+    request_id: req.request_id, status: 'processing', revision: 4, question: visible(first)
+  });
+  assert.deepEqual(await call('worker/question', first), waiting);
+  await call('worker/question', { ...first, blocking: false }, { status: 409 });
+  await call('worker/question', { ...first, questions: first.questions.slice(0, 1) }, { status: 409 });
+  assert.deepEqual(await call(answerPath(req), answer(first)), { ok: true });
+  assert.deepEqual(await call(answerPath(req), answer(first)), { ok: true });
+  await call(answerPath(req), answer(first, ['横版', '新回复']), { status: 409 });
+  assert.deepEqual((await call(poll(req) + '&after=4')).question, visible(second));
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await call('worker/question', first), { ok: true, answers: answer(first).answers });
+  }
+  assert.equal(until, lease());
+  for (const item of [first, second, first]) {
+    assert.deepEqual(await call('worker/question', { ...item, questions: [] }), waiting);
+    await call('worker/question', item, { status: 409 });
+    await call(answerPath(req), answer(item), { status: 404 });
+  }
+  assert.deepEqual(await call(poll(req)), {
+    request_id: req.request_id, status: 'processing', revision: 4, text: '草稿', stage: '正在处理'
+  });
+  assert.equal(db.sql.prepare('SELECT count(*) n FROM workbench_questions WHERE questions IS NOT NULL OR answers IS NOT NULL').get().n, 0);
+  assert.doesNotMatch(JSON.stringify(await call('threads/' + req.thread_id)), /选择版式|补充日期/);
+  await finish(job);
+  assert.equal(db.sql.prepare('SELECT count(*) n FROM workbench_questions').get().n, 0);
+});
+
+test('a blocking question takes priority over a previous optional one and late polls cannot reopen either', async t => {
+  const { call, send, claim } = await setup(t);
+  const req = await send(), job = await claim(), optional = { ...ask(job), blocking: false }, required = ask(job);
+  await call('worker/question', optional);
+  assert.deepEqual((await call(poll(req))).question, visible(optional));
+  await Promise.all([call('worker/question', required), call('worker/question', required)]);
+  assert.deepEqual((await call(poll(req))).question, visible(required));
+  await call('worker/question', { ...required, questions: [] });
+  assert.deepEqual((await call(poll(req))).question, visible(optional));
+  await call('worker/question', { ...optional, questions: [] });
+  const delayed = ask(job);
+  await call('worker/question', { ...delayed, questions: [] });
+  for (const q of [optional, required, delayed]) await call('worker/question', q, { status: 409 });
+  assert.equal('question' in await call(poll(req)), false);
+});
+
+test('worker questions and teacher answers stay private even with identical IDs in two accounts', async t => {
+  const { call, send, claim } = await setup(t);
+  const req = await send(), otherReq = await send('', null, 1);
+  const a = await claim(), b = await claim();
+  const q = ask(a), other = { ...ask(b), question_id: q.question_id, questions: [{ title: '班级？', options: [] }] };
+  await call('worker/question', q, { auth: false, status: 401 });
+  await call('worker/question', { ...q, lease: b.lease }, { status: 409 });
+  await call('worker/question', { ...q, lease: 'invalid' }, { status: 409 });
+  await call('worker/question', q);
+  await call('worker/question', other);
+  await call(poll(req), undefined, { user: 1, status: 404 });
+  await call(answerPath(req), answer(q), { user: 1, status: 404 });
+  await call(answerPath(otherReq), answer(other, ['二班']), { status: 404 });
+  await call(answerPath(req), answer(q), { auth: true, status: 401 });
+  await call(answerPath(req), answer(ask(a)), { status: 404 });
+  await call(answerPath(otherReq), answer(other, ['二班']), { user: 1 });
+  assert.deepEqual(await call('worker/question', q), waiting);
+  assert.deepEqual(await call('worker/question', other), { ok: true, answers: ['二班'] });
+  assert.equal('question' in await call(poll(otherReq), undefined, { user: 1 }), false);
+  assert.deepEqual((await call(poll(req))).question, visible(q));
+});
+
+test('questions are revoked on expiry, lease replacement, result, deletion and account disablement', async t => {
+  const { db, call, send, claim, finish, remove } = await setup(t);
+  const count = () => db.sql.prepare('SELECT count(*) n FROM workbench_questions').get().n;
+  for (const action of ['expired', 'replaced', 'completed', 'failed', 'attachment', 'thread', 'disabled']) {
+    const req = await send('', '附件'), job = await claim(), q = ask(job);
+    await call('worker/question', q);
+    assert.equal(count(), 1);
+    if (action === 'expired') {
+      db.sql.prepare('UPDATE workbench_jobs SET lease_until=0 WHERE id=?').run(job.id);
+      await call(answerPath(req), answer(q), { status: 404 });
+      await call('worker/question', q, { status: 409 });
+      assert.equal((await call(poll(req))).status, 'failed');
+    } else if (action === 'replaced') {
+      db.sql.prepare('UPDATE workbench_jobs SET lease_hash=? WHERE id=?').run('new-hash', job.id);
+    } else if (action === 'thread') await remove('threads/' + req.thread_id);
+    else if (action === 'attachment') await remove('files/' + job.messages.at(-1).files[0].id);
+    else if (action === 'disabled') db.sql.exec("UPDATE users SET enabled=0 WHERE id='u0'");
+    else await finish(job, null, action);
+    assert.equal(count(), 0, action);
+    await call('worker/question', q, { status: 409 });
+    await call(answerPath(req), answer(q), { status: action === 'disabled' ? 401 : 404 });
+  }
+});
+
+test('worker and teacher validate question shape, counts and sizes before any write', async t => {
+  const { call, send, claim } = await setup(t);
+  const req = await send(), job = await claim(), q = ask(job);
+  const max = { title: '问'.repeat(1000), options: Array(10).fill('答'.repeat(500)) };
+  for (const invalid of [null, 'bad', [null], [{}], Array(11).fill(max), [{ ...max, title: max.title + '多' }],
+    [{ ...max, options: [...max.options, '多'] }], [{ ...max, options: ['答'.repeat(501)] }], [{ ...max, title: '  ' }],
+    [{ ...max, options: [null] }], [{ ...max, options: [''] }], [{ ...max, isSecret: true }]]) {
+    await call('worker/question', { ...q, questions: invalid }, { status: 400 });
+  }
+  for (const fields of [{ question_id: 'bad' }, { blocking: 1 }, { extra: 'sensitive' }]) {
+    await call('worker/question', { ...q, ...fields }, { status: 400 });
+  }
+  assert.equal('question' in await call(poll(req)), false);
+  await call('worker/question', q);
+  for (const invalid of [null, [], 'bad', ['一'], [null, '二'], ['   ', '二'], ['一'.repeat(1001), '二'], Array(11).fill('一')]) {
+    await call(answerPath(req), answer(q, invalid), { status: 400 });
+  }
+  await call(answerPath(req), { ...answer(q), extra: 'sensitive' }, { status: 400 });
+  await call(answerPath(req), { ...answer(q), question_id: 'bad' }, { status: 400 });
+  assert.deepEqual(await call('worker/question', q), waiting);
+  await call('worker/question', { ...q, questions: [] });
+  const full = { ...ask(job), questions: Array(10).fill(max) };
+  await call('worker/question', full);
+  const answers = Array(10).fill('字'.repeat(1000));
+  await call(answerPath(req), answer(full, answers));
+  assert.deepEqual(await call('worker/question', full), { ok: true, answers });
+});
+
+test('native question options preserve bounded descriptions and accept equivalent field orders', async t => {
+  const { call, send, claim } = await setup(t);
+  const req = await send(), job = await claim(), q = ask(job);
+  const label = '横版', description = '适合投影';
+  const group = options => ({ ...q, questions: [{ title: '版式？', options }] });
+  for (const invalid of [{ label }, { label: '', description }, { label: '甲'.repeat(501), description },
+    { label, description: null }, { label, description: '乙'.repeat(1001) }, { label, description, extra: true }]) {
+    await call('worker/question', group([invalid]), { status: 400 });
+  }
+  const mixed = group(['竖版', { label, description }, { label: '自动', description: '' }]);
+  await call('worker/question', mixed);
+  assert.deepEqual((await call(poll(req))).question, visible(mixed));
+  assert.deepEqual(await call('worker/question',
+    group(['竖版', { description, label }, { description: '', label: '自动' }])), waiting);
+  await call('worker/question', group(['竖版', { label, description: '换描述' }, { label: '自动', description: '' }]), { status: 409 });
+  await call(answerPath(req), answer(q, [label]));
+  assert.deepEqual(await call('worker/question', mixed), { ok: true, answers: [label] });
+  const max = { label: '甲'.repeat(500), description: '乙'.repeat(1000) };
+  const full = { ...ask(job), questions: Array(10).fill({ title: '问'.repeat(1000), options: Array(10).fill(max) }) };
+  await call('worker/question', full);
+  assert.deepEqual((await call(poll(req))).question, visible(full));
+  await call('worker/question', { ...full, extra: 'x'.repeat(970000) }, { status: 413 });
+});
+
+test('0024 installs during an active lease without losing the previous draft', async t => {
+  const { db, call, send, claim } = await setup(t, false);
+  const req = await send(), job = await claim(), q = ask(job);
+  await call('worker/progress', { id: job.id, lease: job.lease, revision: 5, stage: '正在处理', text: '正文' });
+  await call('worker/question', q, { status: 503 });
+  await call(answerPath(req), answer(q), { status: 404 });
+  const old = await call(poll(req));
+  assert.equal(old.text, '正文');
+  db.sql.exec(readFileSync(new URL('../migrations/0024_workbench_questions.sql', import.meta.url), 'utf8'));
+  await call('worker/question', q);
+  assert.deepEqual(await call(poll(req)), { ...old, question: visible(q) });
+  await call(answerPath(req), answer(q));
+  assert.deepEqual(await call(poll(req)), old);
+});

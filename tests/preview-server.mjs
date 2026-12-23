@@ -5,6 +5,7 @@ import { pipeline } from 'node:stream/promises';
 import { previewBucket } from './workbench-preview-bucket.mjs';
 import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { randomToken, sessionUser, sha256Hex } from '../functions/_shared.js';
 import { onRequestGet as documents } from '../functions/api/documents/index.js';
@@ -23,6 +24,11 @@ import { onRequestPatch as updateDiagnosis } from '../functions/api/diagnoses/[i
 import { onRequestGet as diagnosisImage } from '../functions/api/diagnoses/[id]/images/[imageId].js';
 import { onRequestGet as gradingStatus, onRequestPost as grade } from '../functions/api/grading.js';
 const workbenchDemo = process.argv.includes('--workbench-demo');
+const paid = workbenchDemo && process.argv.includes('--native-paid');
+const nativeFixture = workbenchDemo && process.argv.includes('--native-fixture');
+if (paid && nativeFixture) throw new Error('请仅选择一种验收方式。');
+const nativeMode = paid ? 'native-paid' : nativeFixture ? 'native-fixture' : null;
+let generation = 0, restarting = false;
 let previewPort = Number(process.env.LEDU_PREVIEW_PORT || (workbenchDemo ? 8792 : 8788));
 const arkMode = process.argv.includes('--ark-samples');
 if (arkMode && workbenchDemo) throw new Error('批改与工作台验收需要分别启动。');
@@ -53,6 +59,7 @@ db.sql.exec(readFileSync(new URL('../migrations/0019_workbench_options.sql', imp
 db.sql.exec(readFileSync(new URL('../migrations/0020_workbench_token_quota.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0021_workbench_fixed_quotas.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0022_workbench_weekly_limits.sql', import.meta.url), 'utf8'));
+db.sql.exec(readFileSync(new URL('../migrations/0024_workbench_questions.sql', import.meta.url), 'utf8'));
 if (workbenchDemo && process.argv.includes('--quota-partial')) {
   db.sql.exec(`INSERT INTO workbench_token_weeks(user_id,week,used,incomplete)
     VALUES('u0',(unixepoch()-316800)/604800,2500000,1)`);
@@ -244,6 +251,12 @@ function showArkSamples(notice, samples, path) {
 
 async function previewWorkbench(incoming) {
   const host = incoming.headers.host;
+  if (incoming.headers['x-ledu-test-mode'] && incoming.headers['x-ledu-test-mode'] !== nativeMode) {
+    return Response.json({ error: '验收方式不匹配。' }, { status: 409 });
+  }
+  if (restarting && incoming.url === '/api/workbench/messages') {
+    return Response.json({ error: '处理器正在重启。' }, { status: 503 });
+  }
   if (![`127.0.0.1:${previewPort}`, `localhost:${previewPort}`].includes(host) ||
       (incoming.headers.origin && incoming.headers.origin !== 'http://' + host)) {
     return Response.json({ error: '仅限本机验收。' }, { status: 403 });
@@ -261,17 +274,55 @@ async function previewWorkbench(incoming) {
 }
 
 function launchDemo() {
-  const child = spawn('python', ['-B', '-m', 'automation.workbench_worker', '--demo',
-    '--base-url', 'http://127.0.0.1:' + previewPort, '--exit-on-stdin-close'], {
+  const fixture = nativeFixture;
+  const origin = 'http://127.0.0.1:' + previewPort;
+  const signed = paid && process.argv.includes('--desktop-login');
+  const args = paid ? ['tests.workbench_native_preview', origin, ...(signed ? ['--desktop-login'] : [])]
+    : fixture ? ['tests.workbench_native_fixture', origin,
+    ...(process.argv.includes('--fixture-question') ? ['--question'] : [])] : [
+    'automation.workbench_worker', '--demo',
+    '--base-url', origin, '--exit-on-stdin-close'
+  ];
+  const start = () => spawn('python', ['-B', '-X', 'utf8', '-m', ...args], {
     cwd: fileURLToPath(new URL('../', import.meta.url)), windowsHide: true,
     env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP,
+      ...((paid || fixture) && { LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: process.env.USERPROFILE }),
+      ...(signed && { LEDU_DISABLE_MCP: process.env.LEDU_DISABLE_MCP }),
+      ...(nativeMode && { LEDU_BENCH_EVENTS: process.env.LEDU_BENCH_EVENTS }),
       TMP: process.env.TMP, WORKBENCH_WORKER_KEY: env.WORKBENCH_WORKER_KEY },
     stdio: ['pipe', 'ignore', 'inherit']
   });
-  child.on('error', () => console.error('本机测试工作程序启动失败。'));
-  child.on('exit', () => console.log('本机测试工作程序已停止。'));
-  const stop = () => { child.stdin.end(); server.close(); };
-  if (process.argv.includes('--exit-on-stdin-close')) process.stdin.resume().once('end', stop);
+  let child, stopping = false;
+  function launch() {
+    child = start();
+    generation++;
+    child.once('error', () => console.error('本机测试工作程序启动失败。'));
+    child.once('close', () => {
+      console.log('本机测试工作程序已停止。');
+      db.sql.exec('UPDATE workbench_service SET ready=0');
+      child = null;
+      if (restarting && !stopping) {
+        restarting = false;
+        launch();
+      }
+    });
+  }
+  launch();
+  const stop = () => { stopping = true; child?.stdin.end(); server.close(); };
+  if (process.argv.includes('--exit-on-stdin-close')) {
+    // Only the local parent process can request a restart. Retain the same
+    // in-memory database and bucket. Never run two workers at the same time.
+    if (nativeMode) createInterface({ input: process.stdin, terminal: false }).on('line', line => {
+      if (line !== 'restart' || restarting || stopping) return;
+      if (db.sql.prepare("SELECT 1 FROM workbench_jobs WHERE status IN ('queued','running') LIMIT 1").get()) {
+        console.log('测试队列仍有任务，跳过重启。');
+      } else if (child) {
+        restarting = true;
+        child.stdin.end();
+      } else launch();
+    });
+    process.stdin.resume().once('end', stop);
+  }
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
 }
@@ -283,6 +334,13 @@ const server = createServer(async (incoming, outgoing) => {
   if (url.pathname.startsWith('/api/workbench/')) {
     try { response = await previewWorkbench(incoming); }
     catch { response = Response.json({ error: '本机工作台验收请求失败。' }, { status: 500 }); }
+    if (nativeMode) {
+      if (paid && response.ok && url.pathname === '/api/workbench/status') {
+        response = Response.json({ ...await response.json(), native_paid: true }, { headers: response.headers });
+      }
+      response.headers.set('X-Ledu-Test-Mode', nativeMode);
+      response.headers.set('X-Ledu-Worker-Generation', String(generation));
+    }
   } else if (arkMode && url.pathname === '/api/grading') {
     try { response = await handleArkGrading(incoming); }
     catch { response = Response.json({ error: '本机图片验收请求失败。' }, { status: 500 }); }

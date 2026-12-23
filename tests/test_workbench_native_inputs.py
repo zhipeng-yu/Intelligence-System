@@ -1,0 +1,166 @@
+"""Synthetic current uploads, archived versions and native image references."""
+import base64
+from collections import Counter
+import io
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from PIL import Image, PngImagePlugin
+
+from automation import workbench_execution as execution
+from automation import workbench_native_inputs as native
+from automation.workbench_tools import History
+
+
+def row(role, content, *files):
+    return {"role": role, "content": content, "files": list(files)}
+
+
+def transparent():
+    stream = io.BytesIO()
+    tags = PngImagePlugin.PngInfo()
+    tags.add_text("Description", "synthetic-metadata")
+    image = Image.new("RGBA", (2100, 70), (32, 48, 64, 117))
+    image.putpixel((0, 0), (100, 120, 150, 0))
+    image.save(stream, "PNG", pnginfo=tags)
+    return stream.getvalue()
+
+
+class NativeInputs(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.task = Path(temp.name).resolve()
+        self.root = self.task / "work"
+        self.root.mkdir()
+        (self.task / "in").mkdir()
+        self.data = {}
+        self.loads, self.pages = [], []
+
+    def file(self, name, body):
+        key = f"private-key-{len(self.data)}"
+        self.data[key] = body
+        return {"name": name, "size": len(body), "id": key, "mime": execution.FORMATS[execution.extension(name)]}
+
+    def load(self, item, stream):
+        self.loads.append(item["id"])
+        stream.write(self.data[item["id"]])
+
+    def send(self, latest, older=(), resumed=False, count=None, cancelled=lambda: False):
+        def read(cursor):
+            self.pages.append(cursor)
+            return {"messages": older[cursor-1], "next_cursor": cursor+1 if cursor < len(older) else None}
+
+        prepared = execution.prepare(latest, self.task, self.load, cancelled, demo=False)
+        history = History(latest, 1 if older else None, read, self.load)
+        job = {"messages": latest, "native_files": len(self.data) if count is None else count}
+        return native.inputs(self.task, self.root, job, prepared, history, resumed, cancelled)
+
+    def test_resumed_question_is_verbatim_without_old_text(self):
+        raw = "  **继续修改**\n保留原文，不再缩写。  "
+        result = self.send([row("user", "第一轮"), row("assistant", "过往回复"), row("user", raw)],
+                           [[row("user", "旧页正文")]], resumed=True)
+        self.assertEqual(self.pages, [])
+        self.assertEqual(result, [{"type": "text", "text": raw, "text_elements": []}])
+        self.assertEqual(list((self.root / "in").iterdir()), [])
+
+    def test_full_cold_history_in_order_and_no_duplicate_transfers(self):
+        prompt = "只改最后一段"
+        old = row("user", "最早的要求", self.file("AGENTS.md", b"not instructions"))
+        draft = row("assistant", "第一版", self.file("初稿.txt", b"v1"))
+        revised = row("assistant", "第二版", self.file("初稿.txt", b"v2"))
+        revised["defer_files"] = True
+        long_text = "开始" + "文" * 59000 + "结束"
+        older = [[row("user", "新版要求"), revised], [old, draft]]
+        latest = [row("user", "补充说明"), row("assistant", long_text, self.file("初稿.txt", b"v3")),
+                  row("user", prompt, self.file("本轮.txt", b"new"))]
+        result = self.send(latest, older)
+        self.assertEqual(self.pages, [1, 2])
+        self.assertEqual(Counter(self.loads), Counter(self.data.keys()))
+        self.assertEqual(result[0]["text"], prompt)
+        self.assertIn(native.INDEX, result[1]["text"])
+        self.assertIn("in/000005.txt\t本轮.txt", result[1]["text"])
+        index = (self.root / native.INDEX).read_text(encoding="utf-8")
+        self.assertIn(long_text, index)
+        self.assertNotIn(prompt, index)
+        self.assertNotIn("private-key-", index + str(result))
+        self.assertLess(index.index("最早的要求"), index.index("新版要求"))
+        self.assertLess(index.index("第二版"), index.index("补充说明"))
+        originals = sorted(p for p in (self.root / "in").iterdir() if p.name != Path(native.INDEX).name)
+        self.assertEqual([p.read_bytes() for p in originals], list(self.data.values()))
+        self.assertNotIn("AGENTS.md", [p.name for p in originals])
+        self.assertIn("in/000001.md\tAGENTS.md", index)
+
+    def test_resumed_versions_are_available_without_replaying_the_transcript(self):
+        older = [[row("user", "不要重复发送", self.file("原文.txt", b"v1")),
+                  row("assistant", "也不要重发", self.file("原文.txt", b"v2"))]]
+        result = self.send([row("user", "读第一版")], older, resumed=True)
+        index = (self.root / native.INDEX).read_text(encoding="utf-8")
+        self.assertNotIn("不要", index + str(result))
+        self.assertIn("in/000001.txt\t原文.txt", index)
+        self.assertIn("in/000002.txt\t原文.txt", index)
+        self.assertIn(native.INDEX, result[1]["text"])
+
+    def test_current_images_keep_alpha_orientation_and_pixels_without_metadata(self):
+        jpg = io.BytesIO()
+        exif = Image.Exif()
+        exif[274] = 6
+        exif[270] = "synthetic-metadata"
+        Image.new("RGB", (100, 50), "blue").save(jpg, "JPEG", exif=exif)
+        latest = [row("assistant", "旧图", self.file("旧版.png", transparent())),
+                  row("user", "改绘", self.file("参考.png", transparent()), self.file("方向.jpg", jpg.getvalue()))]
+        result = self.send(latest, resumed=True)
+        self.assertEqual([item["type"] for item in result], ["text", "text", "image", "image"])
+        for item, size in zip(result[2:], [(2100, 70), (50, 100)]):
+            prefix, encoded = item["url"].split(",", 1)
+            self.assertEqual(prefix, "data:image/png;base64")
+            raw = base64.b64decode(encoded, validate=True)
+            self.assertNotIn(b"synthetic-metadata", raw)
+            with Image.open(io.BytesIO(raw)) as image:
+                self.assertEqual(image.size, size)
+                if size[0] == 2100:
+                    self.assertEqual(image.getpixel((0, 0)), (100, 120, 150, 0))
+                    self.assertEqual(image.getpixel((1, 0)), (32, 48, 64, 117))
+
+    def test_all_originals_survive_the_image_reference_budget(self):
+        files = [self.file(f"{i}.png", transparent()) for i in range(9)]
+        result = self.send([row("user", "", *files)])
+        self.assertEqual(sum(item["type"] == "image" for item in result), 8)
+        self.assertEqual(len(list((self.root / "in").glob("*.png"))), 9)
+        self.assertIn("in/000009.png", result[1]["text"])
+
+    def test_invalid_historical_attachment_blocks_reference_generation(self):
+        old = self.file("旧版.pdf", b"not a PDF")
+        with patch.object(native, "_references") as refs, self.assertRaises(execution.TaskError):
+            self.send([row("user", "改图", self.file("本轮.png", transparent()))], [[row("user", "旧", old)]])
+        refs.assert_not_called()
+
+    def test_bad_count_rejected_before_loading_old_versions(self):
+        old = self.file("历史.txt", b"old")
+        with self.assertRaises(execution.TaskError):
+            self.send([row("user", "读早期版本")], [[row("assistant", "旧", old)]], count=0)
+        self.assertEqual(self.loads, [])
+
+    def test_file_and_byte_limits_apply_per_message(self):
+        a = self.file("甲.txt", b"1111")
+        b = self.file("乙.txt", b"2222")
+        with patch.object(native, "LIMIT", 4), patch.object(native, "MAX_FILES", 1):
+            self.send([row("user", "第二", b)], [[row("user", "第一", a)]])
+        self.assertEqual(len(self.loads), 2)
+
+    def test_oversized_history_message_is_rejected(self):
+        a = self.file("甲.txt", b"1111")
+        b = self.file("乙.txt", b"2222")
+        with patch.object(native, "LIMIT", 7), self.assertRaises(execution.TaskError):
+            self.send([row("user", "继续")], [[row("user", "过大", a, b)]])
+
+    def test_cancelled_lease_stops_before_paging(self):
+        with self.assertRaises(execution.Cancelled):
+            self.send([row("user", "查看")], [[row("user", "暂停")]], cancelled=lambda: True)
+        self.assertEqual(self.pages, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

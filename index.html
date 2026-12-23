@@ -661,6 +661,13 @@
     .wb-wait { justify-self: start; display: flex; gap: 9px; align-items: center; color: var(--ink-soft); font-size: 14px; }
     .wb-wait::before { content: ""; width: 9px; height: 9px; background: var(--ink); border-radius: 50%; animation: wb-breathe 1.9s ease-in-out infinite; }
     .wb-live { overflow-anchor: none; }
+    .wb-question { display: grid; gap: 12px; padding: 16px; border: 1px solid #d9e2e1; border-radius: 16px; overflow-wrap: anywhere; }
+    .wb-question label { display: grid; gap: 8px; min-width: 0; font-weight: 500; }
+    .wb-question input { box-sizing: border-box; width: 100%; min-width: 0; font: inherit; padding: 10px; border: 1px solid #c3d3d0; border-radius: 9px; }
+    .wb-question div { display: flex; flex-wrap: wrap; gap: 7px; }
+    #workbenchView .wb-question button { padding: 8px 12px; color: #185c52; background: #edf6f5; overflow-wrap: anywhere; text-align: left; }
+    #workbenchView .wb-question button[type=submit] { justify-self: start; color: white; background: #185c52; }
+    .wb-question small { color: var(--ink-soft); }
     .wb-live .wb-wait { width: fit-content; min-height: 24px; }
     .wb-live .wb-prose:empty { display: none; }
     .wb-live .wb-prose:not(:empty) + .wb-wait { font-size: 13px; }
@@ -3780,7 +3787,7 @@
       reply.text = text;
     }
 
-    function watchWorkbenchProgress(thread, request, current, paint, finish) {
+    function watchWorkbenchProgress(thread, request, current, paint, finish, question) {
       const stages = ['正在处理','正在接收附件','正在恢复传输','正在阅读附件','正在查找资料','正在生成图片','正在制作文件','正在检查成品','正在计算','正在核对','正在回答'];
       const path = 'threads/' + encodeURIComponent(thread.id) + '/progress?request_id=' +
         encodeURIComponent(thread.request_id) + '&after=';
@@ -3806,6 +3813,7 @@
           }
           if (update.status !== 'processing' || !Number.isSafeInteger(update.revision) ||
               update.revision < revision) throw new Error();
+          question?.(update.question);
           if (update.revision > revision) {
             if (typeof update.text !== 'string' || update.text.length > 60000) throw new Error();
             paint(update.text, stages.includes(update.stage) ? update.stage : stages[0], !checked);
@@ -4104,7 +4112,8 @@
             });
           }
         }
-        if (state.status.demo) panel.append(node('small', '本地模拟，使用固定样例，不调用模型。'));
+        if (state.status.demo) panel.append(node('small', state.status.native_paid
+          ? '本机合成账号，发送会调用真实模型并消耗额度。' : '本地模拟，使用固定样例，不调用模型。'));
         fitPopup(panel);
         const group = focusGroup === 'effort' && effortGroup ? effortGroup : modelGroup;
         const kept = !focusGroup && [...panel.querySelectorAll('button')].find(b => b.dataset.choice === previous);
@@ -4172,6 +4181,7 @@
         if (!status?.online || state.checking || posting || deleting) finishTyping?.();
         liveReply?.watch.sync();
         el('Demo').hidden = !status?.demo;
+        el('Demo').textContent = status?.native_paid ? '本机实测 · 真实计费' : '本地模拟';
         el('Offline').hidden = !status || status.online;
         el('ModelNotice').hidden = !status?.online || !el('ModelNotice').textContent;
         el('Send').disabled = !workbenchCanSend(state, draft());
@@ -4662,16 +4672,31 @@
         function inline(element, line) {
           // Text nodes only. Explicit HTTP(S) links show their destination
           // host, never embed third-party resources or carry the site referrer.
-          const tokens = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[[^\]\n]{1,300}\]\(https?:\/\/[^\s<>()]+\)|https?:\/\/[^\s<>()，。；！？、]+)/gi;
+          const tokens = /(\*\*[^*\n]+\*\*|`[^`\n]+`|!?\[[^\]\n]{1,300}\]\([^/\\():\n]{1,255}\.[a-z0-9]{1,10}\)|\[[^\]\n]{1,300}\]\(https?:\/\/[^\s<>()]+\)|https?:\/\/[^\s<>()，。；！？、]+)/gi;
           line.split(tokens).forEach((part, index) => {
             if (!(index % 2)) element.append(part);
-            else if (part.startsWith('**')) element.append(node('strong', part.slice(2, -2)));
+            else if (part.startsWith('**')) element.append(inline(node('strong'), part.slice(2, -2)));
             else if (part.startsWith('`')) element.append(node('code', part.slice(1, -1)));
             else {
-              const markdown = part.startsWith('[');
+              const picture = part.startsWith('![');
+              const markdown = picture || part.startsWith('[');
               const end = part.indexOf('](');
+              const target = markdown ? part.slice(end + 2, -1) : part;
+              if (markdown && !/^https?:\/\//i.test(target)) {
+                // Names identify private attachments on this message only.
+                // Never resolve a model path or ID as a browser URL.
+                const label = part.slice(picture ? 2 : 1, end);
+                const file = attachment(target, picture);
+                if (!file) return element.append(files ? label + '（文件不可用）' : label);
+                const anchor = node('a', label);
+                anchor.href = fileUrl(file.id);
+                anchor.download = file.name;
+                anchor.title = '下载 ' + file.name;
+                element.append(anchor);
+                return;
+              }
               try {
-                const url = new URL(markdown ? part.slice(end + 2, -1) : part);
+                const url = new URL(target);
                 if (url.username || url.password || !['https:', 'http:'].includes(url.protocol)) throw new Error();
                 const anchor = node('a', markdown ? part.slice(1, end) + '（' + url.hostname + '）' : part);
                 anchor.href = url.href;
@@ -4682,6 +4707,12 @@
             }
           });
           return element;
+        }
+        const attachments = new Map();
+        for (const file of files || []) attachments.set(file.name, attachments.has(file.name) ? null : file);
+        function attachment(name, picture) {
+          const file = attachments.get(name);
+          return file && (!picture || /^image\/(?:png|jpeg|webp)$/.test(file.mime)) ? file : null;
         }
         const lines = text.replace(/\r\n?/g, '\n').split('\n');
         let block;
@@ -4697,11 +4728,11 @@
             block = null;
             continue;
           }
-          const picture = line.match(/^!\[([^\]\n]{1,250})\]\(([^/\\():\n]{1,240}\.(?:png|jpe?g|webp))\)\s*$/i);
+          const picture = line.match(/^\s*!\[([^\]\n]{1,300})\]\(([^/\\():\n]{1,251}\.(?:png|jpe?g|webp))\)\s*$/i);
           if (picture) {
             // Resolve by name only within this verified assistant message.
             // A streamed placeholder cannot contact storage before delivery.
-            const image = files?.find(f => f.name === picture[2] && /^image\/(?:png|jpeg|webp)$/.test(f.mime));
+            const image = attachment(picture[2], true);
             const illustration = node('figure', '', 'wb-illustration');
             if (image && !used.has(image.id) && used.size < 24) {
               used.add(image.id);
@@ -4979,6 +5010,61 @@
         liveReply = null;
       }
 
+      function showQuestion(reply, data, current) {
+        if (reply.questionId === data?.id) return;
+        reply.question?.remove();
+        reply.questionId = data?.id;
+        if (!data) return;
+        const form = reply.question = node('form', '', 'wb-question');
+        form.append(node('strong', data.blocking ? '请补充信息后继续' : '可以补充信息'),
+          node('small', '请勿填写密码或验证码。' + (data.blocking ? '' : '仅在本轮仍在等待时接收回答。')));
+        const fields = data.questions.map(q => {
+          const label = node('label', q.title);
+          const input = node('input');
+          input.autocomplete = 'off';
+          input.maxLength = 1000;
+          input.required = true;
+          input.placeholder = q.options.length ? '选择下方选项或直接填写' : '填写回答';
+          label.append(input);
+          form.append(label);
+          if (q.options.length) {
+            const choices = node('div');
+            for (const option of q.options) {
+              const value = typeof option === 'string' ? option : option.label;
+              const button = node('button', value);
+              button.type = 'button';
+              if (option.description) button.append(node('br'), node('small', option.description));
+              button.onclick = () => { input.value = value; input.focus(); };
+              choices.append(button);
+            }
+            form.append(choices);
+          }
+          return input;
+        });
+        const send = node('button', '提交回答'), status = node('small');
+        send.type = 'submit';
+        status.setAttribute('role', 'status');
+        form.append(send, status);
+        form.onsubmit = async event => {
+          event.preventDefault();
+          if (!current() || send.disabled || reply.questionId !== data.id) return;
+          const answers = fields.map(field => field.value.trim());
+          if (answers.includes('')) { fields[answers.indexOf('')].focus(); return; }
+          send.disabled = true;
+          try {
+            await request('questions/' + reply.requestId, jsonRequest('POST', { question_id: data.id, answers }));
+            if (current() && reply.questionId === data.id) form.remove();
+          } catch (error) {
+            status.textContent = error.status === 404 || error.status === 409
+              ? '这组问题已结束。' : '未能提交，请重试。';
+            send.disabled = false;
+          }
+        };
+        const follow = stream.scrollHeight - stream.clientHeight - stream.scrollTop < 16;
+        reply.entry.append(form);
+        if (follow) form.scrollIntoView({ block: 'nearest' });
+      }
+
       function pendingEntry(thread, reopening) {
         if (liveReply?.id === thread.id && liveReply.requestId === thread.request_id) return liveReply.entry;
         releaseLiveReply();
@@ -5007,7 +5093,7 @@
           // snapshot arrives at once, keep its first lines on screen.
           if (follow) stream.scrollTop = Math.min(stream.scrollHeight, Math.max(top, height - 48));
           updateLatest();
-        }, () => loadDetail('sync'));
+        }, () => loadDetail('sync'), data => showQuestion(reply, data, current));
         return entry;
       }
 

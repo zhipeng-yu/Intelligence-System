@@ -2,11 +2,25 @@
 
 更新于 2026-12-23
 
+## 原生 Codex 接入（本机验收，未切换）
+
+生产仍为下文的周额度版，Pages `a01a425f`、D1 至 0022、常驻计量处理器 `17484b8`。本次只提交源码与脱敏证据。原工作树含暂停任务，不能直接打包、运行迁移或从该目录切换服务。新处理器和旧 `--desktop` 分开选择，不自动降级、重派或双开。
+
+1. 依赖为当前 Windows、Conda base、pywin32、aiohttp、已注册且已签名的官方 Codex CLI 和 Primary Runtime。依赖版本和隔离边界见[实测报告](artifacts/workbench-native/report.md)。独立 LibreOffice 和官方 Word 预览验证见[准备步骤](tests/workbench_bench/native_compare.md)。更新官方程序后先重做本机回归。
+2. 离线演练用 `node tests/preview-server.mjs --workbench-demo --native-fixture --exit-on-stdin-close`，可加 `--fixture-question`。只监听回环，使用临时合成站和固定回包。另行授权真实测试后，可用 `python -B -X utf8 -m automation.workbench_native_login preview --login` 准备独立测试登录，改用 `--native-paid`。本次按用户要求使用现有官方登录的特例只在 tests 下提供，正式程序不支持借用桌面登录。不要输出或复制凭据。
+3. 生产另行确认后，从仅含正式提交的干净目录准备。先用 `python -B -X utf8 -m automation.workbench_native_login production` 检查专用登录，未就绪时加 `--login` 完成官方浏览器登录。正式目录为 `%LOCALAPPDATA%\LeduWorkbench\native`，不得加入个人配置、插件和会话。限制访问，预留每个聊天的工作区、原件、预览和临时副本空间。
+4. 获发布授权后仅对 0022 基线应用并登记 `0024_workbench_questions.sql`，不要应用暂停工作的 0023。先发布配套 Functions 和页面，核对旧处理器兼容。获切换确认后只在队列空闲时停旧处理器，以现有独立工作台身份运行 `python -B -X utf8 -m automation.workbench_worker --native --base-url https://ledu-school-archive.pages.dev`。核对真实模式、计量、8 路、默认型号和目录。正式测试另行确认。
+5. 回退时先停止接单，待队列空闲后停新程序，恢复原 `17484b8` 计量处理器与原启动方式。需要回退网页时用原周额度版发布包。新增表可保留，不清除聊天、附件、绑定或额度。新版恢复前会按用户、聊天、上一条已成功回执和版本数复核；不吻合时重新取得站内完整历史及原件，无法恢复的中间脚本不保证保留。
+
+网页只提交老师的原始要求和本站提供的文件索引。每轮从受控入口加载已核准的四项官方技能。执行器与官方账户进程分离，目录恢复前拒绝链接和启动配置。结束所有写入进程后再拷贝工作区，未交付的中间稿仅在原聊天中可继续使用。失效绑定定期按站内记录清理，工作器离线时不执行清理。生成图仅向本聊天本轮执行器临时授予只读权限，回执中的路径不用于宿主文件操作。删除、失败、授权撤回后不再用旧指针续跑。
+
+[九项能力、办公文件拒收修复与耗时](artifacts/workbench-native/report.md) · [逐题脱敏事件](artifacts/workbench-native/metrics.json) · [本机桌面](artifacts/school-archive-desktop.png) · [手机](artifacts/workbench-native/mobile.jpg)
+
 ## AI 工作台模型菜单（待发布）
 
 新版 `index.html` 仅保留模型与推理强度。首次发送、追问和重试都省略 `options`，沿用工具按需、年级不限、表达自动的默认行为。旧页面的请求仍由原接口校验。无需迁移数据库或切换处理器，正式站仍为下述周额度版本。
 
-本机合成账号在 1280px 和 390px 验证了菜单、键盘焦点、主导航、发送和追问。两条模拟回复分别保留当次型号和强度，无横向溢出或页面控制台报错。[桌面截图](artifacts/school-archive-desktop.png)使用演示模型。169 项 Node、218 项工作台 Python（另复跑指定 27 项）、4 项讲稿、22 项原有离线 Python、Functions 构建及全新本地 0001～0021 迁移和外键检查通过。
+本机合成账号在 1280px 和 390px 验证了菜单、键盘焦点、主导航、发送和追问。两条模拟回复分别保留当次型号和强度，无横向溢出或页面控制台报错。当时的截图使用演示模型，现已由本机原生固定回包截图替换。169 项 Node、218 项工作台 Python（另复跑指定 27 项）、4 项讲稿、22 项原有离线 Python、Functions 构建及全新本地 0001～0021 迁移和外键检查通过。
 
 ## 教师周额度（已发布）
 

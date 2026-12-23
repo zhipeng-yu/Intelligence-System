@@ -1,0 +1,294 @@
+"""Native protocol tests. No production, account files or external providers."""
+import base64
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import Mock, patch
+import uuid
+
+from automation.workbench_appserver import Rpc
+from automation.workbench_execution import TaskError
+from automation.workbench_native_session import command
+from automation.workbench_tools import History
+from automation.workbench_usage import Usage
+from tests.workbench_native_fixture import fixture, code, answer, Fixture
+
+
+def uid():
+    return str(uuid.uuid4())
+
+
+class Protocol(unittest.TestCase):
+    def setUp(self):
+        init = b'{"id":1,"result":{}}\n'
+        self.host = Mock(stdin=io.BytesIO(), stdout=io.BytesIO(init))
+        self.rpc = Rpc(self.host, lambda: False)
+        self.tid, self.turn = uid(), uid()
+        self.rpc.turn = self.tid, self.turn
+        self.request = dict(method="item/tool/requestUserInput", id=19, params=dict(
+            threadId=self.tid, turnId=self.turn, isBlocking=True,
+            questions=[dict(id="size", question="选择尺寸", options=[dict(label="A4")])]))
+
+    def response(self):
+        return json.loads(self.host.stdin.getvalue().splitlines()[-1])
+
+    def test_unchanged_catalog_and_native_tools(self):
+        args = str(command("codex", "logs"))
+        for key in ("model_catalog_json", "multi_agent", "use_responses_lite", "baseInstructions",
+                    "ephemeral", "isolatedDynamicTools", "dynamicTools", "outputSchema"):
+            self.assertNotIn(key, args)
+        self.assertIn('web_search="live"', args)
+
+    def test_teacher_not_default_answers_a_blocking_question(self):
+        self.rpc.poll_question = Mock(side_effect=[{"answers": None}, {"answers": ["A3"]}, {}])
+        self.rpc.respond(self.request)
+        self.assertEqual(self.response(), {"id": 19, "result": {"answers": {"size": {"answers": ["A3"]}}}})
+        first, second, close = [call.args[0] for call in self.rpc.poll_question.call_args_list]
+        self.assertEqual(first, second)
+        self.assertEqual(first["questions"], [{"title": "选择尺寸", "options": ["A4"]}])
+        self.assertEqual(close, dict(first, questions=[]))
+
+    def test_optional_question_does_not_stall_receipts(self):
+        opened, release = threading.Event(), threading.Event()
+
+        def poll(data):
+            opened.set()
+            release.wait(3)
+            return {"answers": ["A5"]}
+
+        self.rpc.poll_question = poll
+        self.request["params"]["isBlocking"] = False
+        self.rpc.respond(self.request)
+        self.assertTrue(opened.wait(2))
+        self.assertNotIn("result", self.response())
+        release.set()
+        for _ in range(100):
+            if "result" in self.response():
+                break
+            time.sleep(.01)
+        self.assertEqual(self.response()["result"]["answers"]["size"]["answers"], ["A5"])
+
+    def test_no_secret_foreign_or_host_request_forwarded(self):
+        self.rpc.poll_question = Mock()
+        params = self.request["params"]
+        for mismatch in ({"turnId": uid()}, {"threadId": uid()},
+                         {"questions": [dict(params["questions"][0], isSecret=True)]}):
+            self.rpc.respond(dict(self.request, params=dict(params, **mismatch)))
+            self.assertEqual(self.response()["result"], {"answers": {}})
+        for name, expected in [("permissions", {"permissions": {}, "scope": "turn"}),
+                               ("commandExecution", {"decision": "decline"}), ("fileChange", {"decision": "decline"})]:
+            self.rpc.respond(dict(self.request, method=f"item/{name}/requestApproval"))
+            self.assertEqual(self.response()["result"], expected)
+        self.rpc.respond(dict(self.request, method="account/chatgptAuthTokens/refresh"))
+        self.assertIn("error", self.response())
+        self.rpc.poll_question.assert_not_called()
+
+    def simulate(self, events, usage=None, baseline=0, images=None):
+        usage = usage or Usage()
+        def event(method, **data):
+            return dict(method=method, params={"threadId": self.tid, "turnId": self.turn, **data})
+        data = [event(name, **payload) for name, payload in events]
+        data.append(event("turn/completed", turn=dict(id=self.turn, status="completed")))
+        self.rpc.read = Mock(side_effect=data)
+        self.rpc.call = Mock(side_effect=[dict(turn=dict(id=self.turn)), *(images or [])])
+        return self.rpc.run(self.tid, dict(cwd="work"), [], "gpt-6.2-sol", "medium", baseline,
+                            usage, None, None, {}, lambda: None)
+
+    def test_cumulative_cost_missing_moderated_and_quota(self):
+        tokens = ("thread/tokenUsage/updated", dict(tokenUsage=dict(total=dict(totalTokens=155))))
+        usage = Usage()
+        self.assertEqual(self.simulate([tokens, tokens], usage, 120)[2], 155)
+        self.assertEqual(usage.snapshot()["tokens"], 35)
+        with self.assertRaises(TaskError):
+            self.simulate([("thread/tokenUsage/updated", dict(tokens[1], threadId=uid()))])
+        usage = Usage()
+        usage.budget(155)
+        with self.assertRaises(TaskError):
+            self.simulate([tokens], usage)
+        self.assertEqual(usage.snapshot()["tokens"], 155)
+        with self.assertRaises(ValueError):
+            self.simulate([tokens, ("item/completed", dict(item=dict(type="agentMessage", id="a",
+                moderation={"display": {"mode": "hide"}}, text="hidden")))])
+
+    def test_image_indirection_and_failed_revision(self):
+        image = dict(type="imageGeneration", status="completed", id="a", fileId="file_1")
+        tokens = ("thread/tokenUsage/updated", dict(tokenUsage=dict(total=dict(totalTokens=155))))
+        events = [tokens, ("item/completed", dict(item=image))]
+        data = base64.b64encode(png()).decode("ascii")
+        _, outputs, _ = self.simulate(events, images=[dict(url="data:image/png;base64," + data)])
+        self.assertEqual(outputs, [(None, png())])
+        usage = Usage()
+        events.append(("item/completed", dict(item=dict(image, status="failed"))))
+        self.assertEqual(self.simulate(events, usage)[1], [])
+        self.assertEqual(usage.snapshot()["images"], 1)
+
+
+def png():
+    from PIL import Image
+    with io.BytesIO() as s:
+        Image.new("RGB", (7, 5), "red").save(s, "PNG")
+        return s.getvalue()
+
+
+class Chat:
+    """One synthetic chat, using real bindings and an authoritative history."""
+    def __init__(self, executor):
+        self.executor = executor
+        self.home, self.scope = executor.home, uuid.uuid4().hex * 2
+        self.root = self.home.parents[1]
+        self.thread = uid()
+        self.rows, self.files, self.stream = [], {}, []
+        self.restart()
+
+    def restart(self):
+        self.executor.catalog = [dict(id="gpt-6.2-sol", efforts=["medium"])]
+        if not self.executor.ready(self.root):
+            raise RuntimeError
+
+    def binding(self):
+        return json.loads((self.executor.states / (self.scope + ".json")).read_bytes())
+
+    def submit(self, text, **kwargs):
+        job_id = uid()
+        self.rows.append(dict(id=job_id + "-user", role="user", content=text, files=[]))
+        latest = self.rows[-24:]
+        job = dict(thread_id=self.thread, id=job_id, native_scope=self.scope, native_files=len(self.files),
+                   messages=latest)
+        self.usage = Usage()
+        history = History(latest, "older" if len(self.rows) > 24 else None,
+                          lambda _: dict(messages=self.rows[:-24], next_cursor=None),
+                          lambda f, stream: stream.write(self.files[f["id"]]))
+        with tempfile.TemporaryDirectory(dir=self.root) as folder:
+            task = Path(folder)
+            (task / "out").mkdir()
+            result = self.executor.execute(
+                task, [dict(m, files=[]) for m in latest], lambda: False,
+                model="gpt-6.2-sol", effort="medium", history=history, usage=self.usage,
+                progress=lambda text, stage: self.stream.append(text),
+                job=job, verify=lambda: None, check=lambda entry: dict(keep=[entry["job_id"]]), **kwargs)
+            files = []
+            for name in result["files"]:
+                key = uid()
+                self.files[key] = (task / "out" / name).read_bytes()
+                files.append(dict(id=key, name=name, size=len(self.files[key]), mime="image/png"))
+            self.rows.append(dict(id=job_id + "-assistant", role="assistant", content=result["content"], files=files))
+        return result
+
+
+@unittest.skipUnless(os.name == "nt", "requires Windows Codex and its primary runtime")
+class SignedServers(unittest.TestCase):
+    def test_parent_child_isolation_and_metering(self):
+        seen = []
+        child_done = threading.Event()
+        def reply(req):
+            seen.append(req["model"])
+            last = req["input"][-1]
+            if len(seen) == 1:
+                return dict(type="function_call", id="fc_1", call_id="call_1", namespace="collaboration",
+                            name="spawn_agent", arguments=json.dumps(dict(task_name="unit", message="return OK")))
+            if len(seen) == 5:
+                return dict(type="function_call", id="fc_2", call_id="call_2", namespace="collaboration",
+                            name="followup_task", arguments=json.dumps(dict(target="unit", message="return OK again")))
+            if last["type"] == "agent_message":
+                return code('text(await tools.exec_command({cmd:"python -c \\"print(6*7)\\""}))')
+            if last["type"] == "custom_tool_call_output":
+                if "42" in str(last["output"]):
+                    child_done.set()
+                return answer("child-private")
+            child_done.wait(6)
+            time.sleep(.4)
+            return answer("parent-public")
+
+        with fixture(reply) as e:
+            chat = Chat(e)
+            self.assertEqual(chat.submit("Use a subagent")["content"], "parent-public")
+            self.assertTrue(child_done.is_set())
+            self.assertEqual(seen, ["gpt-6.2-sol"]*4)
+            self.assertNotIn("child-private", str(chat.stream))
+            self.assertIn("parent-public", chat.stream)
+            self.assertEqual(chat.usage.snapshot(), dict(tokens=600, images=0, complete=True))
+            state = chat.binding()
+            self.assertEqual(state["total"], 300)
+            self.assertEqual(list(state["agents"].values()), [300])
+            child_done.clear()
+            self.assertEqual(chat.submit("Follow up")["content"], "parent-public")
+            self.assertTrue(child_done.is_set())
+            self.assertEqual(chat.usage.snapshot(), dict(tokens=600, images=0, complete=True))
+            state = chat.binding()
+            self.assertEqual(state["total"], 600)
+            self.assertEqual(list(state["agents"].values()), [600])
+            e.forget(chat.root, state, lambda: False)
+            self.assertFalse((e.workspaces / chat.scope).exists())
+
+    def test_real_user_input_tool_preserves_option_descriptions_and_free_text(self):
+        sent = []
+        def respond(req):
+            last = req["input"][-1]
+            if last["type"] == "custom_tool_call_output":
+                return answer("confirmed" if "Wednesday" in str(last["output"]) else "missing")
+            return code('text(await tools.message_user__request_user_input({questions:[{id:"date",'
+                        'header:"Date",question:"Which date?",options:[{label:"Monday",description:"First day"},'
+                        '{label:"Tuesday",description:"Second day"}]}]}))')
+
+        def poll(data):
+            sent.append(data)
+            return {"answers": ["Wednesday"]}
+
+        with fixture(respond) as e:
+            self.assertEqual(Chat(e).submit("test", poll_question=poll)["content"], "confirmed")
+            self.assertEqual(sent[0]["questions"][0]["options"],
+                             [dict(label="Monday", description="First day"),
+                              dict(label="Tuesday", description="Second day")])
+            self.assertEqual(sent[1]["questions"], [])
+
+    def test_generated_images_do_not_choose_the_binding_or_prune_path(self):
+        with fixture(lambda _: answer("synthetic image receipt")) as e:
+            chat = Chat(e)
+            outside = chat.root / "sentinel.png"
+            outside.write_bytes(b"unchanged")
+            receipts = [(str(outside), png()), (None, png())]
+            run = Rpc.run
+            def with_images(*args):
+                _, _, total = run(*args)
+                if total == 150:
+                    return "Images", receipts, total
+                return "[v1](images/生成图片-1.png)", [(None, png())], total
+            with patch.object(Rpc, "run", with_images):
+                self.assertEqual(len(chat.submit("Generate")["files"]), 2)
+                original = chat.binding()
+                self.assertEqual(chat.submit("Revise")["files"], ["生成图片-1.png"])
+            saved = e.workspaces / chat.scope
+            self.assertEqual([p.name for p in saved.iterdir()], [chat.binding()["job_id"]])
+            self.assertNotEqual(original["job_id"], chat.binding()["job_id"])
+            self.assertEqual(len(list(saved.rglob("*.png"))), 3)
+            self.assertEqual(outside.read_bytes(), b"unchanged")
+
+    def test_fourteen_turns_restart_and_missing_rollout(self):
+        requests = []
+        def reply(req):
+            requests.append("first-canary" in str(req["input"]))
+            return answer(f"Reply {len(requests)}")
+        with fixture(reply) as e:
+            chat = Chat(e)
+            chat.submit("first-canary")
+            original = chat.binding()
+            for i in range(2, 15):
+                if i == 14:
+                    chat.executor = Fixture()
+                    chat.executor.port, chat.executor.home = e.port, e.home
+                    chat.restart()
+                self.assertEqual(chat.submit(str(i))["content"], f"Reply {i}")
+                self.assertEqual(chat.usage.snapshot()["tokens"], 150)
+                self.assertEqual(chat.binding()["codex"], original["codex"])
+            self.assertEqual(requests, [True]*14)
+            self.assertEqual(chat.binding()["total"], 2100)
+            chat.executor.rpc(chat.root, lambda: False, lambda rpc: rpc.call(
+                "thread/delete", threadId=original["codex"]))
+            self.assertEqual(chat.submit("cold")["content"], "Reply 15")
+            self.assertNotEqual(chat.binding()["codex"], original["codex"])
+            self.assertFalse(requests[-1])

@@ -130,6 +130,17 @@ test('Office containers match the declared document type and reject macros, acti
     const xml = '<Types><Override PartName="/' + path + '" ContentType="application/vnd.openxmlformats-officedocument.' + type + '"/></Types>';
     const parts = [['[Content_Types].xml', xml], [path, '<test/>']];
     const data = zip(parts);
+    // Native Office exporters can use the OPC default XML type for the main part.
+    const defaults = xml.replace('Override PartName="/' + path + '"', 'Default Extension="xml"');
+    const withDefaults = extra => zip([['[Content_Types].xml', defaults.replace('</Types>', extra + '</Types>')],
+      parts[1], ['ppt/embeddings/', '']]);
+    assert.equal((await check('原生.' + ext, withDefaults(''))).name, '原生.' + ext);
+    for (const conflict of ['<Override PartName="/' + path + '" ContentType="application/xml"/>',
+      '<Default Extension="xml" ContentType="application/xml"/>', '<!--macroEnabled-->']) {
+      assert.equal((await check('冲突.' + ext, withDefaults(conflict))).status, 400);
+    }
+    assert.equal((await check('错误.' + ext, zip([['[Content_Types].xml',
+      defaults.replace('Extension="xml"', 'Extension="rels"')], parts[1]]))).status, 400);
     assert.equal((await check('文档.' + ext, data)).name, '文档.' + ext);
     assert.equal((await check('文件.zip', zip([['文档.' + ext, data]]))).mime, 'application/zip');
     assert.equal((await check(ext === 'docx' ? '改名.xlsx' : '改名.docx', data)).status, 400);

@@ -1,6 +1,7 @@
 import { json, randomToken, sameSecret, sha256Hex } from '../../_shared.js';
 import { upload } from './_uploads.js';
 import { recordUsage } from './_quota.js';
+import { workerQuestion } from './_questions.js';
 import {
   attachments, bad, cleanup, download, expire, history, missing, missingProgressTable, offline, one, readBody,
   service, statement, storeFiles, uuid, validText
@@ -83,7 +84,33 @@ async function heartbeat(env, body, demo) {
   return json({ ok: true, parallel: capacity });
 }
 
-async function claim(env, { parallel = 1 }) {
+// Files are immutable and a chat can have only one unfinished job. Counting
+// through the saved turn detects removals even after a newer turn adds files.
+const nativeFileCount = `(SELECT count(*) FROM workbench_jobs older
+  JOIN workbench_files f ON f.job_id=older.id
+  WHERE older.thread_id=workbench_jobs.thread_id AND older.seq<=workbench_jobs.seq)`;
+const nativeScope = row => sha256Hex(JSON.stringify(['workbench/native', row.user_id, row.thread_id]));
+
+async function nativeCheck(db, { entries, retain_running }) {
+  if (!Array.isArray(entries) || entries.length > 32 || !entries.every(e =>
+    uuid(e?.thread_id) && uuid(e.job_id) && Number.isSafeInteger(e.files) && e.files >= 0 &&
+    typeof e.scope === 'string' && /^[a-f0-9]{64}$/.test(e.scope)) ||
+    new Set(entries.map(e => e.job_id)).size !== entries.length) return bad('会话核对清单无效。');
+  const { results } = await statement(db, `SELECT id, user_id, thread_id, status, ${nativeFileCount} AS files
+    FROM workbench_jobs WHERE status IN ('completed','running') AND id IN (SELECT value FROM json_each(?1))`,
+    JSON.stringify(entries.map(e => e.job_id))).all();
+  const jobs = new Map(results.map(row => [row.id, row]));
+  const keep = [];
+  for (const entry of entries) {
+    const row = jobs.get(entry.job_id);
+    if (row?.thread_id === entry.thread_id &&
+        (row.status === 'completed' ? row.files === entry.files : retain_running === true) &&
+        await nativeScope(row) === entry.scope) keep.push(row.id);
+  }
+  return json({ ok: true, keep });
+}
+
+async function claim(env, { parallel = 1, native = false }) {
   if (!CAPACITIES.includes(parallel)) return bad('并行任务数量无效。');
   const state = await service(env, { worker: true });
   if (!state.online) return offline();
@@ -111,8 +138,9 @@ async function claim(env, { parallel = 1 }) {
   const row = await one(db, `SELECT * FROM workbench_jobs WHERE status='running' AND lease_hash=?1`, hash);
   if (!row) return json({ job: null });
   const { messages, next_cursor } = await history(db, row.thread_id, row.seq + 1, CONTEXT_TURNS, true);
-  if (messages.at(-1)?.id !== row.id + '-user' ||
-      !await one(db, `SELECT 1 FROM workbench_jobs WHERE ${current}`, row.id, hash, Date.now())) return lost();
+  const active = await one(db, `SELECT ${native === true ? nativeFileCount : '1'} AS files
+    FROM workbench_jobs WHERE ${current}`, row.id, hash, Date.now());
+  if (!active || messages.at(-1)?.id !== row.id + '-user') return lost();
   // Parallel workers can fetch earlier versions on demand. A retry explicitly
   // asks to reuse the original inputs, so it keeps the eager download path.
   if (parallel > 1 && messages.at(-1).content !== '请按上一条要求重新处理，沿用当时的附件。') {
@@ -121,6 +149,8 @@ async function claim(env, { parallel = 1 }) {
     }
   }
   return json({ job: { id: row.id, lease, thread_id: row.thread_id, model: row.model, effort: row.effort, messages, next_cursor,
+    ...(native === true && { native_scope: await nativeScope(row), native_files: active.files }),
+    ...(native === true && env.WORKBENCH_DEMO === '1' && { native_request_id: row.request_id }),
     ...(row.turn_options && { options: JSON.parse(row.turn_options) }) } });
 }
 
@@ -246,8 +276,14 @@ export async function worker(context, parts) {
   if (request.method === 'GET' && parts.length === 2 && type === 'files' && uuid(id)) return workerFile(env, request, id);
   if (request.method !== 'POST' || parts.length !== 1) return missing();
   if (type === 'result') return result(env, await readBody(request, true));
+  if (type === 'question') {
+    // Ten questions, each with ten labelled descriptions, including JSON escapes.
+    const body = await readBody(request, false, 960000 + 8192);
+    return workerQuestion(env.DB, body, await identity(body.id, body.lease), current);
+  }
   if (type === 'progress') return progress(env.DB, await readBody(request, false, 360000 + 1024));
   if (type === 'heartbeat') return heartbeat(env, await readBody(request, false, 320 * 1024), demo);
+  if (type === 'native-check') return nativeCheck(env.DB, await readBody(request, false, 16 * 1024));
   const body = await readBody(request, false);
   if (type === 'claim') return claim(env, body);
   if (type === 'history') return priorMessages(env.DB, body);

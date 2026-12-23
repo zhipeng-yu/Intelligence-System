@@ -1,0 +1,2340 @@
+{
+  "model": "gpt-6.2-sol",
+  "effort": "medium",
+  "paired": 24,
+  "timing": {
+    "native": "submit-api-download",
+    "desktop": "turn"
+  },
+  "rows": [
+    {
+      "id": 1,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 167925,
+        "tools": [
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 312,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 895,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 405,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 1367,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 1327,
+            "status": "failed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 328,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "png"
+        ]
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 126847,
+        "totalMs": 130862,
+        "turnMs": null,
+        "tools": [
+          {
+            "name": "commandExecution",
+            "elapsed": 491,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 1083,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 2,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 348,
+            "status": "completed"
+          },
+          {
+            "name": "imageGeneration",
+            "elapsed": 26978,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": 5,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 1005,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 2,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 486,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 335,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 2852,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 2,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 423,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 502,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "png"
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 549883,
+        "tools": [
+          {
+            "name": "commandExecution",
+            "elapsed": 306,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 323,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 480,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 267,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 369,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 11174,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 327,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 11453,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 342,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 460,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 467,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 279,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 327,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 302,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 328,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 11980,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 9929,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 428,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 8450,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 3675,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 8502,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 428,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 9592,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 12101,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 362,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 9314,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 620,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "docx"
+        ]
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 426884,
+        "totalMs": 435400,
+        "turnMs": null,
+        "tools": [
+          {
+            "name": "commandExecution",
+            "elapsed": 412,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 415,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 457,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 301,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 1294,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 1301,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 320,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 1784,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 2425,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 6667,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 362,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 274,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 288,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 258,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 292,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 301,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 293,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 292,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 294,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 275,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 306,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 298,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 515,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 2907,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 2,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 262,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 259,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 399,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 5957,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 3117,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 2,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 606,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 8459,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 8588,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 9468,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 2,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "docx"
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 170647,
+        "tools": [
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 258,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 356,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 397,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 422,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 833,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 863,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "png"
+        ]
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 113565,
+        "totalMs": 117809,
+        "turnMs": null,
+        "tools": [
+          {
+            "name": "commandExecution",
+            "elapsed": 1692,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 428,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 419,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 2,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 785,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 1,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 429,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "png"
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 83563,
+        "tools": [
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 248,
+            "status": "completed"
+          },
+          {
+            "name": "imageGeneration",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 300,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "png"
+        ]
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 92041,
+        "totalMs": 95806,
+        "turnMs": null,
+        "tools": [
+          {
+            "name": "commandExecution",
+            "elapsed": 1318,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 392,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 353,
+            "status": "completed"
+          },
+          {
+            "name": "imageGeneration",
+            "elapsed": 39834,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 969,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 2,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 424,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "png"
+        ]
+      }
+    },
+    {
+      "id": 51,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 282137,
+        "tools": [
+          {
+            "name": "commandExecution",
+            "elapsed": 322,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 335,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 356,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 381,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 250,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 250,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 267,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 215,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 218,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 240,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 238,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 241,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 186,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 237,
+            "status": "completed"
+          },
+          {
+            "name": "mcpToolCall",
+            "elapsed": 13,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 747,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 802,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 818,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 853,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 840,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 911,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 944,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 1018,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 297,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 299,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 317,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 646,
+            "status": "failed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 10227,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 589,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 2825,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 2998,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 310,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 708,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 4284,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 5547,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 2133,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 6020,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "xlsx",
+          "pptx",
+          "docx",
+          "pdf"
+        ]
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 368793,
+        "totalMs": 379943,
+        "turnMs": null,
+        "tools": [
+          {
+            "name": "commandExecution",
+            "elapsed": 402,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 405,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 407,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 409,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 425,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 352,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 353,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 373,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 360,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 637,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 304,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 321,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 1925,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 386,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 487,
+            "status": "failed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": 8,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": 6,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 585,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 4757,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 452,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 592,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 533,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": 5,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 476,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 498,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 397,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 6776,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 744,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 364,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 2,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 1,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 1,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 1,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": 5,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 1027,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 4243,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 270,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 275,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 2,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 279,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 448,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 40383,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 326,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 425,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 2594,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 3894,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 1,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 281,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 299,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "docx",
+          "xlsx",
+          "pptx",
+          "pdf"
+        ]
+      },
+      "nativeFirstAttempt": {
+        "status": "failed",
+        "excluded": [
+          "未完成"
+        ],
+        "firstVisibleMs": 281649,
+        "totalMs": 380068,
+        "turnMs": null,
+        "tools": [
+          {
+            "name": "commandExecution",
+            "elapsed": 452,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 467,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 470,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 459,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 438,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 384,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 342,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 382,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 578,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 430,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 433,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 437,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 859,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 459,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 552,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 560,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 565,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 413,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 411,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 491,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 488,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 363,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 439,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 852,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 390,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 691,
+            "status": "failed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": 5,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 417,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 436,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 849,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": 4,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 1680,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 4194,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 724,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 4,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 1,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 2,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 2,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": 4,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 4002,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": 4,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 429,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 922,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 305,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 354,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 322,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": 4,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 4539,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 2,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 1,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 439,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 283,
+            "status": "completed"
+          }
+        ],
+        "formats": []
+      }
+    },
+    {
+      "id": 52,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 102194,
+        "tools": [
+          {
+            "name": "commandExecution",
+            "elapsed": 336,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 3430,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 6409,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 8967,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 5299,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 254,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "xlsx",
+          "pptx",
+          "docx",
+          "pdf"
+        ]
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 120511,
+        "totalMs": 129932,
+        "turnMs": null,
+        "tools": [
+          {
+            "name": "commandExecution",
+            "elapsed": 395,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 427,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 406,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 324,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 317,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 367,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": 7,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 7683,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 9570,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 686,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 2,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 2,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 1,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 418,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 686,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 364,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "docx",
+          "xlsx",
+          "pptx",
+          "pdf"
+        ]
+      }
+    },
+    {
+      "id": 53,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 83034,
+        "tools": [
+          {
+            "name": "commandExecution",
+            "elapsed": 213,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 176,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 5424,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 6708,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 10215,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 345,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "xlsx",
+          "pptx",
+          "docx",
+          "pdf"
+        ]
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 79138,
+        "totalMs": 87221,
+        "turnMs": null,
+        "tools": [
+          {
+            "name": "commandExecution",
+            "elapsed": 415,
+            "status": "completed"
+          },
+          {
+            "name": "fileChange",
+            "elapsed": 9,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 5398,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 6695,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 469,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 473,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 676,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "docx",
+          "xlsx",
+          "pptx",
+          "pdf"
+        ]
+      }
+    },
+    {
+      "id": 54,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 15963,
+        "tools": [
+          {
+            "name": "commandExecution",
+            "elapsed": 437,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "txt"
+        ]
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 13400,
+        "totalMs": 15291,
+        "turnMs": null,
+        "tools": [
+          {
+            "name": "commandExecution",
+            "elapsed": 444,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "txt"
+        ]
+      }
+    },
+    {
+      "id": 55,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 23494,
+        "tools": [
+          {
+            "name": "commandExecution",
+            "elapsed": 877,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 1079,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 1779,
+            "status": "failed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 5809,
+            "status": "completed"
+          }
+        ],
+        "formats": []
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 14570,
+        "totalMs": 16442,
+        "turnMs": null,
+        "tools": [
+          {
+            "name": "webSearch",
+            "elapsed": 5105,
+            "status": "completed"
+          }
+        ],
+        "formats": []
+      }
+    },
+    {
+      "id": 56,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 51700,
+        "tools": [
+          {
+            "name": "commandExecution",
+            "elapsed": 529,
+            "status": "completed"
+          },
+          {
+            "name": "imageGeneration",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 278,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "png"
+        ]
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 37669,
+        "totalMs": 39037,
+        "turnMs": null,
+        "tools": [
+          {
+            "name": "imageGeneration",
+            "elapsed": 23286,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "png"
+        ]
+      }
+    },
+    {
+      "id": 57,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 110419,
+        "tools": [
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "imageGeneration",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 1209,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": null,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 588,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "png"
+        ]
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 77965,
+        "totalMs": 79627,
+        "turnMs": null,
+        "tools": [
+          {
+            "name": "commandExecution",
+            "elapsed": 420,
+            "status": "completed"
+          },
+          {
+            "name": "commandExecution",
+            "elapsed": 444,
+            "status": "completed"
+          },
+          {
+            "name": "imageView",
+            "elapsed": 1,
+            "status": "completed"
+          },
+          {
+            "name": "imageGeneration",
+            "elapsed": 51103,
+            "status": "completed"
+          }
+        ],
+        "formats": [
+          "png"
+        ]
+      }
+    },
+    {
+      "id": 58,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 4347,
+        "tools": [],
+        "formats": []
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 5623,
+        "totalMs": 5902,
+        "turnMs": null,
+        "tools": [],
+        "formats": []
+      }
+    },
+    {
+      "id": 59,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 3423,
+        "tools": [],
+        "formats": []
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 5336,
+        "totalMs": 5342,
+        "turnMs": null,
+        "tools": [],
+        "formats": []
+      }
+    },
+    {
+      "id": 60,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 2938,
+        "tools": [],
+        "formats": []
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 5869,
+        "totalMs": 5873,
+        "turnMs": null,
+        "tools": [],
+        "formats": []
+      }
+    },
+    {
+      "id": 61,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 2910,
+        "tools": [],
+        "formats": []
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 5625,
+        "totalMs": 5905,
+        "turnMs": null,
+        "tools": [],
+        "formats": []
+      }
+    },
+    {
+      "id": 62,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 2818,
+        "tools": [],
+        "formats": []
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 5405,
+        "totalMs": 5687,
+        "turnMs": null,
+        "tools": [],
+        "formats": []
+      }
+    },
+    {
+      "id": 63,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 3327,
+        "tools": [],
+        "formats": []
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 6211,
+        "totalMs": 7015,
+        "turnMs": null,
+        "tools": [],
+        "formats": []
+      }
+    },
+    {
+      "id": 64,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 2949,
+        "tools": [],
+        "formats": []
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 5297,
+        "totalMs": 5586,
+        "turnMs": null,
+        "tools": [],
+        "formats": []
+      }
+    },
+    {
+      "id": 65,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 3213,
+        "tools": [],
+        "formats": []
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 6014,
+        "totalMs": 6297,
+        "turnMs": null,
+        "tools": [],
+        "formats": []
+      }
+    },
+    {
+      "id": 66,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 4003,
+        "tools": [],
+        "formats": []
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 5980,
+        "totalMs": 6281,
+        "turnMs": null,
+        "tools": [],
+        "formats": []
+      }
+    },
+    {
+      "id": 67,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 3716,
+        "tools": [],
+        "formats": []
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 6490,
+        "totalMs": 6767,
+        "turnMs": null,
+        "tools": [],
+        "formats": []
+      }
+    },
+    {
+      "id": 68,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 2983,
+        "tools": [],
+        "formats": []
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 6923,
+        "totalMs": 7199,
+        "turnMs": null,
+        "tools": [],
+        "formats": []
+      }
+    },
+    {
+      "id": 69,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 3066,
+        "tools": [],
+        "formats": []
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 5753,
+        "totalMs": 6041,
+        "turnMs": null,
+        "tools": [],
+        "formats": []
+      }
+    },
+    {
+      "id": 70,
+      "paired": true,
+      "desktop": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 2772,
+        "tools": [],
+        "formats": []
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 6162,
+        "totalMs": 6165,
+        "turnMs": null,
+        "tools": [],
+        "formats": []
+      }
+    },
+    {
+      "id": 71,
+      "paired": false,
+      "desktop": {
+        "status": "completed",
+        "excluded": [
+          "重启未确认"
+        ],
+        "firstVisibleMs": null,
+        "totalMs": null,
+        "turnMs": 4537,
+        "tools": [],
+        "formats": []
+      },
+      "native": {
+        "status": "completed",
+        "excluded": [],
+        "firstVisibleMs": 7309,
+        "totalMs": 7889,
+        "turnMs": null,
+        "tools": [],
+        "formats": []
+      }
+    }
+  ]
+}

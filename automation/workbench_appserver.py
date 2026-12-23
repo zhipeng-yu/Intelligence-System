@@ -1,0 +1,373 @@
+"""A single native turn over the signed Codex App Server stdio protocol."""
+from __future__ import annotations
+
+import threading
+from collections import deque
+import json
+from pathlib import Path
+import re
+import time
+from urllib.parse import unquote, urlsplit
+import uuid
+
+from .workbench_execution import Cancelled, ExecutorOffline, TaskError
+from .workbench_native_images import decode
+
+STAGES = {"commandExecution": "正在计算", "fileChange": "正在制作文件",
+          "webSearch": "正在查找资料", "imageView": "正在阅读附件",
+          "imageGeneration": "正在生成图片", "contextCompaction": "正在处理"}
+QUOTA = "本周额度不足，处理已停止。已上报的用量会计入本周。"
+ENVIRONMENT = "ledu"
+
+
+def identifier(value):
+    if str(uuid.UUID(value)) != value:
+        raise ValueError
+    return value
+
+
+class MissingThread(Exception):
+    """The signed server positively reported that it has no saved rollout."""
+
+
+class Rpc:
+    def __init__(self, child, cancelled):
+        self.child = child
+        self.cancelled = cancelled
+        self.number = 0
+        self.remaining = 512 * 1024 * 1024
+        self.pending = deque()
+        self.active = False
+        self.questions = []
+        self.poll_question = None
+        self.turn = None
+        self.finished = threading.Event()
+        self.writing = threading.Lock()
+        self.call("initialize", clientInfo={"name": "ledu_workbench", "version": "2.0.0"},
+                  capabilities={"experimentalApi": True})
+        self.send({"method": "initialized"})
+
+    def send(self, message):
+        if self.cancelled():
+            raise Cancelled
+        with self.writing:
+            self.child.stdin.write(json.dumps(message, ensure_ascii=False).encode() + b"\n")
+            self.child.stdin.flush()
+
+    def ask(self, event):
+        params = event["params"]
+        group = (params["threadId"], params["turnId"])
+        questions = params["questions"]
+        if (group != self.turn or not questions or any(q.get("isSecret") for q in questions)
+                or self.poll_question is None):
+            self.send({"id": event["id"], "result": {"answers": {}}})
+            return
+        blocking = params["isBlocking"]
+        query = dict(question_id=str(uuid.uuid4()), blocking=blocking, questions=[
+            {"title": q["question"], "options": [{"label": o["label"], "description": o["description"]}
+                      if o.get("description") else o["label"] for o in q.get("options") or []]}
+            for q in questions])
+        wait_ms = params.get("autoResolutionMs") or 0
+        deadline = time.monotonic() + wait_ms / 1000 if wait_ms > 0 and not blocking else None
+
+        def relay():
+            answers = {}
+            try:
+                while not self.finished.is_set() and not self.cancelled():
+                    if deadline and time.monotonic() >= deadline:
+                        break
+                    response = self.poll_question(query)
+                    values = response.get("answers")
+                    if values is not None:
+                        if (len(values) != len(questions)
+                                or not all(isinstance(v, str) and v.strip() for v in values)):
+                            raise ValueError
+                        answers = {q["id"]: {"answers": [v]} for q, v in zip(questions, values)}
+                        break
+                    self.finished.wait(0.8)
+            except Exception:
+                if blocking:
+                    raise TaskError("未能收到补充信息，请在下一条消息里补充。") from None
+            finally:
+                if not self.finished.is_set() and not self.cancelled():
+                    try:
+                        self.poll_question(dict(query, questions=[]))
+                    except Exception:
+                        pass
+            if not self.finished.is_set() and not self.cancelled():
+                self.send({"id": event["id"], "result": {"answers": answers}})
+
+        if blocking:
+            relay()
+        else:
+            # Other server events keep flowing while the teacher considers
+            # an optional question. A turn ending closes its polling loop.
+            def optional():
+                try:
+                    relay()
+                except (OSError, ValueError, Cancelled):
+                    pass
+            threading.Thread(target=optional, daemon=True).start()
+
+    def read(self):
+        line = self.child.stdout.readline(min(self.remaining, 96 * 1024 * 1024))
+        self.remaining -= len(line)
+        if not line.endswith(b"\n"):
+            raise ValueError
+        event = json.loads(line)
+        method = event.get("method")
+        if method == "account/updated" and event["params"].get("authMode") is None:
+            raise ExecutorOffline
+        if method == "thread/environment/disconnected" and event["params"].get("environmentId") == ENVIRONMENT:
+            raise ValueError
+        if method == "model/rerouted":
+            raise ValueError
+        if method and "id" in event:
+            self.respond(event)
+            return {}
+        return event
+
+    def respond(self, event):
+        method, params = event["method"], event["params"]
+        if method == "item/tool/requestUserInput":
+            return self.ask(event)
+        elif method in ("item/commandExecution/requestApproval", "item/fileChange/requestApproval"):
+            result = {"decision": "decline"}
+        elif method == "item/permissions/requestApproval":
+            result = {"permissions": {}, "scope": "turn"}
+        elif method in ("execCommandApproval", "applyPatchApproval"):
+            result = {"decision": "denied"}
+        else:
+            # Client-side tool, credential, OAuth and attestation requests
+            # are never forwarded to either the host or a teacher.
+            self.send({"id": event["id"], "error": {"code": -32601, "message": "Unsupported"}})
+            return
+        self.send({"id": event["id"], "result": result})
+
+    def question(self, title, options):
+        text = "\n".join([title, *("- " + choice for choice in options or [])])
+        if title.strip() and text not in self.questions:
+            self.questions.append(text)
+
+    def call(self, method, **params):
+        self.number += 1
+        self.send({"id": self.number, "method": method, "params": params})
+        while True:
+            event = self.read()
+            if event.get("id") == self.number:
+                if "error" in event:
+                    error = event["error"]
+                    if (method in ("thread/resume", "thread/delete") and error["code"] == -32600
+                            and error["message"] == "no rollout found for thread id " + params["threadId"]):
+                        raise MissingThread
+                    raise ValueError
+                return event["result"]
+            # Resolving a new child or reading an image can interleave with
+            # another thread's usage or completion, even before turn/start returns.
+            if self.active and event.get("method") in (
+                    "item/started", "item/agentMessage/delta", "item/completed", "turn/started",
+                    "turn/completed", "thread/tokenUsage/updated", "thread/settings/updated"):
+                self.pending.append(event)
+
+    def login(self, check_limits=False):
+        account = self.call("account/read", refreshToken=False)["account"]
+        if not account or account.get("type") != "chatgpt":
+            raise ExecutorOffline
+        if check_limits:
+            limits = self.call("account/rateLimits/read")["rateLimits"]
+            if limits.get("rateLimitReachedType") or limits.get("spendControlReached"):
+                raise ExecutorOffline
+        return True
+
+    def open(self, connection, root, home, provider, model, effort, previous):
+        self.call("environment/add", environmentId=ENVIRONMENT, **connection)
+        info = self.call("environment/info", environmentId=ENVIRONMENT)
+        uri = urlsplit(info["cwd"])
+        if (uri.scheme != "file" or uri.netloc or Path(unquote(uri.path).lstrip("/")) != root
+                or self.call("environment/status", environmentId=ENVIRONMENT)["status"] != "ready"):
+            raise ExecutorOffline
+        env = {"environmentId": ENVIRONMENT, "cwd": str(root), "runtimeWorkspaceRoots": [str(root)]}
+        opts = dict(model=model, modelProvider=provider, useSearchMcp=False,
+                    cwd=str(root), runtimeWorkspaceRoots=[str(root)],
+                    approvalPolicy="never", sandbox="read-only")
+        if effort != "default":
+            opts["config"] = {"model_reasoning_effort": effort}
+        if previous:
+            result = self.call("thread/resume", threadId=identifier(previous["codex"]),
+                               excludeTurns=True, **opts)
+        else:
+            result = self.call("thread/start", environments=[env], allowProviderModelFallback=False, **opts)
+        thread = result["thread"]
+        tid = identifier(thread["id"])
+        # On resume this build also lists its inactive local environment.
+        # No tool may run until turn/start replaces the whole selection with
+        # the single, authenticated, networkless exec-server.
+        if (thread["ephemeral"] is not False or result.get("isolatedDynamicTools")
+                or not Path(thread["path"].removeprefix("\\\\?\\")).is_relative_to(home / "sessions")
+                or thread["parentThreadId"] or thread["forkedFromId"]
+                or thread["status"]["type"] != "idle"
+                or result["instructionSources"] or result["approvalPolicy"] != "never"
+                or result["sandbox"] != {"type": "readOnly", "networkAccess": False}
+                or result["modelProvider"] != provider or result["model"] != model
+                or effort != "default" and result["reasoningEffort"] != effort
+                or not previous and (thread["environments"] != [env] or thread["turns"])
+                or previous and (tid != previous["codex"] or not any(
+                    e["environmentId"] == ENVIRONMENT for e in thread["environments"]))):
+            raise ExecutorOffline
+        if previous:
+            self.call("thread/settings/update", threadId=tid, environments=[env])
+            selected = self.call("thread/read", threadId=tid, includeTurns=False)["thread"]
+            if selected["id"] != tid or selected["environments"] != [env]:
+                raise ExecutorOffline
+        return tid, env
+
+    def run(self, tid, env, inputs, model, effort, baseline, usage, progress, observe,
+            agents, checkpoint):
+        if usage.exhausted():
+            raise TaskError(QUOTA)
+        self.active = True
+        meters = {tid: usage.begin()}
+        before = {tid: baseline, **agents}
+        totals = before.copy()
+        live = {}
+
+        def register_child(child):
+            if child in meters:
+                return
+            info = self.call("thread/read", threadId=identifier(child), includeTurns=False)["thread"]
+            if (info["id"] != child or info["parentThreadId"] not in before
+                    or info["sessionId"] != tid or info["environments"] != [env]):
+                raise ValueError
+            meters[child] = usage.begin()
+            if child not in agents:
+                agents[child] = totals[child] = before[child] = 0
+                checkpoint()
+
+        started = time.monotonic()
+        # This policy delegates to the already running LPAC. It is never used
+        # for a local thread, a disconnected executor or an inherited selection.
+        turn = self.call("turn/start", threadId=tid, input=inputs, model=model,
+                         environments=[env], sandboxPolicy={"type": "externalSandbox",
+                         "networkAccess": "restricted"}, approvalPolicy="never",
+                         **({"effort": effort} if effort != "default" else {}))
+        turn_id = identifier(turn["turn"]["id"])
+        final, public, draft = None, None, ""
+        self.turn = tid, turn_id
+        live[tid] = turn_id
+        images = []
+        timings = {}
+
+        while True:
+            event = self.pending.popleft() if self.pending else self.read()
+            method, data = event.get("method"), event.get("params", {})
+            sender = data.get("threadId")
+            if method == "turn/started" and sender in agents and sender not in meters:
+                register_child(sender)
+            if sender not in meters:
+                continue
+            main = sender == tid
+            if method == "thread/settings/updated":
+                settings = data["threadSettings"]
+                if (settings["environments"] != [env] or main and (settings["model"] != model
+                        or effort != "default" and settings["effort"] != effort)):
+                    raise ValueError
+            if not main and method == "turn/started":
+                live[sender] = identifier(data["turn"]["id"])
+                usage.begin(meters[sender])
+            if method == "turn/completed":
+                if not main:
+                    if data["turn"]["id"] == live.get(sender):
+                        del live[sender]
+                    continue
+                done = data["turn"]
+                if done["id"] != turn_id:
+                    continue
+                if done.get("error") or done["status"] != "completed":
+                    if (done.get("error") or {}).get("codexErrorInfo") in ("unauthorized", "usageLimitExceeded"):
+                        raise ExecutorOffline
+                    raise ValueError
+                if totals[tid] <= baseline:
+                    raise TaskError("本次未收到模型用量，暂时无法确认结果，请联系管理员。")
+                # The signed server may finish the parent before background
+                # work. Preserve every receipt, flag any interrupted totals.
+                for child in live.keys() - {tid}:
+                    usage.begin(meters[child])
+                break
+            if sender not in live or data.get("turnId") != live[sender]:
+                continue
+            if method == "thread/tokenUsage/updated":
+                count = data["tokenUsage"]["total"]["totalTokens"]
+                if type(count) is not int or count < totals[sender] or count > (1 << 53) - 1:
+                    raise ValueError
+                totals[sender] = count
+                if not main:
+                    agents[sender] = count
+                usage.record(meters[sender], count - before[sender])
+                if usage.exhausted() and final is None:
+                    raise TaskError(QUOTA)
+            elif method == "item/agentMessage/delta":
+                if main and public and data["itemId"] == public and len(draft) < 60000:
+                    draft += data["delta"][:60000-len(draft)]
+                    if progress:
+                        progress(public_text(draft, Path(env["cwd"]), partial=True), "正在回答")
+            elif method in ("item/started", "item/completed"):
+                item = data["item"]
+                kind, key = item["type"], item["id"]
+                opening = method == "item/started"
+                if kind == "subAgentActivity" and item["kind"] == "started":
+                    register_child(item["agentThreadId"])
+                elif kind == "collabAgentToolCall" and item["tool"] == "spawnAgent":
+                    for child in item["receiverThreadIds"]:
+                        register_child(child)
+                if main and kind == "agentMessage":
+                    moderation = item.get("moderation") or {}
+                    if moderation.get("moderated") or (moderation.get("display") or {}).get("mode") in ("hide", "block"):
+                        if progress:
+                            progress("", "正在处理")
+                        raise ValueError
+                    if not opening:
+                        for q in item.get("questions") or []:
+                            self.question(q["title"], q.get("options"))
+                    public = key if opening and item.get("phase") == "final_answer" else None
+                    if not opening and item.get("phase") in ("final_answer", None):
+                        if final is not None or len(item["text"]) > 60000:
+                            raise ValueError
+                        final = item["text"]
+                elif kind in STAGES:
+                    if opening:
+                        timings[key] = time.monotonic()
+                        if progress:
+                            progress("", STAGES[kind])
+                    else:
+                        if observe:
+                            observe({"event": "tool_done", "name": kind,
+                                     "elapsed": round(1000 * (time.monotonic() - timings.pop(key, started))),
+                                     "status": item.get("status", "completed")})
+                        if kind == "imageGeneration":
+                            if item.get("status") != "completed" or item.get("failure"):
+                                if main:
+                                    images.clear()
+                            else:
+                                if main:
+                                    images.append(item)
+                                usage.image()
+
+        result = []
+        for item in images:
+            b64 = item.get("result")
+            if not b64:
+                image = self.call("thread/images/read", threadId=tid, turnId=turn_id, itemId=item["id"], index=0)
+                b64 = image.get("result") or image.get("url")
+            result.append((item.get("savedPath"), decode(b64)))
+        parts = [final] if final else []
+        parts.extend(q for q in self.questions if q.splitlines()[0] not in (final or ""))
+        return "\n\n".join(parts), result, totals[tid]
+
+
+def public_text(text, root, partial=False):
+    for prefix in (str(root), root.as_posix()):
+        text = text.replace(prefix + "\\", "").replace(prefix + "/", "")
+    # Avoid exposing a half-streamed absolute path or local Markdown target.
+    if partial:
+        text = re.split(r"(?i)(?:[a-z]:[\\/]|file:///|sandbox:)", text, maxsplit=1)[0]
+    return re.sub(r"(?i)[a-z]:[\\/]users[\\/][^\\/\r\n]+[\\/]", "~/", text)

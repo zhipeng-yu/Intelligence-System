@@ -2,6 +2,7 @@ import { json } from '../../_shared.js';
 import { EXTENSIONS } from './_files.js';
 import { upload } from './_uploads.js';
 import { exhausted, quota } from './_quota.js';
+import { missingQuestionsTable, teacherAnswer } from './_questions.js';
 import {
   MAX_BYTES, MAX_FILES, active, attachments, bad, cleanup, download, expire, history,
   iso, missing, missingProgressTable, offline, one, readBody, service, statement, storeFiles, uuid, validText
@@ -110,12 +111,22 @@ async function progress(db, userId, threadId, url) {
   const match = ' WHERE j.user_id=?1 AND j.request_id=?2 AND j.thread_id=?3';
   const keys = [userId, requestId, threadId];
   const now = Date.now();
+  // A request for teacher input can arrive or close between text revisions.
+  // A pending optional prompt must not hide a blocking one.
+  const snapshot = async questions => one(db, `SELECT j.status,j.lease_until,j.created_ms,p.revision,p.stage,
+    CASE WHEN p.revision>?4 THEN p.text END AS text
+    ${questions ? ',q.question_id,q.questions,q.blocking' : ''}
+    FROM workbench_jobs j LEFT JOIN workbench_progress p ON p.job_id=j.id AND j.status='running'
+    AND j.lease_until>?5
+    ${questions ? `LEFT JOIN workbench_questions q ON q.job_id=j.id AND j.status='running'
+      AND j.lease_until>?5 AND q.questions IS NOT NULL AND q.answers IS NULL` : ''}
+    ${match} ${questions ? 'ORDER BY q.blocking DESC,q.rowid LIMIT 1' : ''}`, ...keys, Number(after), now);
   let row;
   try {
-    row = await one(db, `SELECT j.status,j.lease_until,j.created_ms,p.revision,p.stage,
-      CASE WHEN p.revision>?4 THEN p.text END AS text
-      FROM workbench_jobs j LEFT JOIN workbench_progress p ON p.job_id=j.id AND j.status='running'
-      AND j.lease_until>?5` + match, ...keys, Number(after), now);
+    row = await snapshot(true).catch(error => {
+      if (!missingQuestionsTable(error)) throw error;
+      return snapshot(false);
+    });
   } catch (error) {
     if (!missingProgressTable(error)) throw error;
     row = await one(db, 'SELECT j.status,j.lease_until,j.created_ms FROM workbench_jobs j' + match, ...keys);
@@ -128,6 +139,7 @@ async function progress(db, userId, threadId, url) {
   }
   if (!row) return missing();
   return json({ request_id: requestId, status: publicStatus(row.status), revision: row.revision ?? 0,
+    ...(row.question_id && { question: { id: row.question_id, questions: JSON.parse(row.questions), blocking: !!row.blocking } }),
     ...(row.text != null && { text: row.text, stage: row.stage }) });
 }
 
@@ -273,6 +285,7 @@ export async function teacher(context, user, parts) {
   }
   if (request.headers.get('X-Workbench-User') !== userId) return bad('登录账号已变更，请刷新页面。', 403);
   if (poll) return progress(db, userId, id, url);
+  if (request.method === 'POST' && type === 'questions' && id) return teacherAnswer(db, userId, id, request);
   if (type === 'uploads') return upload(context, parts, userId);
   if (type === 'projects') return project(db, userId, request, id);
   if (request.method === 'PATCH' && type === 'threads' && id) return editThread(db, userId, id, request);

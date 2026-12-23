@@ -1,0 +1,329 @@
+"""Persistent Codex threads, persistent workspaces with fresh isolated execution, lease-scoped files."""
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import shutil
+import tempfile
+import threading
+import time
+
+from .workbench_appserver import MissingThread, Rpc, identifier, public_text
+from .workbench_bridge import bridge
+from .workbench_container import container
+from .workbench_desktop import WORKBENCH_DEFAULT, MODEL_ERROR, cli_environment, installed_cli
+from .workbench_execution import (
+    Cancelled, ExecutorOffline, TaskError, TIMEOUT,
+    contain_windows_process, helper, resolve_options,
+)
+from .workbench_models import discover, exchange
+from .workbench_native_files import collect
+from .workbench_native_inputs import inputs
+from .workbench_native_images import image_access, remove_images, store_images
+from .workbench_official_skills import register
+from .workbench_workspace import restore, save_workspace, safe_info
+
+
+def dedicated_home():
+    return Path(os.environ["LOCALAPPDATA"]) / "LeduWorkbench" / "native" / "codex"
+
+
+def check_home(home):
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if (home.resolve() != home or home == Path.home() / ".codex"
+            or any((home / name).exists() for name in
+                   ("config.toml", "AGENTS.md", "AGENTS.override.md", "hooks.json"))):
+        raise ExecutorOffline
+
+
+def command(cli, cwd, provider="openai"):
+    # Do not load local MCP, credentials, plugins, memories, personal skills
+    # or desktop control. Keep native code mode, shell, patch and view_image.
+    # With goals enabled this CLI starts additional turns after turn/completed,
+    # outside the teacher's current lease and cumulative usage snapshot.
+    disabled = ("goals hooks memories apps plugins remote_plugin browser_use browser_use_external "
+                "browser_use_full_cdp_access computer_use in_app_browser in_app_local_automation "
+                "external_agent_memory_import shell_snapshot shell_snapshot_v2 "
+                "skill_mcp_dependency_install").split()
+    settings = {
+        "model_provider": provider, "analytics.enabled": False, "history.persistence": "none",
+        "project_doc_max_bytes": 0, "skills.bundled.enabled": False,
+        "features.skip_host_skill_discovery": True, "features.image_generation": True,
+        "features.default_mode_request_user_input": True,
+        "web_search": "live", **{"features." + name: False for name in disabled},
+    }
+    args = [str(cli), "app-server", "--stdio", "--log-dir", str(cwd), "--strict-config"]
+    for key, value in settings.items():
+        args.extend(("-c", key + "=" + json.dumps(value, ensure_ascii=False)))
+    return args + ["-c", "mcp_servers={}", "-c", "plugins={}"]
+
+
+def save(path, data):
+    temporary = path.with_suffix(".tmp")
+    with temporary.open("w", encoding="utf8") as stream:
+        json.dump(data, stream, separators=(",", ":"))
+    temporary.replace(path)
+
+
+def prune(directory, keep=None):
+    # Only host-created copies below this scope. Never follow a reparse point.
+    if not directory.exists():
+        return
+    if (not re.fullmatch("[0-9a-f]{64}", directory.name)
+            or not stat.S_ISDIR(safe_info(directory).st_mode)):
+        raise ValueError
+    for child in directory.iterdir():
+        if child != keep:
+            identifier(child.name)
+            if not stat.S_ISDIR(safe_info(child).st_mode):
+                raise ValueError
+            shutil.rmtree(child)
+    if not keep:
+        directory.rmdir()
+
+
+class Native:
+    demo = False
+    uses_native = uses_history = uses_progress = uses_usage = True
+    provider = "openai"
+
+    def __init__(self, *, observe=None):
+        self.cli = installed_cli()
+        self.home = dedicated_home()
+        self.catalog = []
+        self.observe = observe
+        self.storage = None
+        self.busy = set()
+        self.lock = threading.Lock()
+
+    @property
+    def states(self):
+        return (self.storage or self.home.parent) / "bindings"
+
+    @property
+    def workspaces(self):
+        return self.states.parent / "workspaces"
+
+    @property
+    def server_home(self):
+        return self.home
+
+    def register(self, rpc, root):
+        register(rpc, self.cli, root)
+
+    def guard(self, rpc, tid):
+        status = rpc.call("mcpServerStatus/list", threadId=tid, detail="toolsAndAuthOnly")
+        if status.get("nextCursor") or any(s.get("runtimeStatus") != "disabled" or s["tools"]
+                                           for s in status["data"]):
+            raise ValueError
+
+    def image_scope(self, tid, child):
+        return image_access(self.home, tid, child)
+
+    def recorder(self, job):
+        return self.observe
+
+    def available(self):
+        return self.cli.is_file()
+
+    def ready(self, root):
+        check_home(self.home)
+        for directory in (self.states, self.workspaces):
+            directory.mkdir(exist_ok=True, parents=True, mode=0o700)
+            if not stat.S_ISDIR(safe_info(directory).st_mode):
+                return False
+        with tempfile.TemporaryDirectory(prefix="job-", dir=root) as folder:
+            task = Path(folder)
+            # Readiness is a real LPAC and exec-server handshake, no paid turn.
+            work = task / "work"
+            work.mkdir()
+            with container(self.cli, work) as child, bridge(child) as connection:
+                def probe(rpc):
+                    self.register(rpc, work)
+                    rpc.call("environment/add", environmentId="ledu", **connection)
+                    rpc.call("environment/info", environmentId="ledu")
+                    return rpc.call("environment/status", environmentId="ledu")["status"] == "ready"
+                return (self.rpc(task, lambda: False, probe, 30)
+                        and helper(task, {"action": "check"}, lambda: False).get("ok") is True)
+
+    def launch(self, task):
+        check_home(self.home)
+        env = cli_environment(task)
+        env["CODEX_HOME"] = str(self.home)
+        return command(self.cli, task, self.provider), env
+
+    def rpc(self, task, cancelled, fn, timeout=28*60):
+        args, env = self.launch(task)
+
+        def handle(child):
+            rpc = Rpc(child, cancelled)
+            try:
+                return fn(rpc)
+            except (TaskError, Cancelled, MissingThread) as error:
+                return error
+            finally:
+                rpc.finished.set()
+
+        reply = exchange(args, task, env, cancelled, timeout, handle, contain=contain_windows_process)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    def authenticate(self, rpc, check_limits=False):
+        return rpc.login(check_limits)
+
+    def refresh_models(self, root, cancelled):
+        with tempfile.TemporaryDirectory(prefix="job-", dir=root) as folder:
+            task = Path(folder)
+            self.rpc(task, cancelled, lambda rpc: self.authenticate(rpc, True), 45)
+            args, env = self.launch(task)
+            rows = discover(args, task, env, cancelled, contain=contain_windows_process)
+        model, effort = WORKBENCH_DEFAULT
+        for row in rows:
+            row["is_default"] = row["id"] == model and effort in row["efforts"]
+            if row["is_default"]:
+                row["default_effort"] = effort
+        if not any(row["is_default"] for row in rows):
+            raise ExecutorOffline
+        self.catalog = rows
+
+    def forget(self, task, state, cancelled):
+        prune(self.workspaces / state["scope"])
+        def remove(rpc):
+            for tid in [*reversed(state.get("agents", {})), state["codex"]]:
+                with contextlib.suppress(MissingThread):
+                    rpc.call("thread/delete", threadId=identifier(tid))
+                remove_images(self.home, tid)
+            return True
+        self.rpc(task, cancelled, remove, 45)
+
+    @contextlib.contextmanager
+    def exclusive(self, scope):
+        if not re.fullmatch("[0-9a-f]{64}", scope):
+            raise ValueError
+        with self.lock:
+            if scope in self.busy:
+                raise ValueError
+            self.busy.add(scope)
+        try:
+            yield self.states / (scope + ".json")
+        finally:
+            with self.lock:
+                self.busy.remove(scope)
+
+    def sweep(self, site, root, stop):
+        # A missing/failed response is never permission to delete. Recheck the
+        # local binding inside the lock so an old reply cannot drop a new turn.
+        while not stop.is_set():
+            try:
+                paths = list(self.states.glob("*.json"))
+                for pos in range(0, len(paths), 32):
+                    if stop.is_set():
+                        return
+                    states = []
+                    for p in paths[pos:pos+32]:
+                        with contextlib.suppress(ValueError, OSError, KeyError, TypeError):
+                            if time.time() - p.stat().st_mtime > 120:
+                                state = json.loads(p.read_bytes())
+                                if state["scope"] == p.stem and all(k in state for k in
+                                        ("thread_id", "job_id", "files", "codex", "total")):
+                                    states.append(state)
+                    if not states:
+                        continue
+                    entries = [{k: s[k] for k in ("scope", "thread_id", "job_id", "files")} for s in states]
+                    keep = site.post("native-check", {"entries": entries, "retain_running": True})["keep"]
+                    if not isinstance(keep, list):
+                        continue
+                    for state in states:
+                        if state["job_id"] in keep or stop.is_set():
+                            continue
+                        with contextlib.suppress(Exception), self.exclusive(state["scope"]) as path:
+                            if json.loads(path.read_bytes()) == state:
+                                with tempfile.TemporaryDirectory(prefix="job-", dir=root) as folder:
+                                    self.forget(Path(folder), state, stop.is_set)
+                                path.unlink()
+            except Exception:
+                pass
+            stop.wait(60)
+
+    def execute(self, task, messages, cancelled, *, model, effort, history, progress, usage, job, verify, check, poll_question=None):
+        model, effort = resolve_options(self.catalog, model, effort)
+        if job.get("options") and any(job["options"].get(k) not in (None, v)
+                                      for k, v in (("tools", "auto"), ("budget", "auto"))):
+            raise TaskError("旧页面的工具设置与原生模式不兼容，请刷新页面后重新发送。")
+        try:
+            with self.exclusive(job["native_scope"]) as path:
+                args = cancelled, model, effort, history, progress, usage, job, verify, check, poll_question
+                try:
+                    return self._execute(path, task, messages, *args)
+                except MissingThread:
+                    # Only a confirmed missing rollout, before turn/start.
+                    # Re-fetch the authoritative history under the same lease.
+                    self.forget(task, json.loads(path.read_bytes()), cancelled)
+                    path.unlink()
+                    cold = [dict(m, files=[]) for m in messages]
+                    return self._execute(path, task, cold, *args)
+        except (KeyError, TypeError, ValueError, OSError, TimeoutError) as error:
+            if cancelled():
+                raise Cancelled from None
+            raise TaskError(TIMEOUT if isinstance(error, TimeoutError) else MODEL_ERROR) from None
+
+    def _execute(self, path, task, messages, cancelled, model, effort, history, progress, usage, job, verify, check, poll_question):
+        root = Path(tempfile.mkdtemp(dir=task, prefix="work-"))
+        previous = json.loads(path.read_bytes()) if path.exists() else None
+        if previous:
+            if previous["thread_id"] != job["thread_id"] or previous["scope"] != job["native_scope"]:
+                raise ValueError
+            # Never resume a failed, interrupted, deleted or unacknowledged
+            # turn. The server's preceding assistant receipt is authoritative.
+            if (len(job["messages"]) < 2 or job["messages"][-2]["id"] != previous["job_id"] + "-assistant"
+                    or previous["files"] != job["native_files"] - len(job["messages"][-1]["files"])
+                    or previous["total"] <= 0
+                    or check({k: previous[k] for k in ("scope", "thread_id", "job_id", "files")})["keep"]
+                    != [previous["job_id"]]):
+                self.forget(task, previous, cancelled)
+                path.unlink()
+                previous = None
+
+        data = inputs(task, root, job, messages, history, bool(previous), cancelled)
+        state = dict(scope=job["native_scope"], thread_id=identifier(job["thread_id"]),
+                     job_id=identifier(job["id"]), files=job["native_files"], total=0)
+        directory = self.workspaces / state["scope"]
+        directory.mkdir(exist_ok=True, mode=0o700)
+        saved = directory / state["job_id"]
+        prior = directory / identifier(previous["job_id"]) if previous else None
+        baseline = restore(prior, root, cancelled) if prior else set()
+        state["agents"] = dict(previous.get("agents", {})) if previous else {}
+        if progress:
+            progress("", "正在处理")
+
+        def run(rpc):
+            self.authenticate(rpc)
+            rpc.poll_question = poll_question
+            self.register(rpc, root)
+            tid, env = rpc.open(connection, root, self.server_home, self.provider, model, effort, previous)
+            self.guard(rpc, tid)
+            state["codex"] = tid
+            # A crash must leave a recoverable tombstone, never a resumable
+            # pointer to an unconfirmed paid turn.
+            verify()
+            save(path, state)
+            with self.image_scope(tid, child):
+                return rpc.run(tid, env, data, model, effort, previous["total"] if previous else 0,
+                               usage, progress, self.recorder(job), state["agents"], lambda: save(path, state))
+
+        with container(self.cli, root) as child, bridge(child) as connection:
+            text, images, total = self.rpc(task, cancelled, run)
+        # Writers are dead before any host-side path or file inspection.
+        text, generated = store_images(root, text, images)
+        text, paths = collect(root, text, generated, cancelled=cancelled, destination=task / "out",
+                              baseline=baseline)
+        save_workspace(root, saved, cancelled)
+        verify()
+        save(path, dict(state, total=total, files=state["files"] + len(paths)))
+        prune(directory, keep=saved)
+        return {"content": public_text(text, root), "files": [p.name for p in paths]}

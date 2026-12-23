@@ -1,0 +1,157 @@
+"""Loopback-only Responses fixture for the real signed Windows App/Exec servers."""
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import os
+import sys
+import tempfile
+import threading
+import uuid
+
+from automation.workbench_execution import clean_environment
+from automation.workbench_native_session import Native
+from automation.workbench_worker import Site, run, watch_input
+
+
+class Responses(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        if self.path != "/v1/responses" or "Authorization" in self.headers:
+            self.send_error(403)
+            return
+        req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+
+        def emit(name, **params):
+            body = json.dumps({"type": "response." + name, **params})
+            self.wfile.write(("data: " + body + "\n\n").encode())
+            self.wfile.flush()
+
+        response_id = "resp_" + uuid.uuid4().hex
+        emit("created", response={"id": response_id})
+        item = self.server.reply(req)
+        emit("output_item.added", item=item)
+        if item["type"] == "message":
+            emit("output_text.delta", item_id=item["id"], delta=item["content"][0]["text"])
+        emit("output_item.done", item=item)
+        emit("completed", response={"id": response_id, "usage": {"input_tokens": 120, "output_tokens": 30,
+             "total_tokens": 150, "input_tokens_details": {"cached_tokens": 20},
+             "output_tokens_details": {"reasoning_tokens": 5}}})
+
+
+def code(source):
+    return dict(type="custom_tool_call", id="fc_" + uuid.uuid4().hex,
+                call_id="call_" + uuid.uuid4().hex, name="exec", namespace="functions", input=source)
+
+
+def answer(text):
+    return dict(type="message", id="msg_" + uuid.uuid4().hex, role="assistant",
+                phase="final_answer", content=[dict(type="output_text", text=text)])
+
+
+def sample(req):
+    # Only canned code. No interpolation of user content, filenames or paths.
+    items = req["input"]
+    if items[-1]["type"] not in ("custom_tool_call_output", "function_call_output"):
+        script = """from pathlib import Path
+from PIL import Image, ImageDraw
+from openpyxl import Workbook, load_workbook
+from runpy import run_path
+p = Path('out')
+p.mkdir(exist_ok=True)
+tools = Path('drafts/scripts')
+version = tools / 'version.py'
+if list(Path('in').glob('*.xlsx')):
+    b = load_workbook(p/'汇总.xlsx')
+    Image.open(p/'班级.png').verify()
+    v = run_path(str(version))['revision'] + 1
+    assert b.active['D1'].value == v - 1
+    assert (tools.parent / 'note.txt').read_text() == 'private draft'
+else:
+    tools.mkdir(parents=True)
+    (tools.parent / 'note.txt').write_text('private draft')
+    v = 1
+    b = Workbook()
+    b.active.append(['Class','Count'])
+    b.active.append(['A',18])
+    b.active.append(['B',24])
+    b.active.append(['Total','=SUM(B2:B3)'])
+version.write_text('revision = ' + str(v))
+b.active['D1'] = v
+b.save(p/'汇总.xlsx')
+im=Image.new('RGB',(840,216),'#f3f6fa')
+d=ImageDraw.Draw(im)
+for i,n in enumerate((18,24)):
+    y=36+i*80
+    d.text((28,y+6),chr(65+i),fill='#182334',font_size=30)
+    d.rounded_rectangle((80,y,80+n*26,y+50),10,fill=('#427cb1','#d35442')[i])
+    d.text((104+n*26,y+4),str(n),fill='#182334',font_size=30)
+im.save(p/'班级.png')
+print('CHECKED',v)
+"""
+        cmd = "@'\n" + script + "\n'@ | python -"
+        return code("text(await tools.exec_command(" + json.dumps({"cmd": cmd}) + "))")
+    if "CHECKED" not in str(items[-1]["output"]):
+        return answer("本地离线演练中未取得计算结果。")
+    v = sum(m.get("role") == "assistant" for m in items) + 1
+    return answer(f"## 班级人数汇总\n\n两个班共 **42 人**。本轮为第 {v} 版。\n\n"
+                  "| 班级 | 人数 |\n| --- | ---: |\n| A 班 | 18 |\n| B 班 | 24 |\n\n"
+                  "![两个班的人数对比](out/班级.png)\n\n"
+                  "[下载可编辑表格](out/汇总.xlsx)\n\n本机合成数据，固定回复，未调用在线模型。")
+
+
+def question(req):
+    last = req["input"][-1]
+    if last["type"] == "custom_tool_call_output":
+        return answer("已收到你选择的周二。" if "周二" in str(last["output"]) else "本机模拟已结束。")
+    return code('text(await tools.message_user__request_user_input({questions:[{id:"date",'
+                'header:"读书会",question:"读书会安排在哪一天？",options:['
+                '{label:"周一",description:"上午，在图书馆举行"},'
+                '{label:"周二",description:"下午，在教学楼举行"}]}]}))')
+
+
+class Fixture(Native):
+    def recorder(self, job):
+        from .workbench_native_preview import recorder
+        return self.observe or recorder(job)
+
+    provider = "fixture"
+
+    def authenticate(self, rpc, check_limits=False):
+        return True
+
+    def launch(self, task):
+        args, _ = super().launch(task)
+        settings = ['model_providers.fixture.name="fixture"', 'model_providers.fixture.wire_api="responses"',
+                    'model_providers.fixture.requires_openai_auth=false', 'features.enable_request_compression=false',
+                    'model_providers.fixture.request_max_retries=0', 'model_providers.fixture.stream_max_retries=0',
+                    f'model_providers.fixture.base_url="http://127.0.0.1:{self.port}/v1"']
+        env = dict(clean_environment(task), CODEX_HOME=str(self.home), NO_PROXY="*",
+                   PATH=str(Path(os.environ["SystemRoot"]) / "System32"))
+        return args + [p for setting in settings for p in ("-c", setting)], env
+
+
+@contextmanager
+def fixture(reply=sample, observe=None):
+    with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1", 0), Responses) as server:
+        server.reply = reply
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            executor = Fixture(observe=observe)
+            executor.port = server.server_port
+            executor.home = Path(folder).resolve() / "native" / "codex"
+            yield executor
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    stop = threading.Event()
+    threading.Thread(target=watch_input, args=(stop,), daemon=True).start()
+    with fixture(question if "--question" in sys.argv else sample) as executor:
+        sys.exit(run(Site(sys.argv[1], os.environ.pop("WORKBENCH_WORKER_KEY"), True), executor, stop))

@@ -18,6 +18,7 @@ import select
 import shutil
 import socket
 import ssl
+import stat
 import sys
 import tempfile
 import threading
@@ -59,6 +60,7 @@ DOWNLOAD_MIN_RATE = 12 * 1024
 DOWNLOAD_STALLS = 6
 DOWNLOAD_BACKOFF = 0.3
 TRANSFER_ERROR = "附件传输未完成，已停止本次处理。请稍后重新发送。"
+RESULT_REJECTED = "本次结果未通过网站校验，未能交付。"
 UUID = re.compile(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
 INTERRUPTED = "处理已中断，请稍后重新发送。"
 _SEQUENCE = count(1)
@@ -452,7 +454,7 @@ class Site:
 
     def request(self, action, body, headers, *, method="POST", transfer=None):
         # Route selection ends before request(). Never redirect or replay a write here.
-        timeout = 3 if action in ("heartbeat", "renew", "progress") else REQUEST_TIMEOUT
+        timeout = 3 if action in ("heartbeat", "renew", "progress", "question") else REQUEST_TIMEOUT
         conn = response = None
         reusable = False
         try:
@@ -740,6 +742,36 @@ def renew_lease(site, lease, finished):
             return
 
 
+def _cleanup_path(path):
+    # LibreOffice creates dictionary profiles longer than Windows MAX_PATH.
+    # Use the extended form only for host-generated private temp paths.
+    if os.name != "nt":
+        return path
+    if (not path.is_absolute() or path.drive.startswith("\\\\") or path.resolve(strict=True) != path
+            or path.is_junction() or path.is_symlink()):
+        raise OSError("invalid worker directory")
+    return "\\\\?\\" + str(path)
+
+
+def _remove_stale_job(path):
+    def retry_readonly(fn, name, error):
+        # Windows marks some private profile folders (e.g. Documents)
+        # read-only. Never alter a link target or another hardlink.
+        info = os.lstat(name)
+        flags = info.st_file_attributes
+        if (fn not in (os.unlink, os.rmdir) or not isinstance(error, PermissionError)
+                or not flags & stat.FILE_ATTRIBUTE_READONLY or flags & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                or not stat.S_ISDIR(info.st_mode) and info.st_nlink != 1):
+            raise error
+        os.chmod(name, stat.S_IWRITE, follow_symlinks=False)
+        fn(name)
+
+    if os.name == "nt":
+        shutil.rmtree(_cleanup_path(path), onexc=retry_readonly)
+    else:
+        shutil.rmtree(path)
+
+
 @contextlib.contextmanager
 def workspace(site):
     """Lock per origin. Sweep interrupted task directories before advertising readiness."""
@@ -762,7 +794,7 @@ def workspace(site):
         for child in root.iterdir():
             if (re.fullmatch(r"job-[a-zA-Z0-9_-]{8,32}", child.name)
                     and child.is_dir() and not child.is_symlink() and child.resolve() == child):
-                shutil.rmtree(child)
+                _remove_stale_job(child)
         yield root
 
 
@@ -840,9 +872,20 @@ def result_body(site, lease, content, files):
         raise
 
 
+def _rejection_body(lease, error):
+    # Only a definite payload rejection permits replacing a successful
+    # result. Auth failures, stale leases and uncertain writes keep their
+    # original handling. The server fences this receipt by the same lease.
+    if error.status not in (400, 413, 415, 422) or lease.cancelled():
+        raise error
+    lease.event("result-rejected", status=error.status)
+    return multipart(lease.result_fields(), "failed", RESULT_REJECTED, [])
+
+
 def process(site, executor, root, job, lease):
-    with tempfile.TemporaryDirectory(prefix="job-", dir=root) as temporary:
-        task = Path(temporary).resolve()
+    with tempfile.TemporaryDirectory(prefix="job-", dir=_cleanup_path(root)) as temporary:
+        # Keep the normal drive path for the CLI, PowerShell and model tools.
+        task = (root / Path(temporary).name).resolve(strict=True)
         (task / "in").mkdir(mode=0o700)
         (task / "out").mkdir(mode=0o700)
 
@@ -858,6 +901,7 @@ def process(site, executor, root, job, lease):
                 raise TaskError(TRANSFER_ERROR) from None
             lease.event("downloaded")
 
+        completed = False
         try:
             options = {}
             if getattr(executor, "uses_progress", False) is True:
@@ -880,6 +924,12 @@ def process(site, executor, root, job, lease):
                 def earlier(cursor):
                     return lease.retry(lambda: site.post("history", {**lease.ticket, "cursor": cursor}))
                 options["history"] = History(job["messages"], job.get("next_cursor"), earlier, load)
+            if getattr(executor, "uses_native", False) is True:
+                options["job"] = job
+                options["poll_question"] = lambda fields: site.post("question", {**lease.ticket, **fields})
+                # Recheck the lease after any deferred historical downloads.
+                options["verify"] = lambda: lease.retry(lambda: lease.renew(site))
+                options["check"] = lambda entry: lease.retry(lambda: site.post("native-check", {"entries": [entry]}))
             if job.get("options") and getattr(executor, "uses_options", False) is True:
                 options["options"] = job["options"]
             lease.event("execute")
@@ -897,7 +947,11 @@ def process(site, executor, root, job, lease):
                 lease.usage.record(lease.usage.begin(), 1000)
             lease.event("collect")
             content, files = collect(task, reply, lease.cancelled)
-            body, headers = result_body(site, lease, content, files)
+            try:
+                body, headers = result_body(site, lease, content, files)
+                completed = True
+            except Rejected as error:
+                body, headers = _rejection_body(lease, error)
         except TaskError as error:
             lease.event("download-failed" if str(error) == TRANSFER_ERROR else "task-failed")
             body, headers = multipart(lease.result_fields(), "failed", str(error), [])
@@ -922,7 +976,12 @@ def process(site, executor, root, job, lease):
         # large, recently opened PDF can stall for over a minute. Acknowledge
         # before cleanup, but keep the slot and private scope until it ends.
         lease.event("return")
-        _deliver(site, lease, "result", body, headers)
+        try:
+            _deliver(site, lease, "result", body, headers)
+        except Rejected as error:
+            if not completed:
+                raise  # Never replace a failed receipt with another failure.
+            _deliver(site, lease, "result", *_rejection_body(lease, error))
         lease.event("acknowledged")
     lease.event("cleaned")
 
@@ -992,6 +1051,8 @@ def consume(site, executor, root, stop, draining, once):
                     continue
                 try:
                     request = {"parallel": capacity} if capacity > 1 else {}
+                    if getattr(executor, "uses_native", False) is True:
+                        request["native"] = True
                     job = site.post("claim", request)["job"] if executor.catalog else None
                     if job is not None:
                         lease = Lease(job, stop)
@@ -1056,6 +1117,8 @@ def _run(site, executor, stop, once):
         watchers = [threading.Thread(target=monitor, args=(site, executor, stop, draining), daemon=True)]
         if not executor.demo and not once:
             watchers.append(threading.Thread(target=watch_catalog, args=(executor, root, stop, draining), daemon=True))
+        if getattr(executor, "uses_native", False) is True and not once:
+            watchers.append(threading.Thread(target=executor.sweep, args=(site, root, stop), daemon=True))
         for watcher in watchers:
             watcher.start()
         try:
@@ -1089,6 +1152,8 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--demo", action="store_true", help="只在本地回环地址处理合成测试材料")
     mode.add_argument("--desktop", action="store_true", help="仅连接乐读正式站，使用本机 Codex 临时对话")
+    mode.add_argument("--native", action="store_true", help="乐读正式站专用，原生 Codex 隔离执行")
+    mode.add_argument("--native-preview", action="store_true", help="仅本机合成站，使用原生 Codex，消耗真实额度")
     parser.add_argument("--once", action="store_true", help="最多处理一项任务后退出")
     parser.add_argument("--exit-on-stdin-close", action="store_true", help="预览服务关闭输入流后退出")
     args = parser.parse_args()
@@ -1097,7 +1162,17 @@ def main():
         threading.Thread(target=watch_input, args=(stop,), daemon=True).start()
     try:
         key = os.environ.pop("WORKBENCH_WORKER_KEY", "")
-        if args.desktop:
+        if args.native or args.native_preview:
+            from .workbench_native_session import Native
+            from .workbench_desktop import ORIGIN, desktop_key
+            if os.name != "nt" or args.native and args.base_url.rstrip("/") != ORIGIN:
+                return 2
+            if args.native:
+                key = desktop_key()
+            executor = Native()
+            if args.native_preview:
+                executor.home = executor.home.parent / "preview" / "codex"
+        elif args.desktop:
             from .workbench_desktop import Desktop, ORIGIN, desktop_key
             if args.base_url.rstrip("/") != ORIGIN or os.name != "nt":
                 return 2
@@ -1109,7 +1184,9 @@ def main():
         if not args.demo and not executor.available():
             print("本机 Codex 工作环境尚未就绪，工作台保持离线。", file=sys.stderr)
             return 2
-        site = Site(args.base_url, key, executor.demo, desktop=args.desktop)
+        site = Site(args.base_url, key, executor.demo or args.native_preview, desktop=args.desktop or args.native)
+        if args.native_preview:
+            executor.storage = executor.home.parent / str(site.port)
         return run(site, executor, stop, once=args.once)
     except KeyboardInterrupt:
         return 0
