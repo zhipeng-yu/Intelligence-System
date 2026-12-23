@@ -125,11 +125,16 @@ test('expired or missing progress falls back to authenticated detail and ordinar
 // throw so streamed content must use the same safe builder as the final reply.
 function node(localName, text = '', className = '') {
   const el = {
-    localName, className, childNodes: [], isConnected: true, classList: { add() {} },
+    nodeType: 1, localName, className, childNodes: [], isConnected: true, classList: { add() {} },
     setAttribute(name, value) { this[name] = value; },
     append(...children) { for (const c of children) this.insertBefore(c, null); },
     insertBefore(c, next) {
-      if (typeof c !== 'string') { c.remove(); c.parent = this; }
+      if (typeof c === 'string') c = {
+        nodeType: 3, data: c, get length() { return this.data.length; },
+        get textContent() { return this.data; }, appendData(s) { this.data += s; }
+      };
+      c.remove?.();
+      c.parent = c.parentElement = this;
       this.childNodes.splice(next ? this.childNodes.indexOf(next) : this.childNodes.length, 0, c);
     },
     remove() {
@@ -173,27 +178,61 @@ test('streamed Markdown keeps committed paragraphs, handles code fences and rewr
   assert.equal(draft.body.childNodes.length, 0);
 });
 
-function page() {
+function* descendants(root) {
+  for (const child of root.childNodes) {
+    yield child;
+    if (child.nodeType === 1) yield* descendants(child);
+  }
+}
+
+function page(arrival = '') {
   const test = harness();
   const { ui } = test;
+  const frames = new Map();
+  let serial = 0;
+  function frame(now) {
+    assert.equal(frames.size, 1);
+    const [fn] = frames.values();
+    frames.clear();
+    fn(now);
+  }
   const transcript = node('div'), stream = { scrollHeight: 1000, scrollTop: 0, clientHeight: 380 };
   const question = { role: 'user', id: 'q', content: '提问', request_id: 'turn', files: [] };
   const state = { id: 'chat', detail: { thread, messages: [question] }, threads: [], status: { online: true } };
   Object.assign(ui, { node, state, stream, transcript, el: () => node('div'), visible: () => true,
+    document: { createTreeWalker(root) {
+      const nodes = descendants(root);
+      return { nextNode: () => nodes.next().value };
+    } },
+    requestAnimationFrame(fn) { frames.set(++serial, fn); return serial; },
+    cancelAnimationFrame(id) { frames.delete(id); },
+    reducedMotion: { matches: false, addEventListener(_, cb) { this.change = cb; } },
     updateLatest() {}, reveal() {}, stopReading() {}, replyActions: () => node('div','复制'),
     fileCard: file => node('div', file.name), actionButton: label => node('button',label), retryMessage() {},
     loadDetail: mode => test.done.push(mode) });
   runInNewContext(formatter + detail + '\nfunction updateControls() { liveReply?.watch.sync(); }', ui);
-  ui.renderDetail('open');
-  return { ...test, transcript, stream, state };
+  ui.renderDetail('open', arrival);
+  function complete(content, status = 'completed', arrival = 'reply') {
+    const previous = state.detail;
+    state.detail = { thread: { ...thread, status }, messages: [question,
+      { role: 'assistant', id: 'a', request_id: 'turn', content, files: [] }] };
+    ui.renderDetail('sync', arrival, previous);
+    return transcript.lastChild.childNodes[0];
+  }
+  return { ...test, transcript, stream, state, frames, frame, complete };
 }
 
 test('live article updates without taking scroll or focus and is replaced once by verified content with files', async () => {
-  const { ui, calls, tick, done, state, stream, transcript } = page();
+  const { ui, calls, tick, done, state, stream, transcript, frame } = page();
   const [question, article] = transcript.childNodes;
   stream.scrollTop = 180;
   calls[0].resolve(packet(1, '未完成'));
   await flush();
+  assert.equal(article.textContent, '未正在回答');
+  frame(0);
+  frame(36);
+  assert.equal(article.textContent, '未完正在回答');
+  frame(72);
   assert.equal(article.textContent, '未完成正在回答');
   assert.equal(stream.scrollTop, 180);
   tick();
@@ -208,6 +247,97 @@ test('live article updates without taking scroll or focus and is replaced once b
   assert.equal(transcript.childNodes.length, 2);
   assert.equal(transcript.lastChild.textContent, '成品练习.pdf复制');
   assert.equal(stream.scrollTop, 180);
+});
+
+test('new snapshots and the verified reply continue at the visible character without replay or a bulk jump', async () => {
+  const { calls, tick, transcript, frame, frames, complete } = page('sent');
+  const body = transcript.lastChild.childNodes[0];
+  calls[0].resolve(packet(1, '**课堂**\n\n第一步'));
+  await flush();
+  assert.equal(body.textContent, '课');
+  assert.equal(body.lastChild.hidden, true);
+  frame(0);
+  frame(36);
+  assert.equal(body.textContent, '课堂');
+  const heading = body.childNodes[0];
+  tick();
+  calls[1].resolve(packet(2, '**课堂**\n\n第一步，先看图。'));
+  await flush();
+  assert.equal(body.textContent, '课堂第');
+  assert.equal(body.childNodes[0], heading);
+  const final = complete('**课堂**\n\n第一步，先看图。再提问。');
+  assert.equal(final.textContent, '课堂第一');
+  frame(100);
+  frame(136);
+  assert.equal(final.textContent, '课堂第一步');
+  frame(2600);
+  assert.equal(final.textContent, '课堂第一步，先看图。再提问。');
+  assert.equal(frames.size, 0);
+});
+
+test('instant completions type whole graphemes, leave links inert until complete and preserve the final Markdown', () => {
+  const { frame, complete, frames } = page();
+  const body = complete('👩‍🏫e\u0301[参考](https://example.org/doc)\n\n`示例`', 'completed', 'sent');
+  assert.equal(body.textContent, '👩‍🏫');
+  frame(0);
+  frame(36);
+  assert.equal(body.textContent, '👩‍🏫e\u0301');
+  frame(72);
+  const link = body.childNodes[0].childNodes[1];
+  assert.equal(link.textContent, '参');
+  assert.equal(link.inert, true);
+  frame(2500);
+  assert.equal(link.inert, false);
+  assert.equal(body.textContent, '👩‍🏫e\u0301参考（example.org）示例');
+  assert.equal(frames.size, 0);
+});
+
+test('reset, corrected and failed snapshots discard pending characters and never animate a failure', async () => {
+  const { calls, tick, transcript, frames, complete } = page();
+  const body = transcript.lastChild.childNodes[0];
+  const revisions = [['旧回复', '旧'], ['新内容', '新'], ['', ''], ['👩', '👩'], ['👩‍🏫继续', '👩‍🏫']];
+  for (const [i, [target, shown]] of revisions.entries()) {
+    if (i) tick();
+    calls[i].resolve(packet(i + 1, target));
+    await flush();
+    assert.equal(body.textContent, shown);
+  }
+  assert.equal(complete('本次失败', 'failed').textContent, '本次失败');
+  assert.equal(frames.size, 0);
+});
+
+test('opening history, reduced motion, interruption and abnormally large bursts leave no stale animation', async () => {
+  const old = page('thread');
+  old.calls[0].resolve(packet(1, '已显示的部分'));
+  await flush();
+  assert.equal(old.transcript.lastChild.childNodes[0].textContent, '已显示的部分');
+  assert.equal(old.complete('历史全文', 'completed', 'thread').textContent, '历史全文');
+  assert.equal(old.frames.size, 0);
+  const { ui, frames, complete } = page();
+  const body = complete('一次收齐的答案');
+  assert.equal(body.textContent, '一');
+  assert.equal(body['aria-busy'], 'true');
+  ui.reducedMotion.matches = true;
+  ui.reducedMotion.change();
+  assert.equal(body.textContent, '一次收齐的答案');
+  assert.equal(body['aria-busy'], 'false');
+  assert.equal(complete('减少动态效果').textContent, '减少动态效果');
+  assert.equal(frames.size, 0);
+  const big = page();
+  const all = '文'.repeat(60000);
+  const text = big.complete(all);
+  big.frame(10);
+  big.frame(110);
+  assert.equal(text.textContent.length, 2);
+  big.frame(1500);
+  assert.ok(text.textContent.length > 500 && text.textContent.length < all.length);
+  big.frame(2510);
+  assert.equal(text.textContent, all);
+  assert.equal(big.frames.size, 0);
+  const leaving = page();
+  leaving.complete('还有一些字');
+  leaving.ui.releaseLiveReply();
+  assert.equal(leaving.frames.size, 0);
 });
 
 test('switching chats, rechecking ownership, hiding the page or losing connectivity suspends live rendering', async () => {
