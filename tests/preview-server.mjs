@@ -51,6 +51,7 @@ db.sql.exec(readFileSync(new URL('../migrations/0017_workbench_four_chats.sql', 
 db.sql.exec(readFileSync(new URL('../migrations/0018_workbench_eight_chats.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0019_workbench_options.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0020_workbench_token_quota.sql', import.meta.url), 'utf8'));
+db.sql.exec(readFileSync(new URL('../migrations/0021_workbench_fixed_quotas.sql', import.meta.url), 'utf8'));
 const quotaAdmin = workbenchDemo && process.argv.includes('--quota-admin');
 if (quotaAdmin) {
   env.ADMIN_KEY = randomToken();

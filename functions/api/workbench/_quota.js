@@ -8,7 +8,9 @@ export const validLimit = n => Number.isSafeInteger(n) && n >= 0 && n <= 1000000
 export const setLimit = (db, id, limit) => statement(db, `INSERT INTO workbench_token_limits(user_id,weekly_tokens)
   VALUES(?1,?2) ON CONFLICT(user_id) DO UPDATE SET weekly_tokens=excluded.weekly_tokens`, id, limit);
 
-const totals = `SELECT p.weekly_tokens,p.per_poster,COALESCE(w.used,0) AS used,COALESCE(w.incomplete,0) AS incomplete,
+// 0020 has only per_poster. Select the plan's available fields so the same
+// code can serve requests on either side of the 0021 migration.
+const totals = `SELECT p.*,COALESCE(w.used,0) AS used,COALESCE(w.incomplete,0) AS incomplete,
   COALESCE((SELECT sum(max(h.amount,h.tokens)) FROM workbench_token_holds h
     WHERE h.user_id=p.user_id AND h.week=?1),0) AS reserved`;
 const plans = `FROM workbench_token_plans p LEFT JOIN workbench_token_weeks w
@@ -16,9 +18,12 @@ const plans = `FROM workbench_token_plans p LEFT JOIN workbench_token_weeks w
 
 function view(row, week) {
   const { weekly_tokens: limit, used, reserved, per_poster: unit } = row;
+  const presets = row.low_tokens === undefined
+    ? { low: unit * 50, medium: unit * 200, high: unit * 500 }
+    : { low: row.low_tokens, medium: row.medium_tokens, high: row.high_tokens };
   return { limit, used, reserved, remaining: Math.max(0, limit - used - reserved),
     resets_at: new Date(MONDAY + (week + 1) * WEEK).toISOString(),
-    incomplete: Boolean(row.incomplete), presets: { low: unit * 50, medium: unit * 200, high: unit * 500 } };
+    incomplete: Boolean(row.incomplete), presets };
 }
 
 export async function quota(env, userId) {

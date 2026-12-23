@@ -53,7 +53,8 @@ test('zero balance blocks new chats, file sends, follow-ups and regeneration wit
 
 test('the status refresh updates an expanded balance in place, clears warnings on renewal and erases it at sign-out', () => {
   const elements = {};
-  const el = id => elements[id] ??= { style: {}, toggleAttribute() {}, removeAttribute() {} };
+  const el = id => elements[id] ??= { style: {}, toggleAttribute() {},
+    setAttribute(k, v) { this[k] = v; }, removeAttribute(k) { delete this[k]; } };
   const ui = { el };
   runInNewContext(helpers + snippet('      function renderQuota(', '      function renderAccount('), ui);
   el('Quota').open = true;
@@ -64,14 +65,24 @@ test('the status refresh updates an expanded balance in place, clears warnings o
   ui.renderQuota(quota);
   assert.equal(el('QuotaNotice').hidden, true);
   assert.equal(el('QuotaMissing').hidden, true);
-  assert.equal(el('QuotaBar').style.width, '75%');
+  assert.equal(el('QuotaBar').style.strokeDashoffset, '25');
+  assert.equal(el('QuotaPercent').textContent, '剩余 75%');
+  assert.equal(el('QuotaButton')['aria-label'], '本周额度，剩余 75%');
+  assert.equal(el('QuotaTitle').textContent, '额度来源：学校分配 · 中档');
   assert.equal(el('QuotaRemaining').textContent, '7,500');
   assert.equal(el('QuotaUsed').textContent, '1,700');
+  el('QuotaDetails').open = true;
+  ui.renderQuota({ ...quota, limit: 0, remaining: 0 });
+  assert.equal(el('QuotaPercent').textContent, '已暂停');
+  assert.equal(el('QuotaBar').style.strokeDashoffset, '100');
   ui.renderQuota(null);
   assert.equal(el('Quota').hidden, true);
   assert.equal(el('Quota').open, false);
   assert.equal(el('QuotaRemaining').textContent, '');
-  assert.equal(el('QuotaBar').style.width, '');
+  assert.equal(el('QuotaDetails').open, false);
+  assert.equal(el('QuotaBar').style.strokeDashoffset, '');
+  assert.equal(el('QuotaButton')['aria-label'], '查看本周额度');
+  assert.equal(el('QuotaButton').title, undefined);
 });
 
 test('teacher allocation uses the server presets, accepts custom zero and saves a single weekly limit', () => {

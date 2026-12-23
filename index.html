@@ -559,31 +559,39 @@
     #wbListNote, .wb-rail-empty { margin: 4px 10px; }
     #wbMore { width: 100%; padding: 8px 10px; text-align: left; }
     #wbListNote:empty, #wbDrawerButton, #wbMobileNew, #wbExpand { display: none; }
-    .wb-footer { display: grid; grid-template-columns: minmax(0,1fr); gap: 2px; margin: 4px 6px 0 0; }
-    #wbQuota { position: relative; margin: 0; font-variant-numeric: tabular-nums; }
-    #wbQuota summary { display: block; width: 100%; padding: 8px 10px; border-radius: 9px; color: var(--ink-soft); list-style: none; }
-    #wbQuota summary::-webkit-details-marker { display: none; }
-    #wbQuota summary:hover, #wbQuota[open] summary { background: #edf0f3; }
-    #wbQuota summary span { display: flex; align-items: center; gap: 6px; }
-    #wbQuota summary strong { margin-left: auto; color: var(--ink); font-weight: 550; }
-    #wbQuota summary svg { width: 14px; height: 14px; }
-    #wbQuota[open] svg { transform: rotate(180deg); }
-    #wbQuota summary i { display: block; margin-top: 6px; background: #dfe5eb; border-radius: 4px; }
-    #wbQuotaBar { display: block; height: 4px; border-radius: inherit; background: #287c60; }
-    #wbQuota[data-low] #wbQuotaBar { background: var(--red); }
-    #wbQuota[data-low] summary strong, #wbQuotaMissing, #wbQuotaNotice { color: var(--red-dark); }
-    .wb-quota-panel {
-      position: absolute; z-index: 2; bottom: calc(100% + 4px); left: 0; right: 0; max-height: calc(100dvh - 128px); overflow: auto;
-      border: 1px solid #e1e4e8; border-radius: 14px; box-shadow: 0 5px 25px #101d301a; background: var(--white); padding: 14px;
-    }
-    .wb-quota-panel h3 { font-size: 14px; }
-    .wb-quota-panel dl { display: grid; grid-template-columns: 1fr auto; gap: 5px; margin: 10px 0; font-size: 13px; }
-    .wb-quota-panel dd { margin: 0; color: var(--ink); text-align: right; }
-    .wb-quota-panel p { margin: 6px 0 0; font-size: 12px; }
-    .wb-quota-panel p:first-of-type { border-top: 1px solid #e1e4e8; padding-top: 9px; }
-    #wbAccount { padding: 8px 10px; gap: 8px; }
+    .wb-footer { position: relative; display: grid; grid-template-columns: minmax(0,1fr) 40px 38px; align-items: center; margin: 4px 6px 0 0; }
+    #wbAccount { grid-area: 1 / 1 / 2 / -1; padding: 8px 10px; gap: 8px; min-height: 40px; }
+    #wbName { margin-right: 42px; }
     #wbAvatar { display: grid; place-items: center; flex: none; width: 21px; height: 21px; border-radius: 50%; background: #23875f; color: white; font: 600 11px/1 var(--body); }
     #wbAccount svg { margin-left: auto; color: #7a8189; }
+    #wbQuota { grid-area: 1 / 2; position: relative; margin: 0; font-variant-numeric: tabular-nums; }
+    #wbQuota summary { display: flex; align-items: center; min-height: 0; color: inherit; list-style: none; }
+    #wbQuota summary::-webkit-details-marker { display: none; }
+    #wbQuota > summary { justify-content: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; color: #66696d; }
+    #wbQuota > summary:hover, #wbQuota[open] > summary { background: #161b2210; }
+    #wbQuota > summary svg { width: 28px; height: 28px; stroke-width: 2; }
+    #wbQuotaBar { transform: rotate(-90deg); transform-origin: center; stroke-linecap: butt; }
+    #wbQuota[data-low] > summary, #wbQuota[data-low] #wbQuotaPercent, #wbQuotaMissing, #wbQuotaNotice { color: var(--red-dark); }
+    .wb-quota-panel {
+      position: absolute; z-index: 2; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%);
+      width: 288px; max-height: calc(100dvh - 86px); overflow: auto; overscroll-behavior: contain;
+      padding: 0 13px; border: 1px solid #161b2212; border-radius: 18px; background: rgb(255 255 255 / 97%);
+      box-shadow: 0 8px 22px #101d3014, 0 2px 5px #101d3008; color: #292c30; font-size: 14px; line-height: 20px;
+    }
+    #wbQuotaTitle { margin: 0; padding: 11px 0; font: inherit; color: #72777e; border-bottom: 1px solid #eaecef; }
+    .wb-quota-panel dl { display: grid; grid-template-columns: 1fr auto; gap: 14px 6px; margin: 0; padding: 14px 3px 14px 0; }
+    .wb-quota-panel dd { margin: 0; text-align: right; font-size: 13px; }
+    .wb-quota-panel p { margin: 0; padding: 0 0 10px; font-size: 12px; }
+    #wbQuotaDetails { border-top: 1px solid #eaecef; margin: 0; padding: 5px 0; }
+    #wbQuotaDetails > summary { justify-content: space-between; font-size: 14px; width: calc(100% + 14px); margin: 0 -7px; padding: 8px 7px; border-radius: 9px; }
+    #wbQuotaDetails > summary:hover { background: #161b220d; }
+    #wbQuotaDetails svg { width: 15px; height: 15px; color: #80858b; }
+    #wbQuotaDetails[open] svg { transform: rotate(180deg); }
+    #wbQuotaDetails dl { font-size: 13px; gap: 8px; padding-top: 5px; }
+    #wbQuotaAdmin { width: 100%; color: var(--red-dark); text-align: left; padding: 7px 0; }
+    #wbDrawer #wbQuota { position: static; }
+    #wbDrawer .wb-quota-panel { left: auto; right: 0; transform: none; max-width: 100%; }
+    #wbDrawer #wbQuota > summary { height: 44px; }
     #wbDrawer {
       width: min(330px,90vw); height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0 18px 18px 0;
       padding: 8px 12px max(10px,env(safe-area-inset-bottom)); background: #f6f9fc;
@@ -617,6 +625,7 @@
       #appShell.workbench-active { grid-template-columns: 264px minmax(0,1fr); background: #f6f9fc; }
       .workbench-active main { border: 1px solid #eef1f4; border-radius: 14px 0 0 14px; background: #fff; }
       .workbench-active .sidebar { display: grid; width: 264px; grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto auto minmax(0,1fr) auto; padding: 0 9px 6px 8px; background: #f6f9fc; border: 0; overflow: hidden; }
+      .workbench-active .sidebar:has(#wbQuota[open]) { overflow: visible; z-index: 5; }
       .workbench-active .sidebar > .brand { display: none; }
       .workbench-active .side-nav { grid-row: 3; gap: 0; margin-right: 8px; }
       .workbench-active .side-nav button { min-height: 34px; padding: 4px 10px; color: #41464c; gap: 9px; border: none; }
@@ -927,27 +936,37 @@
           <p id="wbListNote" role="status"></p>
         </div>
         <div class="wb-footer">
-          <details id="wbQuota" hidden>
-            <summary>
-              <span>本周剩余额度<strong id="wbQuotaPercent"></strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg></span>
-              <i aria-hidden="true"><b id="wbQuotaBar"></b></i>
-            </summary>
-            <div class="wb-quota-panel" tabindex="0" role="region" aria-labelledby="wbQuotaTitle">
-              <h3 id="wbQuotaTitle"></h3>
-              <dl>
-                <dt>每周额度</dt><dd id="wbQuotaLimit"></dd>
-                <dt>已使用</dt><dd id="wbQuotaUsed"></dd>
-                <dt>任务预留</dt><dd id="wbQuotaReserved"></dd>
-                <dt>可用</dt><dd id="wbQuotaRemaining"></dd>
-              </dl>
-              <p id="wbQuotaReset"></p>
-              <p>每周一按北京时间重置，余额不结转。任务结束后按上报用量结算。</p>
-              <p id="wbQuotaMissing" hidden>部分任务的用量未完整上报。</p>
-            </div>
-          </details>
           <button type="button" id="wbAccount" aria-haspopup="dialog" hidden>
             <span id="wbAvatar" aria-hidden="true"></span><span id="wbName"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5"/></svg>
           </button>
+          <details id="wbQuota" hidden>
+            <summary id="wbQuotaButton" aria-label="查看本周额度">
+              <svg viewBox="0 0 28 28" aria-hidden="true">
+                <circle cx="14" cy="14" r="12" opacity=".16"/>
+                <circle id="wbQuotaBar" cx="14" cy="14" r="12" pathLength="100" stroke-dasharray="100"/>
+                <path d="M13 9.3Q14 8.3 15 9.3L18.7 13Q19.7 14 18.7 15L15 18.7Q14 19.7 13 18.7L9.3 15Q8.3 14 9.3 13Z" fill="currentColor" stroke="none" opacity=".36"/>
+              </svg>
+            </summary>
+            <div class="wb-quota-panel" role="region" aria-labelledby="wbQuotaTitle">
+              <h3 id="wbQuotaTitle"></h3>
+              <dl>
+                <dt>每周限额</dt><dd id="wbQuotaPercent"></dd>
+                <dt>可用额度</dt><dd><span id="wbQuotaRemaining"></span> token</dd>
+              </dl>
+              <p id="wbQuotaMissing" hidden>部分任务的用量未完整上报。</p>
+              <details id="wbQuotaDetails">
+                <summary>管理用量<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                <dl>
+                  <dt>每周额度</dt><dd id="wbQuotaLimit"></dd>
+                  <dt>已使用</dt><dd id="wbQuotaUsed"></dd>
+                  <dt>任务预留</dt><dd id="wbQuotaReserved"></dd>
+                </dl>
+                <p id="wbQuotaReset"></p>
+                <p>每周一重置，余额不结转。任务结束后按实际用量结算。</p>
+                <button type="button" id="wbQuotaAdmin" hidden>调整教师额度</button>
+              </details>
+            </div>
+          </details>
         </div>
       </section>
       <div class="side-note"><span>资料有序，教学有据。</span><p>学校资料 · 网络资料<br>教学诊断</p></div>
@@ -4353,9 +4372,12 @@
         const box = el('Quota');
         box.hidden = !quota;
         if (!quota) {
-          box.open = false;
+          box.open = el('QuotaDetails').open = false;
           el('QuotaNotice').hidden = el('QuotaMissing').hidden = true;
-          el('QuotaBar').style.width = '';
+          el('QuotaBar').style.strokeDashoffset = '';
+          el('QuotaButton').setAttribute('aria-label', '查看本周额度');
+          el('QuotaButton').removeAttribute('title');
+          el('QuotaAdmin').hidden = true;
           box.removeAttribute('data-low');
           for (const key of ['Title','Limit','Used','Reserved','Remaining','Percent','Reset','Notice']) {
             el('Quota' + key).textContent = '';
@@ -4364,14 +4386,18 @@
         }
         const { percent, label, reset, notice, level } = workbenchQuotaView(quota);
         box.toggleAttribute('data-low', percent <= 10);
-        el('QuotaBar').style.width = percent + '%';
-        el('QuotaPercent').textContent = label;
-        el('QuotaTitle').textContent = level + ' · 每周 token';
+        const balance = quota.limit ? '剩余 ' + label : label;
+        const description = '本周额度' + (quota.limit ? '，' : '') + balance;
+        el('QuotaButton').setAttribute('aria-label', description);
+        el('QuotaButton').title = description;
+        el('QuotaBar').style.strokeDashoffset = String(100 - percent);
+        el('QuotaPercent').textContent = balance;
+        el('QuotaTitle').textContent = '额度来源：学校分配 · ' + level;
         el('QuotaLimit').textContent = quota.limit.toLocaleString('zh-CN');
         el('QuotaUsed').textContent = quota.used.toLocaleString('zh-CN');
         el('QuotaReserved').textContent = quota.reserved.toLocaleString('zh-CN');
         el('QuotaRemaining').textContent = quota.remaining.toLocaleString('zh-CN');
-        el('QuotaReset').textContent = '下次重置　' + reset;
+        el('QuotaReset').textContent = '下次重置　' + reset + '（北京时间）';
         el('QuotaMissing').hidden = !quota.incomplete;
         if (el('QuotaNotice').textContent !== notice) el('QuotaNotice').textContent = notice;
         el('QuotaNotice').hidden = !notice;
@@ -5459,6 +5485,7 @@
         if (active && state.initialized && Date.now() - state.verifiedAt > 5000) state.checking = true;
         document.body.classList.toggle('wb-checking', active && state.checking);
         if (!active) {
+          quotaBox.open = false;
           finishTyping?.();
           liveReply?.watch.pause();
           composerMove?.cancel();
@@ -5507,6 +5534,19 @@
         state.searchTimer = setTimeout(() => loadHistory(), 200);
       });
       const quotaBox = el('Quota');
+      quotaBox.addEventListener('toggle', () => {
+        if (!quotaBox.open) el('QuotaDetails').open = false;
+        el('QuotaAdmin').hidden = !(quotaBox.open && canAccessModules && isAdmin);
+      });
+      el('QuotaAdmin').addEventListener('click', () => {
+        if (!canAccessModules || !isAdmin || adminUsers.hidden || diagnosisBusy) return;
+        quotaBox.open = false;
+        drawer.close();
+        if (activateView(document.getElementById('schoolNav'))) {
+          document.getElementById('adminPhoneInput').focus({ preventScroll: true });
+          adminUsers.scrollIntoView({ block: 'start' });
+        }
+      });
       quotaBox.addEventListener('keydown', event => {
         if (event.key === 'Escape' && quotaBox.open) {
           event.preventDefault();
@@ -5547,6 +5587,7 @@
         quotaBox.open = false;
       });
       mobile.addEventListener('change', () => {
+        quotaBox.open = false;
         setSidebar();
         // Leave the history inside the closing drawer until desktop needs it.
         if (!mobile.matches) {

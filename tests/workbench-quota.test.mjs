@@ -13,12 +13,12 @@ const form = fields => {
   return result;
 };
 const usage = (tokens, complete = true) => ({ tokens, complete, images: 0 });
-const presets = { low: 1820000, medium: 7280000, high: 18200000 };
+const presets = { low: 2000000, medium: 7000000, high: 20000000 };
+const dir = new URL('../migrations/', import.meta.url);
 
-async function setup(t) {
+async function setup(t, through = '9999') {
   const { db, env } = await fixture(t, false, false);
-  const dir = new URL('../migrations/', import.meta.url);
-  for (const name of readdirSync(dir).sort().filter(n => n >= '0011' && n.endsWith('.sql'))) {
+  for (const name of readdirSync(dir).sort().filter(n => n >= '0011' && n.slice(0,4) <= through && n.endsWith('.sql'))) {
     db.sql.exec(readFileSync(new URL(name, dir), 'utf8'));
   }
   Object.assign(env, { ADMIN_KEY: uuid(), PHONE_PEPPER: uuid(), WORKBENCH_ENABLED: '1',
@@ -62,7 +62,7 @@ async function setup(t) {
 }
 
 test('admin session and key are both required, default and custom amounts use only the target ID', async t => {
-  const { admin, list, adjust, balance, sql } = await setup(t);
+  const { admin, list, adjust, balance, send, sql } = await setup(t);
   await list({ user:null, expected:401 });
   await list({ key:false, expected:401 });
   await list({ user:1, expected:403 });
@@ -85,6 +85,47 @@ test('admin session and key are both required, default and custom amounts use on
   await adjust(presets.medium);
   assert.equal((await balance()).limit,presets.medium);
   assert.equal((await balance(2)).limit,presets.low);
+  await send();
+  assert.equal((await balance()).reserved,36400);
+});
+
+test('0021 migrates only exact old tiers and preserves settled usage, running and queued holds', async t => {
+  const { adjust, list, balance, send, claim, finish, request, sql } = await setup(t, '0020');
+  const old = { low:1820000, medium:7280000, high:18200000 };
+  assert.deepEqual((await list()).presets,old);
+  assert.equal((await balance()).limit,old.low);
+  for (const [id, limit] of Object.entries({u1:old.low,u2:old.medium,u3:old.high,u4:0,u5:7280001})) {
+    await adjust(limit,{ id });
+  }
+  await send();
+  await finish(await claim(),{ ...usage(555), images:1 });
+  await send();
+  const { id, lease } = await claim();
+  await request('worker/renew',{id,lease,usage:usage(41000)});
+  await send({},202,2);
+  const snapshot = () => ['weeks','holds'].map(table =>
+    sql.prepare('SELECT * FROM workbench_token_' + table + ' ORDER BY user_id').all());
+  const before = snapshot();
+  sql.exec(readFileSync(new URL('0021_workbench_fixed_quotas.sql',dir),'utf8'));
+  assert.deepEqual(snapshot(),before);
+  assert.deepEqual((await list()).presets,presets);
+  for (const [user, limit] of [presets.low,presets.low,presets.medium,presets.high,0,7280001].entries()) {
+    const q = await balance(user);
+    assert.deepEqual(q.presets,presets);
+    assert.equal(q.limit,limit);
+  }
+  assert.equal((await balance()).remaining,presets.low-555-41000);
+  assert.equal((await balance(2)).reserved,36400);
+  assert.equal((await request('worker/renew',{id,lease})).token_budget,presets.low-555);
+  await finish({id,lease},usage(42000));
+  assert.equal((await balance()).used,42555);
+  const next = await claim();
+  await finish(next,usage(100));
+  assert.equal((await balance(2)).remaining,presets.medium-100);
+  // After the one-time migration even an old tier amount is a valid custom limit.
+  await adjust(old.medium);
+  assert.equal((await balance()).limit,old.medium);
+  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });
 
 test('server admits each request once, fences changes during upload and preserves other users', async t => {
