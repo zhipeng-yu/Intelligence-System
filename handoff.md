@@ -2,19 +2,22 @@
 
 更新于 2026-12-23
 
-## 原生 Codex 接入（网页和接口已发布，正式处理器未切换）
+## 原生 Codex 接入（网页、接口与正式处理器均已切换）
+
+2026-12-23 19:51 北京时间，用户明确切换并沿用这台电脑已登录的 Codex。原正式队列两次检查均为空。旧进程退出后才启动 `ca5819e` 的唯一正式进程。旧心跳转为离线，19:52 后多次只读确认新心跳持续更新，`ready=1`、`demo=0`、`parallel=8`、目录 9 项，默认 `gpt-6.2-sol` / `medium`。正式接口只接受声明计量的真实处理器上线。本次未在生产教师账号发测试消息，未额外调用模型。实际扣量与交付对照见下方本机报告。
 
 2026-12-23 按用户授权部署生产。Cloudflare 已确认 Production/main `7418c6e2-4557-4c5d-b41f-47453a3b60f7`，应用源码 `1230754969c0bfe29c6e35e2dade23c96b7369a8`。从提交逐文件提取首页、路由及 Functions，在隔离目录编译和发布。45 项针对性回归通过。正式首页 200，350534 字节，SHA-256 与提交一致。匿名工作台状态、聊天列表、进度、追问回答、处理器接单、管理员白名单和文件下载均为 401。未向生产提交模型任务，未做教师登录后收发验收。
 
-发布前确认队列空闲，生产 D1 从 0022 仅应用并登记 `0024_workbench_questions.sql`。已核对问题表、清理触发器、23 条迁移记录及外键违规 0。暂停任务的 0023 未应用。任务数、附件数、累计用量前后一致。原计量处理器 `17484b8` 心跳正常，真实模式、8 路、9 个模型、默认 GPT-6.2 Sol 中档。原生专用登录尚未初始化，未改凭据、启动项或常驻处理器。
+发布前确认队列空闲，生产 D1 从 0022 仅应用并登记 `0024_workbench_questions.sql`。已核对问题表、清理触发器、23 条迁移记录及外键违规 0。暂停任务的 0023 未应用。任务数、附件数、累计用量前后一致。网页先行上线期间仍用原计量处理器 `17484b8`。本次只替换处理器与 Windows 登录自启，未重新发布网页、重跑迁移、改密钥或计划任务。
 
 原工作树含暂停任务，不能直接打包、运行迁移或从该目录切换服务。新处理器和旧 `--desktop` 分开选择，不自动降级、重派或双开。
 
 1. 依赖为当前 Windows、Conda base、pywin32、aiohttp、已注册且已签名的官方 Codex CLI 和 Primary Runtime。依赖版本和隔离边界见[实测报告](artifacts/workbench-native/report.md)。独立 LibreOffice 和官方 Word 预览验证见[准备步骤](tests/workbench_bench/native_compare.md)。更新官方程序后先重做本机回归。
-2. 离线演练用 `node tests/preview-server.mjs --workbench-demo --native-fixture --exit-on-stdin-close`，可加 `--fixture-question`。只监听回环，使用临时合成站和固定回包。另行授权真实测试后，可用 `python -B -X utf8 -m automation.workbench_native_login preview --login` 准备独立测试登录，改用 `--native-paid`。本次按用户要求使用现有官方登录的特例只在 tests 下提供，正式程序不支持借用桌面登录。不要输出或复制凭据。
-3. 正式处理器切换另行确认后，从仅含正式提交的干净目录准备。先用 `python -B -X utf8 -m automation.workbench_native_login production` 检查专用登录，未就绪时加 `--login` 完成官方浏览器登录。正式目录为 `%LOCALAPPDATA%\LeduWorkbench\native`，不得加入个人配置、插件和会话。限制访问，预留每个聊天的工作区、原件、预览和临时副本空间。
-4. 网页、接口和 0024 已就绪，不重复迁移。获切换确认后提醒老师保存草稿并刷新旧页面，以便看到追问。只在队列空闲时停旧处理器，以现有独立工作台身份运行 `python -B -X utf8 -m automation.workbench_worker --native --base-url https://ledu-school-archive.pages.dev`。核对真实模式、计量、8 路、默认型号和目录。正式测试另行确认。
-5. 回退时先停止接单，待队列空闲后停新程序，恢复原 `17484b8` 计量处理器与原启动方式。需要回退网页时用原周额度版发布包。新增表可保留，不清除聊天、附件、绑定或额度。新版恢复前会按用户、聊天、上一条已成功回执和版本数复核；不吻合时重新取得站内完整历史及原件，无法恢复的中间脚本不保证保留。
+2. 离线演练用 `node tests/preview-server.mjs --workbench-demo --native-fixture --exit-on-stdin-close`，可加 `--fixture-question`。只监听回环，使用临时合成站和固定回包。另行授权真实测试后，可用 `python -B -X utf8 -m automation.workbench_native_login preview --login` 准备独立测试登录，改用 `--native-paid`。演练入口和正式处理器按不同的来源标记和目录区分。不要输出或复制凭据。
+3. 正式启动目录为 `%LOCALAPPDATA%\LeduWorkbench\releases\ca5819e`。该目录只提取对应提交的 automation，已逐文件核对。进入该目录运行 `.\automation\start-workbench.ps1 -Status`，检查登录自启为 `NativeCurrentLogin`。安装用 `-Install -NativeCurrentLogin`，立即启动用 `-NativeCurrentLogin`，停止用 `-Stop`。无参数启动会使用旧模式。切换目录时须从原目录执行 `-Uninstall` 停止并移除该目录的启动项，之后才在新目录安装和启动。仅看快捷方式不能判断在线，须核对实际进程带 `--native-current-login` 和生产库心跳。正式域名固定，网站收发仍用独立工作台身份。
+4. 官方程序使用当前 Windows 用户已登录的 Codex，自行处理认证。每个聊天有独立来源、工作区和末轮回执，工作台索引、绑定和快照位于 `%LOCALAPPDATA%\LeduWorkbench\native\current-login`。官方持久对话和生成图片仍可能保存在该账号下。账号持有人可能看到它们，勿在桌面端直接续写，勿把此账号交给老师。工作台不读取登录文件、其他聊天或浏览器凭据。单独账号方案 `--native` 仍可选，需要另备专用登录。
+5. 接单前用空线程检查官方登录、执行环境和个人工具禁用状态，核对实际额度和模型目录。两次额度接口短暂失败后恢复。只对只读目录查询增加一次重试。合成测试表明 `instructions=""` 会清空基础消息，因此未设置该字段。仅屏蔽个人附加指令、通知和连接等，回环实测四段开发者消息与空配置一致。MCP 需逐名禁用。配置元数据变化时停止新接单，重启后先测空线程。新增未知 MCP 可能在此检查时启动，但检查失败会阻止教师请求进入。新增前先更新 `workbench_current_login.py` 的清单并复验。不要通过配置导出接口取名，这些接口可能包含私密值。
+6. 确认生产排队和运行任务均为零后才可回退。用上述新目录脚本 `-Uninstall`，进入已提取的 `%LOCALAPPDATA%\LeduWorkbench\releases\17484b8`，运行 `.\automation\start-workbench.ps1 -Install` 后无参数启动，核对唯一计量进程和新心跳。保留 0024 和既有聊天、附件及额度。不能单独换回不计量的版本。恢复前会按用户、聊天、上一条已成功回执和文件数复核，官方记录缺失时从站内取回历史及原件，中间脚本不保证保留。
 
 网页只提交老师的原始要求和本站提供的文件索引。每轮从受控入口加载已核准的四项官方技能。执行器与官方账户进程分离，目录恢复前拒绝链接和启动配置。结束所有写入进程后再拷贝工作区，未交付的中间稿仅在原聊天中可继续使用。失效绑定定期按站内记录清理，工作器离线时不执行清理。生成图仅向本聊天本轮执行器临时授予只读权限，回执中的路径不用于宿主文件操作。删除、失败、授权撤回后不再用旧指针续跑。
 
@@ -160,7 +163,7 @@
 
 2026-12-22 [乐读正式站](https://ledu-school-archive.pages.dev)已启用本机 Codex。Pages Production/main `515d719c`，网站源码 `a4f9bb6`，D1 至 `0014`。所有已登录老师均可提交，结果按原账号隔离。生产心跳已确认 `ready=1`、`demo=0`，自动同步 9 个模型。合成双账号与真实模型的验证在本机测试站完成，正式站登录后的实际收发待验证。见[发布记录](artifacts/workbench-2026-12-22/production.md)。
 
-### 后台程序
+### 历史版本的后台程序（当前启停按本文开头操作）
 
 - 当前用户登录 Windows 后，启动文件夹的 `Ledu AI Workbench.lnk` 启动项目内的 `automation/start-workbench.ps1`，只运行一个监督进程。后台程序退出时在 10 秒至 5 分钟内重试。电脑关机、休眠或注销期间不能接单。此次未修改任务计划。
 - 在项目根目录的 PowerShell 运行 `.\automation\start-workbench.ps1 -Status` 查看启动项和进程。无参数立即启动，`-Stop` 停止到下次启动或登录，`-Install` 安装登录启动项，`-Uninstall` 同时移除启动项并停止。更新本机程序时先核对没有正在处理或排队的任务，再停止、更新并启动。网页在线状态以正式库的 `workbench_service` 心跳为准。
