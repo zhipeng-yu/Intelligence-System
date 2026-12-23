@@ -86,7 +86,7 @@ def extension(name, error=INPUT_ERROR):
     return ext
 
 
-def prepare(messages, root, download, cancelled, *, demo):
+def prepare(messages, root, download, cancelled, *, demo, batch=None):
     """Copy the latest inputs, and for real revisions the latest output, by ID.
 
     Names (including AGENTS.md) never become paths. The site owns the full
@@ -119,13 +119,21 @@ def prepare(messages, root, download, cancelled, *, demo):
                 raise TaskError(INPUT_ERROR)
             if copy:
                 materials.append({"name": name, "path": f"in/{role}-{len(materials) + 1}.{ext}"})
-        for item, material in zip(files, materials):
+        def receive(item, material):
             if cancelled():
                 raise Cancelled
             with (root / material["path"]).open("xb") as target:
                 download(item, target)
                 if target.tell() != item["size"]:
                     raise TaskError(INPUT_ERROR)
+
+        # All names, paths and sizes are fixed before concurrent I/O. The
+        # model sees exactly the original order, independent of completion.
+        if batch and len(materials) > 1:
+            batch(receive, zip(files, materials))
+        else:
+            for item, material in zip(files, materials):
+                receive(item, material)
         result.append({"role": role, "content": message["content"], "files": materials,
                        "omitted_files": len(files) - len(materials)})
     return list(reversed(result))

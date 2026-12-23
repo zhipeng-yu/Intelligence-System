@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from functools import partial
 import hashlib
 import http.client
 from itertools import count
@@ -80,7 +81,7 @@ def enable_diagnostics(folder):
         pass
 
 
-def _receive(response, item, target, offset, cancelled):
+def _receive(response, item, target, offset, cancelled, *, recover=None):
     size = item["size"]
     if response.status == 206:
         if (not offset or response.getheader("Content-Range") != f"bytes {offset}-{size - 1}/{size}"):
@@ -104,6 +105,7 @@ def _receive(response, item, target, offset, cancelled):
     # read1 preserves each received prefix before a timeout, instead of losing
     # all bytes buffered inside a still-incomplete 256 KiB read.
     read = response.read1 if hasattr(type(response), "read1") else response.read
+    started = time.monotonic()
     while remaining:
         if cancelled():
             raise Cancelled
@@ -119,6 +121,12 @@ def _receive(response, item, target, offset, cancelled):
         except OSError:
             raise TaskError("本机无法暂存附件，请释放磁盘空间后重试。") from None
         remaining -= len(chunk)
+        # One check on the initial direct GET. Keep the slow stream unless a
+        # new, verified tunnel is already available for a strict Range resume.
+        if recover and remaining >= 1024 * 1024 and (elapsed := time.monotonic() - started) >= 5:
+            if size - remaining < elapsed * 128 * 1024 and recover():
+                raise Unavailable
+            recover = None
     if response.read(1):
         raise TaskError(TRANSFER_ERROR)
 
@@ -298,6 +306,7 @@ class Site:
         self.key = key
         self.demo = demo
         self.desktop = desktop
+        self.receivers = ThreadPoolExecutor(max_workers=8, thread_name_prefix="attachments") if desktop else None
         self.proxy_retry = 0
         self.connection = http.client.HTTPConnection if demo else http.client.HTTPSConnection
         self.origin = None if demo else _SecureOrigin(self.host, self.port)
@@ -399,6 +408,44 @@ class Site:
             idle, self.pool = self.pool, []
         for _, conn in idle:
             conn.close()
+        if self.receivers:
+            self.receivers.shutdown(cancel_futures=True)
+
+    def download_batch(self, lease, receive, pairs):
+        # Limit a single chat to four reads and all multi-file batches to
+        # eight. Single attachments and lease renewals never join this pool.
+        pending = set()
+        try:
+            while True:
+                if lease.cancelled():
+                    raise Cancelled
+                while len(pending) < 4:
+                    pair = next(pairs, None)
+                    if pair is None:
+                        break
+                    pending.add(self.receivers.submit(receive, *pair))
+                if not pending:
+                    return
+                done, pending = wait(pending, timeout=0.2, return_when=FIRST_COMPLETED)
+                for future in done:
+                    future.result()
+        except BaseException:
+            # Keep the lease alive to return the original failure. Close all
+            # sibling files before the task directory can be removed.
+            lease.batch_failed.set()
+            wait([future for future in pending if not future.cancel()])
+            raise
+
+    def _recover_tunnel(self):
+        proxy = _desktop_proxy()
+        if not proxy:
+            return False
+        tunnel = self._tunnel(proxy, CONNECT_TIMEOUT / 2)
+        if tunnel is None:
+            return False
+        self.proxy_retry = 0
+        self._release(tunnel)
+        return True
 
     def request(self, action, body, headers, *, method="POST", transfer=None):
         # Route selection ends before request(). Never redirect or replay a write here.
@@ -415,7 +462,8 @@ class Site:
             if not 200 <= response.status < 300:
                 raise Rejected(response.status)
             if transfer:
-                _receive(response, *transfer)
+                recover = self.desktop and conn.host == self.host and not transfer[2]
+                _receive(response, *transfer, recover=self._recover_tunnel if recover else None)
                 reusable = True
                 return
             # Up to 12 pairs of messages, each with 500 Unicode file names.
@@ -457,7 +505,7 @@ class Site:
         offset = high_water = stalls = 0
 
         def cancelled():
-            if lease.cancelled():
+            if lease.cancelled() or lease.batch_failed.is_set():
                 return True
             if time.monotonic() >= deadline:
                 raise TaskError(TRANSFER_ERROR)
@@ -511,6 +559,7 @@ class Lease:
         self.progress = None
         self.sequence = next(_SEQUENCE)
         self.lost = threading.Event()
+        self.batch_failed = threading.Event()
 
     def event(self, phase, *, attempt=0, percent=0, status=0):
         # Sequence is local to this process, unrelated to any website identity.
@@ -786,7 +835,8 @@ def process(site, executor, root, job, lease):
             if getattr(executor, "uses_progress", False) is True:
                 lease.progress = options["progress"] = Progress(site, lease)
             model, effort = resolve_options(executor.catalog, job.get("model", "default"), job.get("effort", "default"))
-            messages = prepare(job["messages"], task, load, lease.cancelled, demo=executor.demo)
+            batch = partial(site.download_batch, lease) if isinstance(site, Site) and site.desktop else None
+            messages = prepare(job["messages"], task, load, lease.cancelled, demo=executor.demo, batch=batch)
             # A deletion during download revokes the lease. Verify again before
             # passing any material to an executor, including text-only requests.
             lease.event("verify")

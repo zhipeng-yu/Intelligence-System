@@ -1,7 +1,10 @@
 """Synthetic desktop transport. The socket boundary is stubbed before any network I/O."""
 import io
+from functools import partial
+from pathlib import Path
 import secrets
 import ssl
+import tempfile
 import threading
 import unittest
 import uuid
@@ -167,3 +170,65 @@ class Transport(unittest.TestCase):
             self.site.request = receive
             with self.assertRaisesRegex(worker.TaskError, worker.TRANSFER_ERROR):
                 self.site.download(self.lease, item, io.BytesIO())
+
+    def test_only_switch_slow_direct_stream_after_verified_tunnel_and_keep_prefix(self):
+        data = b"x" * (2 * 1024 * 1024)
+        item = {"mime": "text/plain", "size": len(data)}
+        for available in (True, False):
+            reply = worker.http.client.HTTPResponse(Mock(makefile=Mock(return_value=io.BytesIO(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n" % len(data) + data
+            ))))
+            reply.begin()
+            target = io.BytesIO()
+            recover = Mock(return_value=available)
+            with patch.object(worker.time, "monotonic", side_effect=[0, 6]):
+                if available:
+                    with self.assertRaises(worker.Unavailable):
+                        worker._receive(reply, item, target, 0, lambda: False, recover=recover)
+                    self.assertEqual(target.getvalue(), data[:worker.READ_BUFFER])
+                else:
+                    worker._receive(reply, item, target, 0, lambda: False, recover=recover)
+                    self.assertEqual(target.getvalue(), data)
+            recover.assert_called_once()
+            reply.close()
+
+    def test_batch_has_four_independent_streams_and_keeps_original_order(self):
+        files = [{"id": str(i), "name": "same.txt", "mime": "text/plain", "size": 1} for i in range(8)]
+        messages = [{"role": "user", "content": "test", "files": files}]
+        four = threading.Barrier(4, timeout=3)
+
+        def load(item, target):
+            four.wait()
+            target.write(item["id"].encode())
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "in").mkdir()
+            batch = partial(self.site.download_batch, self.lease)
+            prepared = worker.prepare(messages, root, load, self.lease.cancelled, demo=False, batch=batch)
+            self.assertEqual([int((root / f["path"]).read_text()) for f in prepared[0]["files"]], list(range(8)))
+
+    def test_batch_stops_and_joins_siblings_before_reporting_original_failure(self):
+        entered = threading.Barrier(4, timeout=3)
+        finished = []
+
+        def receive(number, item):
+            entered.wait()
+            if number == 0:
+                raise worker.TaskError(worker.TRANSFER_ERROR)
+            if self.lease.batch_failed.wait(2):
+                finished.append(number)
+
+        with self.assertRaisesRegex(worker.TaskError, worker.TRANSFER_ERROR):
+            self.site.download_batch(self.lease, receive, enumerate(range(500)))
+        self.assertEqual(sorted(finished), [1, 2, 3])
+        self.assertFalse(self.lease.cancelled())
+
+    def test_batch_invalid_last_file_prevents_all_network_reads(self):
+        files = [{"id": str(i), "name": "safe.txt", "mime": "text/plain", "size": 1} for i in range(10)]
+        files[-1]["name"] = "../bad.txt"
+        batch = Mock()
+        with self.assertRaises(worker.TaskError):
+            worker.prepare([{"role": "user", "content": "", "files": files}], Path("."), Mock(),
+                           self.lease.cancelled, demo=False, batch=batch)
+        batch.assert_not_called()
