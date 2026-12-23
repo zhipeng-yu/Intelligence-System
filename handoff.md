@@ -2,36 +2,28 @@
 
 ## 正式环境
 
-以下为 2026-12-23 核对的[正式站](https://ledu-school-archive.pages.dev/)状态。
+2026-12-23 核对[正式站](https://ledu-school-archive.pages.dev/)。Pages `main` 部署 `570773f8` 和 Windows 原生处理器均来自 `f144495`。首页与提交一致，匿名受保护接口返回 401。D1 已登记 0001～0022、0024、0026 共 24 项。勿批量补跑跳过的迁移。
 
-| 组件 | 已验证状态 |
-| --- | --- |
-| Pages Production/main | 部署 `2e7750e5`，源码 `2b2818d`，原生联网与长任务已上线 |
-| D1 | 已登记 0001～0022 及 0024，共 23 项。0023 属于暂停任务，未应用 |
-| Windows 处理器 | `2b2818d`，当前 Codex 登录，原生模式，登录自启 |
-| 正式心跳 | `ready=1`、`demo=0`、`parallel=8`，9 个模型，默认 GPT-6.2 Sol · 中 |
-
-心跳每 5 秒一次，20 秒未更新即停收。租约 90 秒，每 20 秒续租。交付状态不明时先查站内结果，禁止重派已开始推理的请求。
+心跳每 5 秒一次，`ready=1`、`demo=0`、`parallel=8`，9 个模型，默认 GPT-6.2 Sol 1X · 中。心跳中断 20 秒停收。租约 90 秒，每 20 秒续租。交付不明先查站内结果，禁止重派已开始推理的请求。
 
 ### 教师额度
 
-按提交时间分周，北京时间周一零点重置。低、中、高档分别为每周 1,000 万、3,500 万、1 亿 token。提交和接单时都检查余额，不预扣。处理期间按官方回报的累计值之差记账，结束时去重结算。并行任务可能超额，失败、删除和调额均保留已上报消耗。上报不完整仅提示管理员。
-
-**Pro 100 周占比尚未上线。** 目标低、中、高档为 2%、4%、6%。两次合成短请求的官方聊天用量均为 `unavailable`，本次真实验证次数已用完。须先验证可归属到单次任务的周占比，才可在空队列时切换网页、迁移 0025 和处理器。不得按 token 换算或拆分共享账号总用量。
+- 费率见 [OpenAI Work / Codex 标准费率](https://help.openai.com/en/articles/11481834-chatgpt-rate-card-for-enterprise-and-edu-credit-based-pricing) 和 [定价表](functions/api/workbench/_pricing.js)。普通输入、缓存输入、输出分别除以 GPT-6.2 Sol 1X 的对应价，取三项比值的中位数。项目统一倍率不假设缓存命中率。新模型核价前不开放。
+- 按提交时间分周，北京时间周一零点重置。低、中、高档每周 1,000 万、3,500 万、1 亿点。`weekly_tokens` 沿用原字段存整点，0 暂停。0026 将历史用量按 1X 转点，原始 Token、档位和自定义限额不变。
+- 本轮按官方累计差值分模型计费，含子任务。`point_rate`、`point_units` 以百分之一点为单位。提交和接单查余额，不预扣。进度、续租报累计值，结束按任务去重结算。并发或分批回报可超额，余额最低为零。失败、删除和调额保留已报消耗，回报不完整提示管理员。
 
 ## 处理器启停与回退
 
-依赖 Conda base、pywin32、aiohttp、已签名的官方 Codex CLI 和 Primary Runtime。只从以下干净发布目录启动。
+依赖 Conda base、pywin32、aiohttp、签名的官方 Codex CLI 和 Primary Runtime。只从干净发布目录启动。
 
 ```powershell
-Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\2b2818d"
+Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\f144495"
 .\automation\start-workbench.ps1 -Status
 ```
 
-- 登录自启模式应为 `NativeCurrentLogin`。唯一工作进程应含 `--native-current-login`，只读确认 `workbench_service.seen_ms` 持续更新、心跳字段符合上表。
-- 上述脚本加 `-NativeCurrentLogin` 手动启动，用 `-Install -NativeCurrentLogin` 安装登录自启。临时停止用 `-Stop`。当前版本无参数会进入旧模式。
-- 停机或换版前，确认 `workbench_jobs` 中 `queued` 和 `running` 均为零。切换目录时，在原目录用 `-Uninstall` 移除启动项并停止，确认退出后才从新目录安装和启动。核对唯一进程、启动项和连续心跳。
-- 回退时按上述空队列流程恢复 Pages 部署 `4cd3437a`（源码 `1774bed`）和 `%LOCALAPPDATA%\LeduWorkbench\releases\ca5819e`。安装和启动都带 `-NativeCurrentLogin`。保留 0024、聊天、文件和用量。回退会恢复旧时限并关闭命令联网。
+- 启停用上述脚本。手动启动带 `-NativeCurrentLogin`，登录自启用 `-Install -NativeCurrentLogin`，临时停机用 `-Stop`。无参数会进入旧模式。
+- 停机或换版前确认 `queued`、`running` 和 `workbench_token_holds` 均为空。在原目录用 `-Uninstall`，确认退出后从新目录安装、启动。核对自启模式 `NativeCurrentLogin`、唯一正式进程的 `--native-current-login` 和 `workbench_service.seen_ms` 连续更新。
+- 换版失败时停收，保留 0026 和已有数据。仅成对恢复支持点数的 Pages 和处理器，勿启动旧版等额计费程序。
 
 ## 原生联网和长任务
 
@@ -56,13 +48,7 @@ node tests/workbench_bench/native_wallclock.mjs --https
 
 ## 本机验证与发布
 
-在干净的代码目录中使用 Node 24 和 Conda base。预览另需 PyMuPDF、Pillow、defusedxml。以下命令用合成账号和固定回复演练追问。
-
-```powershell
-node tests/preview-server.mjs --workbench-demo --native-fixture --fixture-question
-```
-
-另开 PowerShell 运行回归和全新本地迁移。
+使用 Node 24 和 Conda base，预览另需 PyMuPDF、Pillow、defusedxml。用 `node tests/preview-server.mjs --workbench-demo --native-fixture --fixture-question` 演练合成账号和追问。另开 PowerShell 验证。
 
 ```powershell
 node --test tests/workbench*.test.mjs
