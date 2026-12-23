@@ -20,9 +20,11 @@ async function setup(t, version = 16) {
   const upgrade = () => migrate('0015_workbench_progress');
   const parallelChats = () => migrate('0016_workbench_parallel_chats');
   const fourChats = () => migrate('0017_workbench_four_chats');
+  const eightChats = () => migrate('0018_workbench_eight_chats');
   if (version >= 15) upgrade();
   if (version >= 16) parallelChats();
   if (version >= 17) fourChats();
+  if (version >= 18) eightChats();
   env.WORKBENCH_DEMO = '1';
   env.WORKBENCH_WORKER_KEY = id();
   env.BUCKET = { async put() {}, async delete() {} };
@@ -68,7 +70,7 @@ async function setup(t, version = 16) {
     const url = 'http://127.0.0.1/api/workbench/' + (worker ? 'worker/' : '') + 'files/' + file.id;
     return onRequest({ env, request: new Request(url, { headers }) });
   };
-  return { env, sql, upgrade, parallelChats, fourChats, call, worker, send, claim, progress, path, poll, finish, count, download };
+  return { env, sql, upgrade, parallelChats, fourChats, eightChats, call, worker, send, claim, progress, path, poll, finish, count, download };
 }
 
 const empty = (req, status = 'processing') => ({ request_id: req.request_id, status, revision: 0 });
@@ -309,7 +311,74 @@ test('0016 permits parallel chats but still enforces one pending turn per conver
 });
 
 const advertise = (worker, parallel = 4) => worker('heartbeat', { ready: true, demo: true, parallel });
-const race = async claim => (await Promise.all(Array.from({ length: 12 }, () => claim(4)))).filter(Boolean);
+const race = async (claim, slots = 4) => (await Promise.all(Array.from({ length: 12 }, () => claim(slots)))).filter(Boolean);
+const offerEight = worker => worker('heartbeat', { ready: true, demo: true, parallel: 4, max_parallel: 8 });
+
+test('0018 preserves four leases, enables eight after handshake and queues the ninth chat of one teacher', async t => {
+  const { sql, worker, send, claim, eightChats, call, progress, poll, finish } = await setup(t, 17);
+  assert.equal((await offerEight(worker)).parallel, 4);
+  const requests = [];
+  for (let i = 0; i < 9; i++) requests.push(await send(1, { content: '任务' + i }));
+  const first = await race(claim, 8);
+  assert.equal(first.length, 4);
+  await progress(first[0]);
+  const status = () => sql.prepare('SELECT * FROM workbench_service').get();
+  const before = status();
+  eightChats();
+  assert.deepEqual(status(), before);
+  assert.equal(await claim(8), null);
+  assert.equal((await offerEight(worker)).parallel, 8);
+  assert.equal(status().parallel, 8);
+  const all = [...first, ...await race(claim, 8)];
+  assert.deepEqual(all.map(j => j.thread_id).sort(), requests.slice(0, 8).map(r => r.thread_id).sort());
+  assert.equal(new Set(all.map(j => j.lease)).size, 8);
+  for (const job of all) await worker('renew', { id: job.id, lease: job.lease });
+  assert.equal((await poll(requests.find(r => r.thread_id === first[0].thread_id), 0, 1)).text, '春风');
+  await call('messages', { user: 1, body: form({ thread_id: first[0].thread_id, request_id: id(), content: '重复' }) }, 409);
+  assert.throws(() => sql.prepare(`UPDATE workbench_jobs SET status='running',lease_hash='test',
+    started_ms=1,lease_until=2 WHERE thread_id=?`).run(requests[8].thread_id), /workbench full/);
+  assert.throws(() => sql.prepare(`INSERT INTO workbench_jobs
+    (id,thread_id,user_id,request_id,content,created_ms,updated_ms,status,lease_hash,started_ms,lease_until)
+    VALUES(?,?,'u1',?,'题目',?,?,'running','test',1,2)`).run(
+    id(), requests[8].thread_id, id(), Date.now(), Date.now()), /workbench full/);
+  await finish(all[0]);
+  const next = await race(claim, 8);
+  assert.deepEqual(next.map(j => j.thread_id), [requests[8].thread_id]);
+  await advertise(worker, 4);
+  await send(2);
+  await Promise.all(all.slice(1, 5).map(j => finish(j)));
+  assert.equal(await claim(8), null);
+  await finish(next[0]);
+  assert.ok(await claim(4));
+  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
+test('eight slots share capacity across accounts, keep replies private and refill without preemption', async t => {
+  const { worker, send, claim, progress, poll, finish } = await setup(t, 18);
+  for (const value of [0, 3, 5, 9, 16, '8', null, true]) {
+    await worker('claim', { parallel: value }, 400);
+    await worker('heartbeat', { ready: true, demo: true, parallel: 4, max_parallel: value }, 400);
+  }
+  assert.equal((await offerEight(worker)).parallel, 8);
+  const chats = [];
+  for (const user of [0,0,0,0,0,1,1,1,1,1]) chats.push(await send(user));
+  const jobs = await race(claim, 8);
+  assert.deepEqual(jobs.map(j => j.thread_id).sort(), chats.filter((_, i) => i % 5 < 4).map(r => r.thread_id).sort());
+  for (const job of jobs) {
+    const i = chats.findIndex(c => c.thread_id === job.thread_id);
+    const owner = Number(i >= 5);
+    await progress(job, { text: '回复' + i });
+    assert.equal((await poll(chats[i], 0, owner)).text, '回复' + i);
+    await poll(chats[i], 0, 1 - owner, 404);
+  }
+  const late = await send(2);
+  assert.equal(await claim(8), null);
+  await finish(jobs.find(j => j.thread_id === chats[5].thread_id));
+  const third = await claim(8);
+  assert.equal(third.thread_id, late.thread_id);
+  await finish(third);
+  assert.equal((await claim(8)).thread_id, chats[9].thread_id);
+});
 
 test('0017 upgrades two live leases in place and fills four distinct chats of one teacher only after negotiation', async t => {
   const { sql, fourChats, worker, call, send, claim, progress, poll, finish } = await setup(t);

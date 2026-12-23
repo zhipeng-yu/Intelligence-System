@@ -1,6 +1,7 @@
 """Local workbench task boundary. No website credentials are sent to an executor."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import os
 import re
@@ -9,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import NamedTuple
@@ -36,6 +38,9 @@ READER = Path(__file__).with_name("workbench_files.py").resolve()
 INPUT_ERROR = "附件无法读取，请检查文件是否完整、已解密且格式正确，再重新发送。"
 OUTPUT_ERROR = "本次成品无法可靠打开，请稍后重新发送。"
 TIMEOUT = "本次处理超时，请减少材料后重新发送。"
+# One budget per worker for WASI, parsing, rendering and file validation.
+# Desktop conversations use exchange() and never hold a slot between tool calls.
+_PROCESS_SLOTS = threading.BoundedSemaphore(4)
 
 
 class TaskError(Exception):
@@ -166,13 +171,28 @@ def contain_windows_process(child):
     return job
 
 
+@contextmanager
+def reserve_slot(slots, cancelled):
+    while not slots.acquire(timeout=0.2):
+        if cancelled():
+            raise Cancelled
+    try:
+        # A waiter may lose its lease just as another process exits.
+        if cancelled():
+            raise Cancelled
+        yield
+    finally:
+        slots.release()
+
+
 def communicate(root, argv, env, data, cancelled, timeout, error, *, max_bytes=512 * 1024, capacity_error=None):
     if cancelled():
         raise Cancelled
-    deadline = time.monotonic() + timeout
-    with subprocess.Popen(argv, cwd=root, env=env,
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as child:
+    with reserve_slot(_PROCESS_SLOTS, cancelled), subprocess.Popen(
+        argv, cwd=root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    ) as child:
+        deadline = time.monotonic() + timeout
         job = None
         try:
             if os.name == "nt":

@@ -5,7 +5,6 @@ import hashlib
 import json
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
@@ -18,7 +17,7 @@ import urllib.request
 
 from .workbench_execution import (
     INPUT_ERROR, OUTPUT_ERROR, TIMEOUT, Cancelled, ExecutorOffline, TaskError,
-    clean_environment, communicate, contain_windows_process, helper, resolve_options,
+    clean_environment, communicate, contain_windows_process, helper, reserve_slot, resolve_options,
 )
 from .workbench_models import discover, exchange
 from .workbench_tools import GUIDANCE, Tools
@@ -291,19 +290,6 @@ class Desktop:
         # All chats share this budget. Main turns and idle clients never hold it.
         self._subcalls = threading.BoundedSemaphore(4)
 
-    @contextmanager
-    def _subcall(self, cancelled):
-        while not self._subcalls.acquire(timeout=0.2):
-            if cancelled():
-                raise Cancelled
-        try:
-            # A lease can be revoked while a slot is becoming available.
-            if cancelled():
-                raise Cancelled
-            yield
-        finally:
-            self._subcalls.release()
-
     def available(self):
         return (self.cli.is_file() and MATERIALS.is_file()
                 and (not self.warm or not self.warm.offline.is_set()))
@@ -409,7 +395,7 @@ class Desktop:
                         msg["prior_files"] = original["prior_files"]
 
         def review(task):
-            with self._subcall(cancelled), tempfile.TemporaryDirectory(prefix="job-", dir=root.parent) as folder:
+            with reserve_slot(self._subcalls, cancelled), tempfile.TemporaryDirectory(prefix="job-", dir=root.parent) as folder:
                 request = {"images": [], "messages": [{"role": "user", "content": task}]}
                 return self.invoke(Path(folder), model, effort, request, cancelled)["reply"]["content"]
 
@@ -421,7 +407,7 @@ class Desktop:
         from . import workbench_native
         if workbench_native.available():
             def native(kind, prompt, images):
-                with self._subcall(cancelled):
+                with reserve_slot(self._subcalls, cancelled):
                     return workbench_native.run(root, model, effort, kind, prompt, images, cancelled)
 
         if paths and progress and not cancelled():

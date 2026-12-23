@@ -46,7 +46,7 @@ KEEP_ALIVE = 40
 POLL_ACTIVE = 0.5
 POLL_IDLE = 1.5
 ACTIVE_SECONDS = 60
-MAX_PARALLEL = 4
+MAX_PARALLEL = 8
 PROGRESS_INTERVAL = 0.55
 STAGES = {"正在处理", "正在接收附件", "正在恢复传输", "正在阅读附件", "正在查找资料", "正在生成图片", "正在制作文件",
           "正在检查成品", "正在计算", "正在核对", "正在回答"}
@@ -495,13 +495,16 @@ class Site:
         data = {"ready": ready, "demo": self.demo}
         if ready:
             data["catalog"] = catalog or []
-            data["parallel"] = self.max_parallel
+            # Older Pages validates parallel before ignoring unknown fields.
+            data["parallel"] = min(self.max_parallel, 4)
+            if self.max_parallel > 4:
+                data["max_parallel"] = self.max_parallel
         reply = self.post("heartbeat", data)
         if ready:
-            # Old Pages has no capacity field and rejects four-slot claims.
-            # Re-negotiate on every heartbeat, including after a rollback.
+            # Request eight only after Pages confirms it. Rollbacks to four
+            # or legacy two-slot deployments take effect on the next heartbeat.
             offered = reply.get("parallel", 2)
-            self.parallel = min(self.max_parallel, offered) if type(offered) is int and offered in (1, 2, 4) else 1
+            self.parallel = min(self.max_parallel, offered) if type(offered) is int and offered in (1, 2, 4, 8) else 1
 
     def download(self, lease, item, target):
         if not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", item["id"]):

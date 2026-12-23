@@ -23,6 +23,18 @@ def task(text="题目"):
 
 
 class Transport(unittest.TestCase):
+    def test_eight_slot_worker_negotiates_with_both_older_page_versions(self):
+        site = worker.Site("http://127.0.0.1:8080", secrets.token_urlsafe(32), True)
+        self.addCleanup(site.close)
+        site.max_parallel = worker.MAX_PARALLEL
+        for reply, expected in [({}, 2), ({"parallel": 4}, 4), ({"parallel": 8}, 8),
+                                ({"parallel": 4}, 4), ({"parallel": 9}, 1), ({"parallel": "8"}, 1)]:
+            with patch.object(site, "post", return_value={"ok": True, **reply}) as post:
+                site.heartbeat(True, execution.Demo.catalog)
+                payload = post.call_args.args[1]
+                self.assertEqual((payload["parallel"], payload["max_parallel"]), (4, 8))
+                self.assertEqual(site.parallel, expected)
+
     def test_only_explicit_confirmation_enables_four_slots_and_rollback_restores_two(self):
         site = worker.Site("http://127.0.0.1:8080", secrets.token_urlsafe(32), True)
         self.addCleanup(site.close)
@@ -249,11 +261,18 @@ class Parallel(unittest.TestCase):
         return {"ok": True}
 
     def test_four_chats_overlap_and_a_fifth_waits_for_one_slot_with_independent_results(self):
-        self.jobs = [task(name) for name in "甲乙丙丁戊"]
+        self.check_overlap("甲乙丙丁戊")
+
+    def test_eight_chats_overlap_and_a_ninth_waits_for_a_result(self):
+        self.check_overlap("甲乙丙丁戊己庚辛壬")
+
+    def check_overlap(self, names):
+        limit = len(names) - 1
+        self.jobs = [task(name) for name in names]
         self.queue = deque(self.jobs)
-        self.site.parallel = 4
-        together = threading.Barrier(4, timeout=3)
-        fifth = threading.Event()
+        self.site.parallel = limit
+        together = threading.Barrier(limit, timeout=3)
+        last_started = threading.Event()
         folders = {}
         first_results = []
 
@@ -262,27 +281,27 @@ class Parallel(unittest.TestCase):
             folders[name] = root
             path = root / "in" / "同名.txt"
             path.write_text(name, encoding="utf-8")
-            if name == "戊":
+            if name == names[-1]:
                 first_results.extend(self.results)
-                fifth.set()
+                last_started.set()
             else:
                 together.wait()
-                if name != "丁":
-                    fifth.wait(3)
+                if name != names[-2]:
+                    last_started.wait(3)
             return {"content": "回复" + path.read_text(encoding="utf-8"), "files": []}
 
         def receive(*args):
             result = self.request(*args)
-            if len(self.results) == 5:
+            if len(self.results) == len(names):
                 self.stop.set()
             return result
 
         self.site.request = receive
         self.assertEqual(worker.run(self.site, executor(execute), self.stop), 0)
-        self.assertEqual(first_results, [self.jobs[3]["id"]])
-        self.assertEqual(len(set(folders.values())), 5)
-        self.assertTrue(all(c == {"parallel": 4} for c in self.claims))
-        for name, job in zip("甲乙丙丁戊", self.jobs):
+        self.assertEqual(first_results, [self.jobs[-2]["id"]])
+        self.assertEqual(len(set(folders.values())), len(names))
+        self.assertTrue(all(c == {"parallel": limit} for c in self.claims))
+        for name, job in zip(names, self.jobs):
             self.assertIn(("回复" + name).encode(), self.results[job["id"]])
             self.assertFalse(folders[name].exists())
 

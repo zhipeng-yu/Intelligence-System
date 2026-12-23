@@ -8,6 +8,7 @@ import {
 const LEASE = 90000;
 const DEADLINE = 1800000;
 const CONTEXT_TURNS = 12;
+const CAPACITIES = [1, 2, 4, 8];
 const lost = () => bad('任务已失效。', 409);
 const current = `id=?1 AND lease_hash=?2 AND status='running' AND lease_until>?3
   AND EXISTS(SELECT 1 FROM users u WHERE u.id=workbench_jobs.user_id AND u.enabled=1)`;
@@ -41,8 +42,10 @@ function validCatalog(catalog) {
 
 async function heartbeat(env, body, demo) {
   if (body.demo !== demo || typeof body.ready !== 'boolean') return bad('执行模式不匹配。', 403);
-  const { parallel = 2 } = body;
-  if (![1, 2, 4].includes(parallel)) return bad('并行任务数量无效。');
+  const { parallel = 2, max_parallel = parallel } = body;
+  if (!CAPACITIES.includes(parallel) || !CAPACITIES.includes(max_parallel) || max_parallel < parallel) {
+    return bad('并行任务数量无效。');
+  }
   const catalog = body.catalog;
   if (catalog !== undefined && !validCatalog(catalog)) return bad('可用模型和推理强度清单无效。');
   const models = catalog?.map(item => item.id) ?? body.models ?? [];
@@ -51,6 +54,7 @@ async function heartbeat(env, body, demo) {
   const db = env.DB;
   const now = Date.now();
   // One store belongs to one mode. A test worker can never pick up real jobs.
+  let saved, capacity = max_parallel;
   const save = extended => statement(db, `INSERT INTO workbench_service(singleton,ready,demo,seen_ms,models,catalog${extended ? ',parallel' : ''})
     VALUES(1,?1,?2,?3,?4,?5${extended ? ',?7' : ''})
     ON CONFLICT(singleton) DO UPDATE SET ready=excluded.ready,seen_ms=excluded.seen_ms,
@@ -59,15 +63,18 @@ async function heartbeat(env, body, demo) {
       ${extended ? ',parallel=excluded.parallel' : ''}
     WHERE workbench_service.demo=excluded.demo`,
     Number(body.ready && catalog?.length !== 0), Number(demo), now, JSON.stringify(models),
-    catalog ? JSON.stringify(catalog) : null, Number(body.ready), ...(extended ? [parallel] : [])).run();
-  let saved, capacity = parallel;
+    catalog ? JSON.stringify(catalog) : null, Number(body.ready), ...(extended ? [capacity] : [])).run();
   try {
     saved = await save(true);
   } catch (error) {
-    // During a rolling upgrade, an older schema still enforces the two-job cap.
-    if (!/table workbench_service has no column named parallel\b/i.test(String(error))) throw error;
-    saved = await save(false);
-    capacity = Math.min(parallel, 2);
+    // A rolling upgrade may still be serving the 0017 or pre-0017 schema.
+    if (capacity === 8 && /CHECK constraint failed: parallel IN \(1,2,4\)/i.test(String(error))) {
+      capacity = 4;
+      saved = await save(true);
+    } else if (/table workbench_service has no column named parallel\b/i.test(String(error))) {
+      capacity = Math.min(capacity, 2);
+      saved = await save(false);
+    } else throw error;
   }
   if (!saved.meta.changes) return bad('执行模式与存储不匹配。', 403);
   await cleanup(env);
@@ -76,7 +83,7 @@ async function heartbeat(env, body, demo) {
 }
 
 async function claim(env, { parallel = 1 }) {
-  if (![1, 2, 4].includes(parallel)) return bad('并行任务数量无效。');
+  if (!CAPACITIES.includes(parallel)) return bad('并行任务数量无效。');
   const state = await service(env, { worker: true });
   if (!state.online) return offline();
   const db = env.DB;
