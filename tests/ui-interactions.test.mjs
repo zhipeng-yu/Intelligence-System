@@ -13,6 +13,43 @@ function uiFunction(name, context) {
   return context[name];
 }
 
+test('each authenticated entry opens the AI workbench before other sections finish loading', async () => {
+  const shell = { hidden: true, classList: { toggle() {} } };
+  const buttons = ['school', 'network', 'diagnosis', 'grading', 'workbench'].map(view => ({
+    dataset: { view }, classList: { toggle() {} },
+    setAttribute(name, value) { this[name] = value; }, removeAttribute(name) { delete this[name]; }
+  }));
+  const title = {}, mobile = {}, workbenchView = {};
+  const context = {
+    appShell: shell, loginScreen: {}, schoolView: {}, networkView: {}, diagnosisView: {}, gradingView: {},
+    document: {
+      getElementById: id => ({ workbenchNav: buttons[4], workbenchView })[id],
+      querySelectorAll: () => buttons,
+      querySelector: selector => selector === '#pageTitle' ? title : mobile
+    },
+    workbench: {
+      signIn(id) { this.id = id; },
+      display(active) { workbenchView.hidden = !active; }
+    },
+    renderGradingVoice() {}, reveal() {}, refreshNetwork() {}, setupUpload() {}, isAdmin: false,
+    refreshData() {
+      assert.equal(shell.hidden, false);
+      assert.equal(workbenchView.hidden, false);
+      assert.ok([context.schoolView, context.networkView, context.diagnosisView, context.gradingView].every(v => v.hidden));
+      assert.deepEqual(buttons.filter(item => item['aria-current'] === 'page'), [buttons[4]]);
+      assert.equal(title.textContent, 'AI 工作台');
+      assert.equal(mobile.textContent, 'AI 工作台');
+    }
+  };
+  const activate = uiFunction('activateView', context);
+  const enter = uiFunction('enterApp', context);
+  await enter('site', 'first');
+  activate(buttons[0]);
+  assert.equal(context.schoolView.hidden, false);
+  await enter('', 'second');
+  assert.equal(context.workbench.id, 'second');
+});
+
 test('case changes restore each in-memory text and image draft and move focus to the case heading', () => {
   const firstImages = [{ url: 'blob:first', file: { name: 'first.png' } }];
   const answer = { value: 'First unsent answer' };

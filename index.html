@@ -2607,6 +2607,7 @@
       workbench.signIn(userId);
       loginScreen.hidden = true;
       appShell.hidden = false;
+      activateView(document.getElementById('workbenchNav'));
       const returnedSiteKey = await refreshData();
       await refreshNetwork();
       setupUpload(returnedSiteKey || siteKey);
@@ -5015,8 +5016,7 @@
       } catch (error) { showMessage(adminMessage, error.message, 'error'); }
     });
 
-    document.querySelectorAll('.side-nav button').forEach(button => button.addEventListener('click', async () => {
-      if (diagnosisBusy || button.getAttribute('aria-current') === 'page') return;
+    function activateView(button) {
       const view = button.dataset.view;
       schoolView.hidden = view !== 'school';
       networkView.hidden = view !== 'network';
@@ -5035,6 +5035,12 @@
         if (item === button) item.setAttribute('aria-current', 'page');
         else item.removeAttribute('aria-current');
       });
+    }
+
+    document.querySelectorAll('.side-nav button').forEach(button => button.addEventListener('click', async () => {
+      if (diagnosisBusy || button.getAttribute('aria-current') === 'page') return;
+      activateView(button);
+      const view = button.dataset.view;
       if (view === 'network') {
         try { await refreshNetwork(); } catch (error) { showMessage(searchMessage, error.message, 'error'); }
       }

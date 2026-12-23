@@ -2,7 +2,7 @@
 
 少量内部用户使用的单校工具。保留单个原生 `index.html`、Pages Functions、D1、私有 R2、既有 Conda 和 Windows 任务计划。正式站有学校资料、网络资料、教学诊断、辅助批改和 AI 工作台五个入口。
 
-电脑和手机都可打开[乐读正式站](https://ledu-school-archive.pages.dev)，用白名单手机号登录后选择相应板块。
+电脑和手机打开[乐读正式站](https://ledu-school-archive.pages.dev/)后，已登录的老师默认进入「AI 工作台」的新聊天页。未登录时先用白名单手机号登录，成功后自动进入工作台。刷新网页也会回到工作台，其他四个板块可从主导航进入。
 
 ## AI 工作台（正式站）
 
