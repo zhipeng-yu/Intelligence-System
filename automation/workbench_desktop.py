@@ -23,6 +23,7 @@ from .workbench_tools import GUIDANCE, Tools
 
 
 ORIGIN = "https://ledu-school-archive.pages.dev"
+WORKBENCH_DEFAULT = ("gpt-6.2-sol", "medium")
 MATERIALS = Path(__file__).with_name("workbench_materials.py").resolve()
 CAPACITY_ERROR = "这次需要阅读的内容超过单次处理容量，请拆分材料或在新聊天中发送。"
 MODEL_ERROR = "本次未收到完整回复，请稍后重试，或选择其他可用的模型和推理强度。"
@@ -324,12 +325,20 @@ class Desktop:
             defaults = self.invoke(cwd, None, "default", None, cancelled)
             if defaults.get("ready") is not True:
                 raise ExecutorOffline
-            preferred = next((r for r in rows if r["id"] == defaults["model"]), None)
+            # Keep the desktop effort for manual selections of that model.
+            host = next((r for r in rows if r["id"] == defaults["model"]), None)
+            if host and defaults["effort"] in host["efforts"]:
+                host["default_effort"] = defaults["effort"]
+            # Use the school's preset only when the complete pair is available.
+            model, effort = WORKBENCH_DEFAULT
+            preferred = next((r for r in rows if r["id"] == model and effort in r["efforts"]), None)
+            if preferred:
+                preferred["default_effort"] = effort
+            else:
+                preferred = host
             if preferred:
                 for row in rows:
                     row["is_default"] = row is preferred
-                if defaults["effort"] in preferred["efforts"]:
-                    preferred["default_effort"] = defaults["effort"]
             self.catalog = rows
 
     def start_warm(self, root, stop):

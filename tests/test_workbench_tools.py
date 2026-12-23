@@ -132,6 +132,33 @@ class WorkbenchToolsTest(unittest.TestCase):
             call(request,request)
         self.assertEqual(call(request)["reply"],{"content":"**完成**","files":["完成.md"]})
 
+    def test_workbench_default_and_manual_choices_survive_refresh(self):
+        app = desktop.Desktop.__new__(desktop.Desktop)
+        app.cli = Path("fake")
+        sol, astra = "gpt-6.2-sol", "gpt-6.3-astra"
+        for host, effort, levels, expected in (
+            (astra, "ultra", ["low", "medium", "high"], (sol, "medium")),
+            (sol, "high", ["low", "medium", "high"], (sol, "medium")),
+            (astra, "ultra", ["low", "high"], (astra, "ultra")),
+        ):
+            with self.subTest(host=host, levels=levels):
+                rows = [dict(id=astra, name=astra, is_default=True, efforts=["high", "ultra"], default_effort="high"),
+                        dict(id=sol, name=sol, is_default=False, efforts=levels, default_effort="low")]
+                verified = {"ready": True, "model": host, "effort": effort}
+                with patch.object(desktop, "discover", return_value=rows), \
+                        patch.object(desktop, "cli_environment", return_value={}), \
+                        patch.object(app, "invoke", return_value=verified):
+                    app.refresh_models(self.root, lambda: False)
+                self.assertEqual(sum(row["is_default"] for row in app.catalog), 1)
+                self.assertEqual(desktop.resolve_options(app.catalog, "default", "default"), expected)
+                self.assertEqual(desktop.resolve_options(app.catalog, astra, "ultra"), (astra, "ultra"))
+                self.assertEqual(desktop.resolve_options(app.catalog, sol, "low"), (sol, "low"))
+                if host == astra:
+                    self.assertEqual(app.catalog[0]["default_effort"], "ultra")
+                if "medium" not in levels:
+                    with self.assertRaises(desktop.TaskError):
+                        desktop.resolve_options(app.catalog, sol, "medium")
+
     def test_catalog_tracks_verified_desktop_defaults(self):
         rows=[dict(id=m,name=m,is_default=m=="a",efforts=["low","medium","ultra"],default_effort="medium")
               for m in ("a","b")]
