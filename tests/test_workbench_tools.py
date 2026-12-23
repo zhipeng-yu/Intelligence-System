@@ -59,6 +59,35 @@ class WorkbenchToolsTest(unittest.TestCase):
         self.assertEqual((self.root/"work/synthetic.png").read_bytes(),(self.root/"out/图.png").read_bytes())
         self.assertEqual(self.tools.dispatch("web_search",{"query":"公开问题"})["contentItems"][0]["text"],"公开资料")
 
+    def test_later_text_turns_get_lazy_handles_without_eager_downloads(self):
+        from automation.workbench_execution import prepare
+        previous = dict(id="private-id", name="原件.txt", mime="text/plain", size=3)
+        latest = dict(previous, id="current-id", name="本轮.txt")
+        messages = [dict(role="user",content="前文",files=[previous],defer_files=True),
+                    dict(role="assistant",content="答复",files=[]),
+                    dict(role="user",content="追加问题",files=[latest],defer_files=True)]
+        downloads = []
+        def load(item, target):
+            downloads.append(item["id"])
+            target.write(b"old" if item is previous else b"new")
+        prepared = prepare(messages, self.root, load, lambda: False, demo=False)
+        self.assertEqual(downloads, ["current-id"])
+        history = wt.History(messages, None, None, load)
+        history.describe(prepared)
+        self.assertEqual(prepared[0]["prior_files"], [dict(handle="1-1-1", name="原件.txt")])
+        tools = wt.Tools(self.root, lambda: False, history=history)
+        text = desktop.task_text(prepared, tools)
+        self.assertNotIn("private-id", text)
+        self.assertNotIn("current-id", text)
+        self.assertIn("原件.txt", text)
+        for _ in range(2):
+            restored = tools.dispatch("restore_file", {"handle":"1-1-1"})
+            self.assertTrue(restored["success"])
+            path = json.loads(restored["contentItems"][0]["text"])["path"]
+            self.assertEqual((self.root / path).read_bytes(), b"old")
+        self.assertEqual(downloads, ["current-id","private-id"])
+        self.assertFalse(tools.dispatch("restore_file", {"handle":"1-5-1"})["success"])
+
     def test_history_handles_are_lease_local(self):
         calls = []
         def earlier(cursor):

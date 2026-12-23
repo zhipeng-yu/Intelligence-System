@@ -71,16 +71,19 @@ async function claim(env, { parallel = 1 }) {
   const now = Date.now();
   const lease = randomToken();
   const hash = await sha256Hex(lease);
-  // FIFO among eligible teachers. Both limits and the assignment are checked
-  // in the same statement. Before migration 0015 the old unique index can
-  // still reject a second assignment, which simply means no job is available.
-  // Match the workbench_pending partial index even when the queue is empty.
+  // Prefer teachers without a running job, then use any free slot for the
+  // oldest other conversation. Both paths use the workbench_pending index.
+  // Before 0016, OR IGNORE leaves a conflicting second job queued.
+  const queued = `SELECT j.seq FROM workbench_jobs j JOIN users u ON u.id=j.user_id
+    WHERE j.status IN ('queued','running') AND j.status='queued' AND u.enabled=1`;
   const assigned = await statement(db, `UPDATE OR IGNORE workbench_jobs
     SET status='running',started_ms=?1,lease_until=?2,lease_hash=?3
-    WHERE seq=(SELECT j.seq FROM workbench_jobs j JOIN users u ON u.id=j.user_id
-      WHERE j.status IN ('queued','running') AND j.status='queued' AND u.enabled=1 AND NOT EXISTS(
+    WHERE seq=COALESCE(
+      (${queued} AND NOT EXISTS(
         SELECT 1 FROM workbench_jobs r WHERE r.user_id=j.user_id AND r.status='running'
-      ) ORDER BY j.seq LIMIT 1)
+      ) ORDER BY j.seq LIMIT 1),
+      (${queued} ORDER BY j.seq LIMIT 1)
+    )
     AND status='queued' AND (SELECT count(*) FROM workbench_jobs WHERE status='running')<?4`,
     now, now + LEASE, hash, parallel).run();
   if (!assigned.meta.changes) return json({ job: null });
@@ -89,6 +92,13 @@ async function claim(env, { parallel = 1 }) {
   const { messages, next_cursor } = await history(db, row.thread_id, row.seq + 1, CONTEXT_TURNS, true);
   if (messages.at(-1)?.id !== row.id + '-user' ||
       !await one(db, `SELECT 1 FROM workbench_jobs WHERE ${current}`, row.id, hash, Date.now())) return lost();
+  // Parallel workers can fetch earlier versions on demand. A retry explicitly
+  // asks to reuse the original inputs, so it keeps the eager download path.
+  if (parallel === 2 && messages.at(-1).content !== '请按上一条要求重新处理，沿用当时的附件。') {
+    for (const message of messages.slice(0, -1)) {
+      if (message.files.length) message.defer_files = true;
+    }
+  }
   return json({ job: { id: row.id, lease, thread_id: row.thread_id, model: row.model, effort: row.effort, messages, next_cursor } });
 }
 

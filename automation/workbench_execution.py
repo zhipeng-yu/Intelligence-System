@@ -101,7 +101,8 @@ def prepare(messages, root, download, cancelled, *, demo):
         files = message["files"]
         if role not in ("user", "assistant") or len(files) > MAX_FILES:
             raise TaskError(INPUT_ERROR)
-        copy = bool(files) and role not in selected and (not demo or role == "user")
+        defer = not demo and message is not messages[-1] and message.get("defer_files") is True
+        copy = bool(files) and not defer and role not in selected and (not demo or role == "user")
         if copy:
             selected.add(role)
         size = 0

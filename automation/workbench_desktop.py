@@ -94,7 +94,7 @@ TOOL_STAGE = {
 def task_text(messages, tools):
     if not tools:
         return json.dumps(messages, ensure_ascii=False)
-    clean = [{key: msg[key] for key in ("role", "content", "files", "omitted_files", "partial_context", "note")
+    clean = [{key: msg[key] for key in ("role", "content", "files", "prior_files", "omitted_files", "partial_context", "note")
               if key in ("role", "content") or msg.get(key)} for msg in messages]
     current = clean.pop()
     older = bool(getattr(getattr(tools, "history", None), "cursor", None))
@@ -369,6 +369,18 @@ class Desktop:
                 data["messages"].append({**msg, "content": msg["content"] if msg is messages[-1]
                                          else msg["content"][:6000], "partial_context": True})
             data["messages"][-1]["note"] = "材料较长，已保留本轮原文。请用 pdf_text、read_file 或 history 分批检查相关材料。"
+
+        if history and any(msg.get("omitted_files") for msg in messages):
+            # Keep the request and entire text history available immediately.
+            # Context materialization can make a copy, or retain only a suffix.
+            retained = data["messages"]
+            if len(retained) == len(messages):
+                history.describe(retained)
+            else:
+                history.describe(messages)
+                for msg, original in zip(retained, messages[-len(retained):]):
+                    if "prior_files" in original:
+                        msg["prior_files"] = original["prior_files"]
 
         def review(task):
             with tempfile.TemporaryDirectory(prefix="job-", dir=root.parent) as folder:

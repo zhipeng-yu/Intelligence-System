@@ -11,14 +11,16 @@ const form = values => {
   return body;
 };
 
-async function setup(t, legacy = false) {
+async function setup(t, version = 16) {
   const { env, db } = await fixture(t, false, false);
   const sql = db.sql;
   const migrate = name => sql.exec(readFileSync(new URL('../migrations/' + name + '.sql', import.meta.url), 'utf8'));
   for (const name of ['0011_workbench', '0012_workbench_uploads', '0013_workbench_organization',
     '0014_workbench_models']) migrate(name);
   const upgrade = () => migrate('0015_workbench_progress');
-  if (!legacy) upgrade();
+  const parallelChats = () => migrate('0016_workbench_parallel_chats');
+  if (version >= 15) upgrade();
+  if (version >= 16) parallelChats();
   env.WORKBENCH_DEMO = '1';
   env.WORKBENCH_WORKER_KEY = id();
   env.BUCKET = { async put() {}, async delete() {} };
@@ -64,7 +66,7 @@ async function setup(t, legacy = false) {
     const url = 'http://127.0.0.1/api/workbench/' + (worker ? 'worker/' : '') + 'files/' + file.id;
     return onRequest({ env, request: new Request(url, { headers }) });
   };
-  return { env, sql, upgrade, call, worker, send, claim, progress, path, poll, finish, count, download };
+  return { env, sql, upgrade, parallelChats, call, worker, send, claim, progress, path, poll, finish, count, download };
 }
 
 const empty = (req, status = 'processing') => ({ request_id: req.request_id, status, revision: 0 });
@@ -187,8 +189,8 @@ test('lease and queue expiry, file deletion and account disablement revoke draft
   await progress(last, { revision: 2 }, 409);
 });
 
-test('two parallel claims respect both caps and FIFO among eligible teachers, old claims remain serial', async t => {
-  const { sql, send, worker, claim, finish } = await setup(t);
+test('0015 still enforces the per-teacher cap during rollout, old claims remain serial', async t => {
+  const { sql, send, worker, claim, finish } = await setup(t, 15);
   const a = await send(), b = await send(), c = await send(1), d = await send(2);
   for (const parallel of [0, -1, 3, '2', null]) await worker('claim', { parallel }, 400);
   const jobs = (await Promise.all([claim(2), claim(2), claim(2), claim(2)])).filter(Boolean);
@@ -215,7 +217,7 @@ test('two parallel claims respect both caps and FIFO among eligible teachers, ol
 });
 
 test('live upgrade from 0014 retains active job and queued work, with no progress table required beforehand', async t => {
-  const { upgrade, send, claim, progress, poll, finish, count } = await setup(t, true);
+  const { upgrade, send, claim, progress, poll, finish, count } = await setup(t, 14);
   const req = await send();
   const next = await send(1);
   const active = await claim();
@@ -233,6 +235,109 @@ test('live upgrade from 0014 retains active job and queued work, with no progres
   assert.deepEqual(await poll(req), empty(req, 'completed'));
   await finish(other);
   assert.equal(count(), 0);
+});
+
+test('0016 upgrade frees a spare slot for a second chat without replacing the first lease', async t => {
+  const { sql, parallelChats, call, send, claim, worker, progress, poll, finish, download } = await setup(t, 15);
+  const a = await send(0, { files: new File(['A'], '练习.txt', { type: 'text/plain' }) });
+  const b = await send(0, { content: '另一个会话' });
+  const first = await claim(2);
+  await progress(first, { text: '第一份草稿' });
+  assert.equal(await claim(2), null);
+  parallelChats();
+  assert.equal(await claim(), null);
+  assert.equal(await claim(1), null);
+  await worker('renew', { id: first.id, lease: first.lease });
+  assert.equal((await poll(a)).text, '第一份草稿');
+  const second = await claim(2);
+  assert.equal(second.thread_id, b.thread_id);
+  assert.deepEqual(second.messages.map(message => message.content), ['另一个会话']);
+  assert.equal((await download(second, first.messages[0].files[0], 'bytes=0-')).status, 409);
+  await progress(second, { text: '第二份草稿' });
+  await progress(second, { lease: first.lease, revision: 2 }, 409);
+  assert.equal((await poll(a)).text, '第一份草稿');
+  assert.equal((await poll(b)).text, '第二份草稿');
+  await call('messages', { body: form({ thread_id: b.thread_id, request_id: id(), content: '同会话' }) }, 409);
+  await call('threads/' + a.thread_id, { method: 'DELETE' });
+  await worker('renew', { id: first.id, lease: first.lease }, 409);
+  await worker('renew', { id: second.id, lease: second.lease });
+  assert.equal((await poll(b)).text, '第二份草稿');
+  await finish(second);
+  assert.deepEqual(await poll(b), empty(b, 'completed'));
+  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
+test('0016 racing claims use at most two slots and prefer other teachers before same-teacher FIFO', async t => {
+  const { sql, send, claim, finish } = await setup(t);
+  const [a, b, c, d, e] = [await send(), await send(), await send(), await send(1), await send(2)];
+  const compete = async () => (await Promise.all([claim(2), claim(2), claim(2), claim(2)])).filter(Boolean);
+  const jobs = await compete();
+  assert.deepEqual(jobs.map(j => j.thread_id).sort(), [a.thread_id, d.thread_id].sort());
+  await finish(jobs.find(j => j.thread_id === d.thread_id));
+  const other = await claim(2);
+  assert.equal(other.thread_id, e.thread_id);
+  await finish(other);
+  const additional = await compete();
+  assert.deepEqual(additional.map(j => j.thread_id), [b.thread_id]);
+  assert.equal(await claim(), null);
+  assert.equal(await claim(2), null);
+  assert.throws(() => sql.prepare(`UPDATE workbench_jobs SET status='running',lease_hash='fake',
+    started_ms=1,lease_until=2 WHERE thread_id=?`).run(c.thread_id), /workbench full/);
+  await finish(jobs.find(j => j.thread_id === a.thread_id));
+  assert.equal(await claim(1), null);
+  const last = await claim(2);
+  assert.equal(last.thread_id, c.thread_id);
+  await finish(additional[0]);
+  await finish(last);
+  assert.equal(await claim(2), null);
+});
+
+test('0016 permits parallel chats but still enforces one pending turn per conversation in SQL', async t => {
+  const { sql, send, claim, finish } = await setup(t);
+  const req = await send();
+  const duplicate = () => sql.prepare(`INSERT INTO workbench_jobs
+    (id,thread_id,user_id,request_id,content,created_ms,updated_ms,status)
+    VALUES(?,?,'u0',?,'重复任务',?,?,'queued')`).run(id(), req.thread_id, id(), Date.now(), Date.now());
+  assert.throws(duplicate, /UNIQUE constraint failed: workbench_jobs.thread_id/);
+  const first = await claim(2);
+  assert.throws(duplicate, /UNIQUE constraint failed: workbench_jobs.thread_id/);
+  await finish(first);
+  assert.equal(duplicate().changes, 1);
+  assert.equal((await claim(2)).thread_id, req.thread_id);
+});
+
+test('parallel claims defer only historical attachments, keeping retries, legacy and history unchanged', async t => {
+  const { sql, send, claim, call, worker, finish } = await setup(t);
+  const textFile = name => new File(['abc'], name + '.txt', { type: 'text/plain' });
+  const { thread_id } = await send(0, { files: textFile('原件') });
+  const original = await claim(2);
+  assert.equal('defer_files' in original.messages[0], false);
+  await worker('result', form({ id: original.id, lease: original.lease, status: 'completed',
+    content: '已完成', files: textFile('成品') }));
+  await send(0, { thread_id, content: '新要求', files: textFile('本轮') });
+  const next = await claim(2);
+  assert.deepEqual(next.messages.map(m => m.defer_files), [true, true, undefined]);
+  assert.deepEqual(next.messages.map(m => m.files[0].name), ['原件.txt', '成品.txt', '本轮.txt']);
+  const cursor = sql.prepare('SELECT seq FROM workbench_jobs WHERE id=?').get(next.id).seq;
+  const history = await worker('history', { id: next.id, lease: next.lease, cursor });
+  assert.deepEqual(history.messages.map(m => m.files), next.messages.slice(0, -1).map(m => m.files));
+  assert.ok(history.messages.every(m => !('defer_files' in m)));
+  const visible = await call('threads/' + thread_id);
+  assert.ok(visible.messages.every(m => !('defer_files' in m)));
+  await finish(next);
+  await send(0, { thread_id, content: '不需要文件的新问题' });
+  const plain = await claim(2);
+  assert.deepEqual(plain.messages.map(m => m.defer_files), [true, true, true, undefined, undefined]);
+  await finish(plain, 'failed');
+  await send(0, { thread_id, content: '请按上一条要求重新处理，沿用当时的附件。' });
+  const retry = await claim(2);
+  assert.ok(retry.messages.every(m => !('defer_files' in m)));
+  assert.deepEqual(retry.messages[2].files, next.messages[2].files);
+  await finish(retry);
+  await send(0, { thread_id, content: '普通追问' });
+  const legacy = await claim();
+  assert.ok(legacy.messages.every(m => !('defer_files' in m)));
+  assert.deepEqual(legacy.messages[0].files, original.messages[0].files);
 });
 
 test('only leased workers can resume an 11 MiB R2 attachment with exact 206 ranges', async t => {
