@@ -13,6 +13,11 @@ function uiFunction(name, context) {
   return context[name];
 }
 
+test('the module notice stays out of the application grid before, during and after a click', () => {
+  const rule = html.match(/#moduleNotice\s*\{([^}]*)\}/);
+  assert.match(rule?.[1] ?? '', /position:\s*fixed\b/);
+});
+
 test('only the module owner preloads and opens restricted sections, even after switching accounts', async () => {
   const shell = { hidden: true, classList: { toggle() {} } };
   const buttons = ['school', 'network', 'diagnosis', 'grading', 'workbench'].map(view => ({
