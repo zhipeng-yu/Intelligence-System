@@ -233,6 +233,46 @@ test('a malformed acknowledgement or mismatched receipt cannot clear a private d
   }
 });
 
+test('motion follows the confirmed turn once, without replaying history on refresh or pagination', () => {
+  const user = { id: 'q', role: 'user', request_id: 'new' };
+  const answer = { id: 'a', role: 'assistant', request_id: 'new' };
+  const pending = { thread: { id: 'chat', request_id: 'new', status: 'processing' }, messages: [user] };
+  const done = { thread: { ...pending.thread, status: 'completed' }, messages: [user, answer] };
+  const arrival = ui.workbenchArrival;
+  assert.equal(arrival(null, done, 'open'), 'thread');
+  assert.equal(arrival(null, pending, 'open', 'new'), 'sent');
+  assert.equal(arrival(null, done, 'open', 'new'), 'sent');
+  assert.equal(arrival(null, done, 'open', 'unrelated'), '');
+  assert.equal(arrival(pending, done, 'sync'), 'reply');
+  assert.equal(arrival(pending, pending, 'sync'), '');
+  assert.equal(arrival(done, done, 'sync'), '');
+  assert.equal(arrival(pending, done, 'earlier'), '');
+  assert.equal(arrival(pending, { ...done, thread: { ...done.thread, id: 'different' } }, 'sync'), '');
+  assert.equal(arrival(pending, { ...done, messages: [{ ...answer, request_id: 'other' }] }, 'sync'), '');
+});
+
+test('the composer travels from its measured position, cancels on interruption and respects reduced motion', () => {
+  let cancelled = 0;
+  const starts = [];
+  const form = {
+    getBoundingClientRect: () => ({ top: 600 }),
+    animate(frames) {
+      starts.push(frames[0].transform);
+      return { cancel() { cancelled++; } };
+    }
+  };
+  const reducedMotion = { matches: false };
+  const context = { form, reducedMotion };
+  runInNewContext(html.slice(html.indexOf('      let composerMove;'), html.indexOf("      reducedMotion.addEventListener('change'")), context);
+  context.moveComposer(380);
+  context.moveComposer(640);
+  assert.equal(cancelled, 1);
+  reducedMotion.matches = true;
+  context.moveComposer(380);
+  assert.equal(cancelled, 2);
+  assert.deepEqual(starts, ['translateY(-220px)', 'translateY(40px)']);
+});
+
 test('polling a shifted last page preserves older messages and every file version without duplicating replies', () => {
   const page = (ids, cursor) => ({
     thread: { status: 'completed' }, next_cursor: cursor,
