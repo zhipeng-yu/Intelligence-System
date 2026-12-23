@@ -46,6 +46,7 @@ KEEP_ALIVE = 40
 POLL_ACTIVE = 0.5
 POLL_IDLE = 1.5
 ACTIVE_SECONDS = 60
+MAX_PARALLEL = 4
 PROGRESS_INTERVAL = 0.55
 STAGES = {"正在处理", "正在接收附件", "正在恢复传输", "正在阅读附件", "正在查找资料", "正在生成图片", "正在制作文件",
           "正在检查成品", "正在计算", "正在核对", "正在回答"}
@@ -306,6 +307,7 @@ class Site:
         self.key = key
         self.demo = demo
         self.desktop = desktop
+        self.max_parallel = self.parallel = 1
         self.receivers = ThreadPoolExecutor(max_workers=8, thread_name_prefix="attachments") if desktop else None
         self.proxy_retry = 0
         self.connection = http.client.HTTPConnection if demo else http.client.HTTPSConnection
@@ -493,7 +495,13 @@ class Site:
         data = {"ready": ready, "demo": self.demo}
         if ready:
             data["catalog"] = catalog or []
-        self.post("heartbeat", data)
+            data["parallel"] = self.max_parallel
+        reply = self.post("heartbeat", data)
+        if ready:
+            # Old Pages has no capacity field and rejects four-slot claims.
+            # Re-negotiate on every heartbeat, including after a rollback.
+            offered = reply.get("parallel", 2)
+            self.parallel = min(self.max_parallel, offered) if type(offered) is int and offered in (1, 2, 4) else 1
 
     def download(self, lease, item, target):
         if not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", item["id"]):
@@ -916,12 +924,10 @@ def _perform(site, executor, root, job, lease, draining):
 
 
 def consume(site, executor, root, stop, draining, once):
-    parallel = (not once and not executor.demo and getattr(executor, "uses_progress", False) is True)
-    capacity = 2 if parallel else 1
     wake = threading.Event()
     active = set()
     fast_until = time.monotonic() + ACTIVE_SECONDS
-    with ThreadPoolExecutor(max_workers=capacity, thread_name_prefix="workbench") as pool:
+    with ThreadPoolExecutor(max_workers=site.max_parallel, thread_name_prefix="workbench") as pool:
         try:
             while not stop.is_set():
                 wake.clear()
@@ -938,6 +944,8 @@ def consume(site, executor, root, stop, draining, once):
                         return 2
                     wake.wait(0.2)
                     continue
+                # A reduction only stops new claims. Active leases finish normally.
+                capacity = min(site.parallel, site.max_parallel)
                 if len(active) >= capacity:
                     wake.wait(0.2)
                     continue
@@ -945,7 +953,7 @@ def consume(site, executor, root, stop, draining, once):
                     draining.set()
                     continue
                 try:
-                    request = {"parallel": capacity} if parallel else {}
+                    request = {"parallel": capacity} if capacity > 1 else {}
                     job = site.post("claim", request)["job"] if executor.catalog else None
                     if job is not None:
                         lease = Lease(job, stop)
@@ -984,6 +992,8 @@ def run(site, executor, stop, once=False):
 
 
 def _run(site, executor, stop, once):
+    parallel = not once and (executor.demo or getattr(executor, "uses_progress", False) is True)
+    site.max_parallel = MAX_PARALLEL if parallel else 1
     with workspace(site) as root:
         if not executor.ready(root):
             return 2

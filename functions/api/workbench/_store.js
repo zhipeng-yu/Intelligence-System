@@ -16,13 +16,14 @@ export const one = (db, sql, ...args) => statement(db, sql, ...args).first();
 // A rolling upgrade may briefly serve requests against migration 0014.
 export const missingProgressTable = error => /no such table:\s*(?:main\.)?workbench_progress\b/i.test(String(error));
 
-export async function service(env) {
+export async function service(env, { worker = false } = {}) {
   const demo = env.WORKBENCH_DEMO === '1';
   const enabled = (demo || env.WORKBENCH_ENABLED === '1') && !!env.BUCKET &&
     typeof env.WORKBENCH_WORKER_KEY === 'string' && env.WORKBENCH_WORKER_KEY.length >= 32;
   const state = enabled && await env.DB.prepare('SELECT * FROM workbench_service WHERE singleton=1').first();
   if (!state || state.demo !== Number(demo)) return { online: false, demo, models: [], catalog: null };
   const online = Boolean(state.ready && state.seen_ms > Date.now() - 20000);
+  if (worker) return { online, parallel: state.parallel ?? 2 };
   return { online, demo, models: JSON.parse(state.models), catalog: JSON.parse(state.catalog) };
 }
 

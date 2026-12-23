@@ -41,6 +41,8 @@ function validCatalog(catalog) {
 
 async function heartbeat(env, body, demo) {
   if (body.demo !== demo || typeof body.ready !== 'boolean') return bad('执行模式不匹配。', 403);
+  const { parallel = 2 } = body;
+  if (![1, 2, 4].includes(parallel)) return bad('并行任务数量无效。');
   const catalog = body.catalog;
   if (catalog !== undefined && !validCatalog(catalog)) return bad('可用模型和推理强度清单无效。');
   const models = catalog?.map(item => item.id) ?? body.models ?? [];
@@ -49,43 +51,52 @@ async function heartbeat(env, body, demo) {
   const db = env.DB;
   const now = Date.now();
   // One store belongs to one mode. A test worker can never pick up real jobs.
-  const saved = await statement(db, `INSERT INTO workbench_service(singleton,ready,demo,seen_ms,models,catalog)
-    VALUES(1,?1,?2,?3,?4,?5)
+  const save = extended => statement(db, `INSERT INTO workbench_service(singleton,ready,demo,seen_ms,models,catalog${extended ? ',parallel' : ''})
+    VALUES(1,?1,?2,?3,?4,?5${extended ? ',?7' : ''})
     ON CONFLICT(singleton) DO UPDATE SET ready=excluded.ready,seen_ms=excluded.seen_ms,
       models=CASE WHEN ?6 THEN excluded.models ELSE workbench_service.models END,
       catalog=CASE WHEN ?6 THEN excluded.catalog ELSE workbench_service.catalog END
+      ${extended ? ',parallel=excluded.parallel' : ''}
     WHERE workbench_service.demo=excluded.demo`,
     Number(body.ready && catalog?.length !== 0), Number(demo), now, JSON.stringify(models),
-    catalog ? JSON.stringify(catalog) : null, Number(body.ready)).run();
+    catalog ? JSON.stringify(catalog) : null, Number(body.ready), ...(extended ? [parallel] : [])).run();
+  let saved, capacity = parallel;
+  try {
+    saved = await save(true);
+  } catch (error) {
+    // During a rolling upgrade, an older schema still enforces the two-job cap.
+    if (!/table workbench_service has no column named parallel\b/i.test(String(error))) throw error;
+    saved = await save(false);
+    capacity = Math.min(parallel, 2);
+  }
   if (!saved.meta.changes) return bad('执行模式与存储不匹配。', 403);
   await cleanup(env);
   await statement(db, 'DELETE FROM workbench_deleted_requests WHERE deleted_ms<?1', now - 86400000).run();
-  return json({ ok: true });
+  return json({ ok: true, parallel: capacity });
 }
 
 async function claim(env, { parallel = 1 }) {
-  if (parallel !== 1 && parallel !== 2) return bad('并行任务数量无效。');
-  if (!(await service(env)).online) return offline();
+  if (![1, 2, 4].includes(parallel)) return bad('并行任务数量无效。');
+  const state = await service(env, { worker: true });
+  if (!state.online) return offline();
   const db = env.DB;
   await expire(db);
   const now = Date.now();
   const lease = randomToken();
   const hash = await sha256Hex(lease);
-  // Prefer teachers without a running job, then use any free slot for the
-  // oldest other conversation. Both paths use the workbench_pending index.
+  // Count only active leases and rank only queued chats. Pick the least
+  // represented teacher, then the oldest request, inside the same write.
   // Before 0016, OR IGNORE leaves a conflicting second job queued.
-  const queued = `SELECT j.seq FROM workbench_jobs j JOIN users u ON u.id=j.user_id
-    WHERE j.status IN ('queued','running') AND j.status='queued' AND u.enabled=1`;
   const assigned = await statement(db, `UPDATE OR IGNORE workbench_jobs
     SET status='running',started_ms=?1,lease_until=?2,lease_hash=?3
-    WHERE seq=COALESCE(
-      (${queued} AND NOT EXISTS(
-        SELECT 1 FROM workbench_jobs r WHERE r.user_id=j.user_id AND r.status='running'
-      ) ORDER BY j.seq LIMIT 1),
-      (${queued} ORDER BY j.seq LIMIT 1)
+    WHERE seq=(
+      SELECT j.seq FROM workbench_jobs j JOIN users u ON u.id=j.user_id
+      WHERE j.status IN ('queued','running') AND j.status='queued' AND u.enabled=1
+      ORDER BY (SELECT count(*) FROM workbench_jobs r
+                WHERE r.user_id=j.user_id AND r.status='running'), j.seq LIMIT 1
     )
     AND status='queued' AND (SELECT count(*) FROM workbench_jobs WHERE status='running')<?4`,
-    now, now + LEASE, hash, parallel).run();
+    now, now + LEASE, hash, Math.min(parallel, state.parallel)).run();
   if (!assigned.meta.changes) return json({ job: null });
   const row = await one(db, `SELECT id,thread_id,seq,model,effort FROM workbench_jobs WHERE status='running' AND lease_hash=?1`, hash);
   if (!row) return json({ job: null });
@@ -94,7 +105,7 @@ async function claim(env, { parallel = 1 }) {
       !await one(db, `SELECT 1 FROM workbench_jobs WHERE ${current}`, row.id, hash, Date.now())) return lost();
   // Parallel workers can fetch earlier versions on demand. A retry explicitly
   // asks to reuse the original inputs, so it keeps the eager download path.
-  if (parallel === 2 && messages.at(-1).content !== '请按上一条要求重新处理，沿用当时的附件。') {
+  if (parallel > 1 && messages.at(-1).content !== '请按上一条要求重新处理，沿用当时的附件。') {
     for (const message of messages.slice(0, -1)) {
       if (message.files.length) message.defer_files = true;
     }

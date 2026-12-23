@@ -19,8 +19,10 @@ async function setup(t, version = 16) {
     '0014_workbench_models']) migrate(name);
   const upgrade = () => migrate('0015_workbench_progress');
   const parallelChats = () => migrate('0016_workbench_parallel_chats');
+  const fourChats = () => migrate('0017_workbench_four_chats');
   if (version >= 15) upgrade();
   if (version >= 16) parallelChats();
+  if (version >= 17) fourChats();
   env.WORKBENCH_DEMO = '1';
   env.WORKBENCH_WORKER_KEY = id();
   env.BUCKET = { async put() {}, async delete() {} };
@@ -66,7 +68,7 @@ async function setup(t, version = 16) {
     const url = 'http://127.0.0.1/api/workbench/' + (worker ? 'worker/' : '') + 'files/' + file.id;
     return onRequest({ env, request: new Request(url, { headers }) });
   };
-  return { env, sql, upgrade, parallelChats, call, worker, send, claim, progress, path, poll, finish, count, download };
+  return { env, sql, upgrade, parallelChats, fourChats, call, worker, send, claim, progress, path, poll, finish, count, download };
 }
 
 const empty = (req, status = 'processing') => ({ request_id: req.request_id, status, revision: 0 });
@@ -306,8 +308,97 @@ test('0016 permits parallel chats but still enforces one pending turn per conver
   assert.equal((await claim(2)).thread_id, req.thread_id);
 });
 
+const advertise = (worker, parallel = 4) => worker('heartbeat', { ready: true, demo: true, parallel });
+const race = async claim => (await Promise.all(Array.from({ length: 12 }, () => claim(4)))).filter(Boolean);
+
+test('0017 upgrades two live leases in place and fills four distinct chats of one teacher only after negotiation', async t => {
+  const { sql, fourChats, worker, call, send, claim, progress, poll, finish } = await setup(t);
+  for (const value of [0, 3, 5, '4', null, true]) {
+    await worker('claim', { parallel: value }, 400);
+    await worker('heartbeat', { ready: true, demo: true, parallel: value }, 400);
+  }
+  assert.equal((await advertise(worker)).parallel, 2);
+  const requests = [];
+  for (let i = 0; i < 6; i++) requests.push(await send(0, { content: '题目' + i }));
+  const a = await claim(4), b = await claim(4);
+  assert.equal(await claim(4), null);
+  await progress(a);
+  fourChats();
+  assert.equal(await claim(4), null);
+  assert.equal((await advertise(worker)).parallel, 4);
+  assert.equal(sql.prepare('SELECT parallel FROM workbench_service').get().parallel, 4);
+  assert.equal('parallel' in await call('status'), false);
+  await worker('renew', { id: a.id, lease: a.lease });
+  assert.equal((await poll(requests[0])).text, '春风');
+  await call('messages', { body: form({ thread_id: a.thread_id, request_id: id(), content: '重复' }) }, 409);
+  assert.equal(await claim(2), null);
+  const more = await race(claim);
+  assert.deepEqual(more.map(j => j.thread_id).sort(), requests.slice(2, 4).map(r => r.thread_id).sort());
+  assert.equal(new Set([a, b, ...more].map(j => j.lease)).size, 4);
+  assert.throws(() => sql.prepare(`UPDATE workbench_jobs SET status='running',lease_hash='test',
+    started_ms=1,lease_until=2 WHERE thread_id=?`).run(requests[4].thread_id), /workbench full/);
+  assert.throws(() => sql.prepare(`INSERT INTO workbench_jobs
+    (id,thread_id,user_id,request_id,content,created_ms,updated_ms,status,lease_hash,started_ms,lease_until)
+    VALUES(?,?,'u0',?,'题目',?,?,'running','test',1,2)`).run(
+    id(), requests[4].thread_id, id(), Date.now(), Date.now()), /workbench full/);
+  await finish(b);
+  const [next] = await race(claim);
+  assert.equal(next.thread_id, requests[4].thread_id);
+  // Older workers can resume claiming at two without interrupting live jobs.
+  await worker('heartbeat', { ready: true, demo: true });
+  await Promise.all(more.map(job => finish(job)));
+  assert.equal(await claim(4), null);
+  await finish(next);
+  assert.equal((await claim(2)).thread_id, requests[5].thread_id);
+  await finish(a);
+  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
+test('four slots balance concurrent teachers, keep drafts and files private and refill without preemption', async t => {
+  const { sql, worker, send, claim, call, progress, poll, finish, download } = await setup(t, 17);
+  await advertise(worker);
+  const queued = [];
+  for (const user of [0, 0, 0, 0, 1, 1, 1]) {
+    queued.push(await send(user, { content: '聊天' + queued.length,
+      files: new File(['文本' + queued.length], '同名.txt', { type: 'text/plain' }) }));
+  }
+  const running = await race(claim);
+  const jobs = queued.map(req => running.find(j => j.thread_id === req.thread_id));
+  const order = [0, 1, 4, 5];
+  assert.deepEqual(jobs.map((j, i) => j ? i : null).filter(i => i !== null), order);
+  for (const i of order) {
+    const other = jobs[i ^ 4];
+    assert.deepEqual(jobs[i].messages.map(m => m.content), ['聊天' + i]);
+    await progress(jobs[i], { text: '草稿' + i });
+    await progress(jobs[i], { lease: other.lease, revision: 2 }, 409);
+    const file = jobs[i].messages[0].files[0];
+    assert.equal((await download(other, file)).status, 409);
+    await call('files/' + file.id, { user: i < 4 ? 1 : 0 }, 404);
+    await poll(queued[i], 0, i < 4 ? 1 : 0, 404);
+    assert.equal((await poll(queued[i], 0, i < 4 ? 0 : 1)).text, '草稿' + i);
+  }
+  const late = await send(2);
+  assert.equal(await claim(4), null);
+  await finish(jobs[5]);
+  const third = await claim(4);
+  assert.equal(third.thread_id, late.thread_id);
+  await finish(third);
+  // 2 vs 1 takes precedence over an older queued request of the first teacher.
+  const second = await claim(4);
+  assert.equal(second.thread_id, queued[6].thread_id);
+  await call('threads/' + queued[1].thread_id, { method: 'DELETE' });
+  await worker('renew', { id: jobs[1].id, lease: jobs[1].lease }, 409);
+  assert.equal((await claim(4)).thread_id, queued[2].thread_id);
+  assert.equal((await poll(queued[0])).text, '草稿0');
+  sql.exec("UPDATE users SET enabled=0 WHERE id='u1'");
+  await progress(second, { revision: 2 }, 409);
+  assert.equal((await claim(4)).thread_id, queued[3].thread_id);
+  assert.equal((await poll(queued[0])).text, '草稿0');
+});
+
 test('parallel claims defer only historical attachments, keeping retries, legacy and history unchanged', async t => {
-  const { sql, send, claim, call, worker, finish } = await setup(t);
+  const { sql, send, claim, call, worker, finish } = await setup(t, 17);
+  await advertise(worker);
   const textFile = name => new File(['abc'], name + '.txt', { type: 'text/plain' });
   const { thread_id } = await send(0, { files: textFile('原件') });
   const original = await claim(2);
@@ -315,7 +406,7 @@ test('parallel claims defer only historical attachments, keeping retries, legacy
   await worker('result', form({ id: original.id, lease: original.lease, status: 'completed',
     content: '已完成', files: textFile('成品') }));
   await send(0, { thread_id, content: '新要求', files: textFile('本轮') });
-  const next = await claim(2);
+  const next = await claim(4);
   assert.deepEqual(next.messages.map(m => m.defer_files), [true, true, undefined]);
   assert.deepEqual(next.messages.map(m => m.files[0].name), ['原件.txt', '成品.txt', '本轮.txt']);
   const cursor = sql.prepare('SELECT seq FROM workbench_jobs WHERE id=?').get(next.id).seq;
@@ -330,7 +421,7 @@ test('parallel claims defer only historical attachments, keeping retries, legacy
   assert.deepEqual(plain.messages.map(m => m.defer_files), [true, true, true, undefined, undefined]);
   await finish(plain, 'failed');
   await send(0, { thread_id, content: '请按上一条要求重新处理，沿用当时的附件。' });
-  const retry = await claim(2);
+  const retry = await claim(4);
   assert.ok(retry.messages.every(m => !('defer_files' in m)));
   assert.deepEqual(retry.messages[2].files, next.messages[2].files);
   await finish(retry);

@@ -231,7 +231,7 @@ class WorkbenchTransport(unittest.TestCase):
             site = worker.Site("http://127.0.0.1:8000" if demo else "https://test.invalid", key, demo)
             with patch.object(site, "post") as call:
                 site.heartbeat(True, TEST_MODELS)
-                self.assertEqual(call.call_args.args[1], {"demo": demo, "ready": True, "catalog": TEST_MODELS})
+                self.assertEqual(call.call_args.args[1], {"demo": demo, "ready": True, "catalog": TEST_MODELS, "parallel": 1})
                 site.heartbeat(False)
                 self.assertEqual(call.call_args.args[1], {"demo": demo, "ready": False})
         for model, effort in (("--other", "low"), ("test-model.1", "high\nextra"),

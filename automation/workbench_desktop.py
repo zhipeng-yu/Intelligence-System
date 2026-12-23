@@ -5,12 +5,14 @@ import hashlib
 import json
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 from urllib.parse import urlsplit
 import urllib.request
 
@@ -286,6 +288,21 @@ class Desktop:
         self.cli = installed_cli()
         self.catalog = []
         self.warm = None
+        # All chats share this budget. Main turns and idle clients never hold it.
+        self._subcalls = threading.BoundedSemaphore(4)
+
+    @contextmanager
+    def _subcall(self, cancelled):
+        while not self._subcalls.acquire(timeout=0.2):
+            if cancelled():
+                raise Cancelled
+        try:
+            # A lease can be revoked while a slot is becoming available.
+            if cancelled():
+                raise Cancelled
+            yield
+        finally:
+            self._subcalls.release()
 
     def available(self):
         return (self.cli.is_file() and MATERIALS.is_file()
@@ -392,7 +409,7 @@ class Desktop:
                         msg["prior_files"] = original["prior_files"]
 
         def review(task):
-            with tempfile.TemporaryDirectory(prefix="job-", dir=root.parent) as folder:
+            with self._subcall(cancelled), tempfile.TemporaryDirectory(prefix="job-", dir=root.parent) as folder:
                 request = {"images": [], "messages": [{"role": "user", "content": task}]}
                 return self.invoke(Path(folder), model, effort, request, cancelled)["reply"]["content"]
 
@@ -404,7 +421,8 @@ class Desktop:
         from . import workbench_native
         if workbench_native.available():
             def native(kind, prompt, images):
-                return workbench_native.run(root, model, effort, kind, prompt, images, cancelled)
+                with self._subcall(cancelled):
+                    return workbench_native.run(root, model, effort, kind, prompt, images, cancelled)
 
         if paths and progress and not cancelled():
             progress("", "正在处理")

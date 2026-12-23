@@ -23,6 +23,21 @@ def task(text="题目"):
 
 
 class Transport(unittest.TestCase):
+    def test_only_explicit_confirmation_enables_four_slots_and_rollback_restores_two(self):
+        site = worker.Site("http://127.0.0.1:8080", secrets.token_urlsafe(32), True)
+        self.addCleanup(site.close)
+        site.max_parallel = 4
+        for response, expected in [({}, 2), ({"parallel": 4}, 4), ({}, 2),
+                                   ({"parallel": 2}, 2), ({"parallel": 99}, 1), ({"parallel": "4"}, 1)]:
+            with patch.object(site, "post", return_value={"ok": True, **response}) as post:
+                site.heartbeat(True, execution.Demo.catalog)
+                self.assertEqual(post.call_args.args[1]["parallel"], 4)
+                self.assertEqual(site.parallel, expected)
+        site.max_parallel = 1
+        with patch.object(site, "post", return_value={"ok": True, "parallel": 4}):
+            site.heartbeat(True, execution.Demo.catalog)
+        self.assertEqual(site.parallel, 1)
+
     def test_keepalive_and_never_replay_after_server_consumes_claim(self):
         seen = []
         key = secrets.token_urlsafe(32)
@@ -216,7 +231,7 @@ class Parallel(unittest.TestCase):
         self.claims = []
         self.renewals = Counter()
         self.results = {}
-        self.site = Mock(post=self.post, request=self.request, host="test.invalid", port=secrets.randbelow(65534)+1)
+        self.site = Mock(post=self.post, request=self.request, parallel=2, host="test.invalid", port=secrets.randbelow(65534)+1)
 
     def post(self, action, body):
         if action == "claim":
@@ -232,6 +247,44 @@ class Parallel(unittest.TestCase):
                 if job["id"].encode() in data:
                     self.results[job["id"]] = data
         return {"ok": True}
+
+    def test_four_chats_overlap_and_a_fifth_waits_for_one_slot_with_independent_results(self):
+        self.jobs = [task(name) for name in "甲乙丙丁戊"]
+        self.queue = deque(self.jobs)
+        self.site.parallel = 4
+        together = threading.Barrier(4, timeout=3)
+        fifth = threading.Event()
+        folders = {}
+        first_results = []
+
+        def execute(root, messages, cancelled, **kwargs):
+            name = messages[-1]["content"]
+            folders[name] = root
+            path = root / "in" / "同名.txt"
+            path.write_text(name, encoding="utf-8")
+            if name == "戊":
+                first_results.extend(self.results)
+                fifth.set()
+            else:
+                together.wait()
+                if name != "丁":
+                    fifth.wait(3)
+            return {"content": "回复" + path.read_text(encoding="utf-8"), "files": []}
+
+        def receive(*args):
+            result = self.request(*args)
+            if len(self.results) == 5:
+                self.stop.set()
+            return result
+
+        self.site.request = receive
+        self.assertEqual(worker.run(self.site, executor(execute), self.stop), 0)
+        self.assertEqual(first_results, [self.jobs[3]["id"]])
+        self.assertEqual(len(set(folders.values())), 5)
+        self.assertTrue(all(c == {"parallel": 4} for c in self.claims))
+        for name, job in zip("甲乙丙丁戊", self.jobs):
+            self.assertIn(("回复" + name).encode(), self.results[job["id"]])
+            self.assertFalse(folders[name].exists())
 
     def test_two_isolated_jobs_never_three_and_no_sleep_after_completion(self):
         self.queue.append(self.jobs[2])
