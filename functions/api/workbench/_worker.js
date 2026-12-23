@@ -81,10 +81,23 @@ async function claim(env) {
   if (!assigned.meta.changes) return json({ job: null });
   const row = await one(db, `SELECT id,thread_id,seq,model,effort FROM workbench_jobs WHERE status='running' AND lease_hash=?1`, hash);
   if (!row) return json({ job: null });
-  const { messages } = await history(db, row.thread_id, row.seq + 1, CONTEXT_TURNS, true);
+  const { messages, next_cursor } = await history(db, row.thread_id, row.seq + 1, CONTEXT_TURNS, true);
   if (messages.at(-1)?.id !== row.id + '-user' ||
       !await one(db, `SELECT 1 FROM workbench_jobs WHERE ${current}`, row.id, hash, Date.now())) return lost();
-  return json({ job: { id: row.id, lease, thread_id: row.thread_id, model: row.model, effort: row.effort, messages } });
+  return json({ job: { id: row.id, lease, thread_id: row.thread_id, model: row.model, effort: row.effort, messages, next_cursor } });
+}
+
+// Older pages and file versions are scoped to the active job. Neither the
+// browser nor the model can choose an account or an arbitrary conversation.
+async function priorMessages(db, body) {
+  const [id, hash] = await identity(body.id, body.lease);
+  const cursor = Number(body.cursor);
+  if (!Number.isSafeInteger(cursor) || cursor < 1) return bad('历史位置无效。');
+  const job = await one(db, `SELECT thread_id,seq FROM workbench_jobs WHERE ${current}`, id, hash, Date.now());
+  if (!job || cursor > job.seq) return lost();
+  const page = await history(db, job.thread_id, cursor, CONTEXT_TURNS, true);
+  if (!await one(db, `SELECT 1 FROM workbench_jobs WHERE ${current}`, id, hash, Date.now())) return lost();
+  return json({ ok: true, ...page });
 }
 
 async function renew(db, body) {
@@ -97,9 +110,10 @@ async function renew(db, body) {
 
 async function workerFile(env, request, fileId) {
   const [id, hash] = await identity(request.headers.get('X-Job-Id'), request.headers.get('X-Job-Lease'));
-  const file = await one(env.DB, `SELECT f.* FROM workbench_files f WHERE f.id=?4 AND f.job_id IN (
-    SELECT j.id FROM workbench_jobs j WHERE j.thread_id=(SELECT thread_id FROM workbench_jobs WHERE ${current})
-    ORDER BY j.seq DESC LIMIT ?5)`, id, hash, Date.now(), fileId, CONTEXT_TURNS);
+  const file = await one(env.DB, `SELECT f.* FROM workbench_files f
+    JOIN workbench_jobs j ON j.id=f.job_id
+    JOIN (SELECT thread_id,seq FROM workbench_jobs WHERE ${current}) active
+      ON j.thread_id=active.thread_id AND j.seq<=active.seq WHERE f.id=?4`, id, hash, Date.now(), fileId);
   return file ? download(env, file) : lost();
 }
 
@@ -146,6 +160,7 @@ export async function worker(context, parts) {
   if (type === 'heartbeat') return heartbeat(env, await readBody(request, false, 320 * 1024), demo);
   const body = await readBody(request, false);
   if (type === 'claim') return claim(env);
+  if (type === 'history') return priorMessages(env.DB, body);
   if (type === 'renew') return renew(env.DB, body);
   return missing();
 }

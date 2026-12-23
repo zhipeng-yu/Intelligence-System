@@ -118,7 +118,7 @@ class Site:
                     raise Unavailable
                 return
             # Up to 12 pairs of messages, each with 500 Unicode file names.
-            limit = (24 if action == "claim" else 1) * 1024 * 1024
+            limit = (24 if action in ("claim", "history") else 1) * 1024 * 1024
             data = response.read(limit + 1)
             if len(data) > limit:
                 raise Unavailable
@@ -316,7 +316,13 @@ def process(site, executor, root, job, lease):
             lease.retry(lambda: site.post("renew", lease.ticket))
             if lease.cancelled():
                 raise Cancelled
-            reply = executor.execute(task, messages, lease.cancelled, model=model, effort=effort)
+            options = {}
+            if getattr(executor, "uses_history", False) is True:
+                from .workbench_tools import History
+                def earlier(cursor):
+                    return lease.retry(lambda: site.post("history", {**lease.ticket, "cursor": cursor}))
+                options["history"] = History(job["messages"], job.get("next_cursor"), earlier, load)
+            reply = executor.execute(task, messages, lease.cancelled, model=model, effort=effort, **options)
             content, files = collect(task, reply, lease.cancelled)
             body, headers = result_body(site, lease, content, files)
         except TaskError as error:

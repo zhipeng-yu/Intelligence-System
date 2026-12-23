@@ -693,6 +693,7 @@
     .wb-prose h4 { font-size: 1.04em; }
     .wb-prose code, .wb-prose pre { border-radius: 6px; background: #f4f5f6; font: 13px/1.65 Consolas,monospace; }
     .wb-prose code { padding: 2px 5px; }
+    .wb-prose a { color: #145a81; text-underline-offset: 3px; overflow-wrap: anywhere; }
     .wb-prose pre { padding: 14px; overflow: auto; white-space: pre; }
     .wb-prose blockquote { padding-left: 14px; border-left: 3px solid #d6dade; color: #555a62; }
     .wb-table { overflow: auto; max-width: 100%; }
@@ -4299,11 +4300,26 @@
       function formattedReply(text) {
         const body = node('div', '', 'wb-prose');
         function inline(element, line) {
-          const parts = line.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/);
-          parts.forEach((part, index) => {
+          // Text nodes only. Explicit HTTP(S) links show their destination
+          // host, never embed third-party resources or carry the site referrer.
+          const tokens = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[[^\]\n]{1,300}\]\(https?:\/\/[^\s<>()]+\)|https?:\/\/[^\s<>()，。；！？、]+)/gi;
+          line.split(tokens).forEach((part, index) => {
             if (!(index % 2)) element.append(part);
             else if (part.startsWith('**')) element.append(node('strong', part.slice(2, -2)));
-            else element.append(node('code', part.slice(1, -1)));
+            else if (part.startsWith('`')) element.append(node('code', part.slice(1, -1)));
+            else {
+              const markdown = part.startsWith('[');
+              const end = part.indexOf('](');
+              try {
+                const url = new URL(markdown ? part.slice(end + 2, -1) : part);
+                if (url.username || url.password || !['https:', 'http:'].includes(url.protocol)) throw new Error();
+                const anchor = node('a', markdown ? part.slice(1, end) + '（' + url.hostname + '）' : part);
+                anchor.href = url.href;
+                anchor.target = '_blank';
+                anchor.rel = 'noopener noreferrer nofollow';
+                element.append(anchor);
+              } catch { element.append(part); }
+            }
           });
           return element;
         }
@@ -4465,6 +4481,15 @@
           link.click();
           setTimeout(() => URL.revokeObjectURL(link.href), 30000);
         });
+        if (message.model && message.model !== 'default') {
+          const model = state.status?.catalog?.find(item => item.id === message.model);
+          const label = model?.name || message.model.replace(/^gpt-/, 'GPT-');
+          const effort = message.effort && message.effort !== 'default'
+            ? ' · ' + workbenchEffortLabel(message.effort) : '';
+          const origin = node('small', label + effort, 'wb-reply-model');
+          origin.title = '本条回复的模型与推理强度';
+          bar.append(origin);
+        }
         bar.append(status, extra);
         return bar;
       }

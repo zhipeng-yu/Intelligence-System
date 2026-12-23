@@ -280,6 +280,35 @@ test('all history is paged, context is bounded and replies preserve prior versio
   assert.equal((await call('threads?cursor='+page.next_cursor)).threads[0].id,first.thread_id);
 });
 
+test('only an active lease can recover earlier context and files from its own conversation', async t => {
+  const { submit, claim, reply, call, read } = await setup(t);
+  await submit({user:1,files:[textFile('other')]});
+  const other=await claim(), foreign=other.messages[0].files[0];
+  await reply(other,[]);
+  const thread=await submit({content:'第一轮',files:[textFile('original')]});
+  const first=await claim(), original=first.messages[0].files[0];
+  await reply(first,[]);
+  let job;
+  for (let i=1;i<=13;i++) {
+    await submit({thread_id:thread.thread_id,content:'调整 '+i});
+    job=await claim();
+    if (i<13) await reply(job,[]);
+  }
+  assert.equal(job.messages.length,23);
+  const page=(lease=job.lease, expected=200)=>call('worker/history', {worker:true,
+    data:{id:job.id,lease,cursor:job.next_cursor,thread_id:other.thread_id}}, expected);
+  await page(first.lease,409);
+  const past=await page();
+  assert.equal(past.messages.length,4);
+  assert.equal(past.messages[0].content,'第一轮');
+  assert.equal(past.next_cursor,null);
+  assert.equal((await read(job,foreign)).status,409);
+  assert.equal(await (await read(job,original)).text(),'original');
+  await reply(job,[]);
+  await page(job.lease,409);
+  assert.equal((await read(job,original)).status,409);
+});
+
 test('private projects, pinned history, search, moving and removing a project keep the original version', async t => {
   const {call,claim,reply,request,db}=await setup(t);
   const mine=await call('projects',{data:{name:'语文备课'}});

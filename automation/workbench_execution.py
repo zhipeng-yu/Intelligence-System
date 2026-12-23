@@ -74,6 +74,8 @@ def resolve_options(catalog, model, effort):
 
 def extension(name, error=INPUT_ERROR):
     if (not isinstance(name, str) or not 1 <= len(name) <= 255
+            or len(name.encode("utf-16-le", errors="surrogatepass")) > 510
+            or getattr(os.path, "isreserved", lambda _: False)(name)
             or re.search(r'[<>:"/\\|?*\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]', name)
             or name != name.strip() or name.endswith(".")
             or re.match(r"^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)", name, re.I)):

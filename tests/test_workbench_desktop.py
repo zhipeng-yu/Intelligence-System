@@ -33,8 +33,8 @@ class DesktopProtocol(unittest.TestCase):
                           model="fake", modelProvider="openai", reasoningEffort="high", instructionSources=[])
         self.payload = dict(messages=[{"role": "user", "content": "synthetic-private"}],
                             images=["data:image/jpeg;base64,QQ=="])
-        self.answer = {"content": "结果", "files": [{"name": "测试.txt", "body": "data"}]}
-        self.final = item("agentMessage", phase="final_answer", text=json.dumps(self.answer))
+        self.answer = {"content": "结果", "files": []}
+        self.final = item("agentMessage", phase="final_answer", text=self.answer["content"])
         self.started = response(4, turn={"id": "turn"})
         self.auth = response(2, account={"type": "chatgpt"})
 
@@ -56,6 +56,7 @@ class DesktopProtocol(unittest.TestCase):
         start, turn = (msg["params"] for msg in self.sent[-2:])
         self.assertTrue(start["ephemeral"] and start["isolatedDynamicTools"])
         self.assertEqual(start["dynamicTools"], [])
+        self.assertNotIn("outputSchema", turn)
         self.assertFalse(start["allowProviderModelFallback"])
         self.assertEqual(start["config"]["model_reasoning_effort"], "high")
         self.assertEqual((start["model"], turn["model"], turn["effort"]), ("fake", "fake", "high"))
