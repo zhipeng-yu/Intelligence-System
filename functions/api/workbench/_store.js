@@ -13,6 +13,9 @@ export const active = status => status === 'queued' || status === 'running';
 export const statement = (db, sql, ...args) => db.prepare(sql).bind(...args);
 export const one = (db, sql, ...args) => statement(db, sql, ...args).first();
 
+// A rolling upgrade may briefly serve requests against migration 0014.
+export const missingProgressTable = error => /no such table:\s*(?:main\.)?workbench_progress\b/i.test(String(error));
+
 export async function service(env) {
   const demo = env.WORKBENCH_DEMO === '1';
   const enabled = (demo || env.WORKBENCH_ENABLED === '1') && !!env.BUCKET &&
@@ -26,9 +29,17 @@ export async function service(env) {
 // A lost execution may already have consumed model time. Never enqueue it again automatically.
 export async function expire(db) {
   const now = Date.now();
+  // Match the partial workbench_pending index so frequent claims never
+  // need to walk the full archive to find expired jobs.
   await statement(db, `UPDATE workbench_jobs SET status='failed',updated_ms=?1,
-    reply='处理已中断，请确认后重新发送。',lease_hash=NULL,lease_until=NULL
-    WHERE (status='running' AND lease_until<=?1) OR (status='queued' AND created_ms<=?2)`,
+    reply=CASE WHEN status='queued' THEN '排队已满 30 分钟，任务未开始。'
+      WHEN lease_until>=started_ms+1800000 THEN '本次处理已达到 30 分钟时限。'
+      ELSE '与处理程序失去联系，本次处理已中断。' END ||
+      CASE WHEN EXISTS(SELECT 1 FROM workbench_files f WHERE f.job_id=workbench_jobs.id AND f.role='user')
+        THEN '本次附件已保留。' ELSE '' END || '服务在线后，可点击“重新发送”。',
+    lease_hash=NULL,lease_until=NULL
+    WHERE status IN ('queued','running') AND
+      ((status='running' AND lease_until<=?1) OR (status='queued' AND created_ms<=?2))`,
     now, now - 1800000).run();
 }
 
@@ -174,17 +185,47 @@ export async function cleanup(env, batches = 1) {
   }
 }
 
-export async function download(env, file, preview = false) {
+export async function download(env, file, { preview = false, workerRequest = null } = {}) {
   if (!file) return missing();
-  const obj = await env.BUCKET.get(file.object_key);
+  // Only the lease-authorized worker can resume immutable attachment objects.
+  // Never forward caller-controlled range syntax to R2.
+  const requested = workerRequest?.headers.get('Range');
+  let range;
+  if (requested != null) {
+    const match = /^bytes=(\d{1,16})-$/i.exec(requested);
+    const offset = match ? Number(match[1]) : NaN;
+    if (!Number.isSafeInteger(offset) || offset >= file.size) {
+      return json({ error: '附件下载位置无效。' }, 416,
+        { 'Accept-Ranges': 'bytes', 'Content-Range': 'bytes */' + file.size });
+    }
+    range = { offset, length: file.size - offset };
+  }
+  const obj = await env.BUCKET.get(file.object_key, range && { range });
   if (!obj) return missing();
+  const length = range?.length ?? file.size;
+  let body = obj.body;
+  if (workerRequest) {
+    // The loopback preview's in-memory bucket returns a whole byte array.
+    // Production must stream R2's own range, even for multi-GiB objects.
+    const demo = env.WORKBENCH_DEMO === '1';
+    if (demo && range && !obj.range && body?.byteLength === file.size) body = body.slice(range.offset);
+    if (!body || (obj.size != null && obj.size !== file.size) ||
+        (body.byteLength != null && body.byteLength !== length) ||
+        (range && !demo && !obj.range) ||
+        (obj.range && (obj.range.offset !== (range?.offset ?? 0) || obj.range.length !== length))) {
+      await body?.cancel?.();
+      return bad('附件暂时无法完整读取，请稍后重试。', 503);
+    }
+  }
   const inline = preview && ['image/jpeg', 'image/png', 'image/webp'].includes(file.mime);
-  return new Response(obj.body, { headers: {
-    'Content-Type': file.mime, 'Content-Length': String(file.size),
+  return new Response(body, { status: range ? 206 : 200, headers: {
+    'Content-Type': file.mime, 'Content-Length': String(length),
+    ...(workerRequest && { 'Accept-Ranges': 'bytes' }),
+    ...(range && { 'Content-Range': `bytes ${range.offset}-${file.size - 1}/${file.size}` }),
     'Content-Disposition': inline ? 'inline' : attachmentDisposition(file.name),
     'Content-Security-Policy': "default-src 'none'; sandbox",
     'Cross-Origin-Resource-Policy': 'same-origin', 'X-Content-Type-Options': 'nosniff',
-    'Cache-Control': 'private, no-store'
+    'Cache-Control': workerRequest ? 'private, no-store, no-transform' : 'private, no-store'
   } });
 }
 

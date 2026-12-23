@@ -1,7 +1,7 @@
 import { json, randomToken, sameSecret, sha256Hex } from '../../_shared.js';
 import { upload } from './_uploads.js';
 import {
-  attachments, bad, cleanup, download, expire, history, missing, offline, one, readBody,
+  attachments, bad, cleanup, download, expire, history, missing, missingProgressTable, offline, one, readBody,
   service, statement, storeFiles, uuid, validText
 } from './_store.js';
 
@@ -63,21 +63,26 @@ async function heartbeat(env, body, demo) {
   return json({ ok: true });
 }
 
-async function claim(env) {
+async function claim(env, { parallel = 1 }) {
+  if (parallel !== 1 && parallel !== 2) return bad('并行任务数量无效。');
   if (!(await service(env)).online) return offline();
   const db = env.DB;
   await expire(db);
   const now = Date.now();
   const lease = randomToken();
   const hash = await sha256Hex(lease);
-  // Selection and assignment are one statement. The partial unique index also
-  // prevents two local processes from holding different jobs concurrently.
-  const assigned = await statement(db, `UPDATE workbench_jobs
+  // FIFO among eligible teachers. Both limits and the assignment are checked
+  // in the same statement. Before migration 0015 the old unique index can
+  // still reject a second assignment, which simply means no job is available.
+  // Match the workbench_pending partial index even when the queue is empty.
+  const assigned = await statement(db, `UPDATE OR IGNORE workbench_jobs
     SET status='running',started_ms=?1,lease_until=?2,lease_hash=?3
     WHERE seq=(SELECT j.seq FROM workbench_jobs j JOIN users u ON u.id=j.user_id
-      WHERE j.status='queued' AND u.enabled=1 ORDER BY j.seq LIMIT 1)
-    AND status='queued' AND NOT EXISTS(SELECT 1 FROM workbench_jobs WHERE status='running')`,
-    now, now + LEASE, hash).run();
+      WHERE j.status IN ('queued','running') AND j.status='queued' AND u.enabled=1 AND NOT EXISTS(
+        SELECT 1 FROM workbench_jobs r WHERE r.user_id=j.user_id AND r.status='running'
+      ) ORDER BY j.seq LIMIT 1)
+    AND status='queued' AND (SELECT count(*) FROM workbench_jobs WHERE status='running')<?4`,
+    now, now + LEASE, hash, parallel).run();
   if (!assigned.meta.changes) return json({ job: null });
   const row = await one(db, `SELECT id,thread_id,seq,model,effort FROM workbench_jobs WHERE status='running' AND lease_hash=?1`, hash);
   if (!row) return json({ job: null });
@@ -100,10 +105,37 @@ async function priorMessages(db, body) {
   return json({ ok: true, ...page });
 }
 
+const stages = new Set([
+  '正在处理','正在接收附件','正在恢复传输','正在阅读附件','正在查找资料','正在生成图片','正在制作文件','正在检查成品','正在计算','正在核对','正在回答'
+]);
+
+async function progress(db, body) {
+  const [id, hash] = await identity(body.id, body.lease);
+  const { revision, stage, text } = body;
+  if (Object.keys(body).length !== 5 || !Number.isSafeInteger(revision) || revision < 1 ||
+      !stages.has(stage) || !validText(text, 60000)) return bad('处理进度无效。');
+  // Authorize and replace in one statement. A delayed upload cannot overwrite
+  // a newer snapshot, extend the lease or resurrect a completed job.
+  try {
+    const saved = await statement(db, `INSERT INTO workbench_progress(job_id,revision,stage,text)
+      SELECT id,?4,?5,?6 FROM workbench_jobs WHERE ${current}
+      ON CONFLICT(job_id) DO UPDATE SET revision=excluded.revision,stage=excluded.stage,text=excluded.text
+      WHERE excluded.revision>workbench_progress.revision`, id, hash, Date.now(), revision, stage, text).run();
+    if (saved.meta.changes) return json({ ok: true });
+  } catch (error) {
+    if (!missingProgressTable(error)) throw error;
+  }
+  // A stale revision is harmless. Reject a lost lease even on an older DB.
+  return await one(db, `SELECT 1 FROM workbench_jobs WHERE ${current}`, id, hash, Date.now())
+    ? json({ ok: true }) : lost();
+}
+
 async function renew(db, body) {
   const [id, hash] = await identity(body.id, body.lease);
   const now = Date.now();
-  const r = await statement(db, `UPDATE workbench_jobs SET lease_until=MIN(?4,started_ms+?5)
+  // The download and heartbeat threads may renew concurrently. A delayed
+  // earlier request must not shorten a lease already extended by a newer one.
+  const r = await statement(db, `UPDATE workbench_jobs SET lease_until=MIN(MAX(lease_until,?4),started_ms+?5)
     WHERE ${current} AND started_ms+?5>?3`, id, hash, now, now + LEASE, DEADLINE).run();
   return r.meta.changes ? json({ ok: true }) : lost();
 }
@@ -114,7 +146,7 @@ async function workerFile(env, request, fileId) {
     JOIN workbench_jobs j ON j.id=f.job_id
     JOIN (SELECT thread_id,seq FROM workbench_jobs WHERE ${current}) active
       ON j.thread_id=active.thread_id AND j.seq<=active.seq WHERE f.id=?4`, id, hash, Date.now(), fileId);
-  return file ? download(env, file) : lost();
+  return file ? download(env, file, { workerRequest: request }) : lost();
 }
 
 async function result(env, form) {
@@ -157,9 +189,10 @@ export async function worker(context, parts) {
   if (request.method === 'GET' && parts.length === 2 && type === 'files' && uuid(id)) return workerFile(env, request, id);
   if (request.method !== 'POST' || parts.length !== 1) return missing();
   if (type === 'result') return result(env, await readBody(request, true));
+  if (type === 'progress') return progress(env.DB, await readBody(request, false, 360000 + 1024));
   if (type === 'heartbeat') return heartbeat(env, await readBody(request, false, 320 * 1024), demo);
   const body = await readBody(request, false);
-  if (type === 'claim') return claim(env);
+  if (type === 'claim') return claim(env, body);
   if (type === 'history') return priorMessages(env.DB, body);
   if (type === 'renew') return renew(env.DB, body);
   return missing();

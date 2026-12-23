@@ -1,6 +1,7 @@
 """Ephemeral Codex app-server turns for the Ledu production workbench."""
 from __future__ import annotations
 
+import hashlib
 import json
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -82,11 +83,34 @@ def material(root, action, cancelled, **fields):
     return json.loads(raw)
 
 
-def conversation(child, cwd, model, effort, instructions, payload, cancelled, tools=None):
+TOOL_STAGE = {
+    "read_file": "正在查找资料", "pdf_text": "正在查找资料", "web_search": "正在查找资料",
+    "history": "正在查找资料", "restore_file": "正在查找资料", "generate_image": "正在生成图片",
+    "design": "正在制作文件", "write_file": "正在制作文件", "export_image": "正在制作文件",
+    "deliver": "正在检查成品", "python": "正在计算", "consult": "正在核对",
+}
+
+
+def task_text(messages, tools):
+    if not tools:
+        return json.dumps(messages, ensure_ascii=False)
+    clean = [{key: msg[key] for key in ("role", "content", "files", "omitted_files", "partial_context", "note")
+              if key in ("role", "content") or msg.get(key)} for msg in messages]
+    current = clean.pop()
+    older = bool(getattr(getattr(tools, "history", None), "cursor", None))
+    if not clean and not older and set(current) == {"role", "content"}:
+        return current["content"]
+    return json.dumps({"earlier_history": older, "history": clean, "current": current},
+                      ensure_ascii=False, separators=(",", ":"))
+
+
+def conversation(child, cwd, model, effort, instructions, payload, cancelled, tools=None,
+                 progress=None, warm=None):
     """Verify the host's isolation response before writing any task content to stdin."""
     remaining = 512 * 1024 * 1024
     pending = deque()
     seen = set()
+    signed_out = False
 
     def send(message):
         if cancelled():
@@ -95,12 +119,14 @@ def conversation(child, cwd, model, effort, instructions, payload, cancelled, to
         child.stdin.flush()
 
     def read():
-        nonlocal remaining
+        nonlocal remaining, signed_out
         line = child.stdout.readline(min(remaining, 36 * 1024 * 1024))
         remaining -= len(line)
         if not line.endswith(b"\n"):
             raise ValueError
         event = json.loads(line)
+        if event.get("method") == "account/updated" and event.get("params", {}).get("authMode") is None:
+            signed_out = True
         if ("id" in event and "method" in event and
                 (tools is None or event["method"] != "item/tool/call")) or event.get("method") == "model/rerouted":
             # Only the bounded tools registered for this job. No command,
@@ -121,16 +147,24 @@ def conversation(child, cwd, model, effort, instructions, payload, cancelled, to
                 if "error" in event:
                     raise ValueError
                 return event["result"]
-            if method == "turn/start" and event.get("method") in ("item/started", "item/completed", "turn/completed"):
+            if method == "turn/start" and event.get("method") in (
+                    "item/started", "item/agentMessage/delta", "item/completed", "turn/completed"):
                 pending.append(event)
 
     call(1, "initialize", {"clientInfo": {"name": "ledu_workbench", "version": "1.0.0"},
                            "capabilities": {"experimentalApi": True}})
     send({"method": "initialized"})
-    # The authentication method alone is relevant. Do not retain identity data.
-    if (call(2, "account/read", {"refreshToken": False})["account"] or {}).get("type") != "chatgpt":
+    def login(number):
+        account = call(number, "account/read", {"refreshToken": False})["account"] or {}
+        if account.get("type") != "chatgpt":
+            return None
+        # Ephemeral comparison only. Never log or return account metadata.
+        return hashlib.sha256(json.dumps(account, sort_keys=True).encode()).digest()
+
+    session = login(2)
+    if not session:
         return {"offline": True}
-    if payload is None:
+    if payload is None and warm is None:
         # The offline model catalog and cached login can both be stale. Check
         # provider availability before first heartbeat and on each refresh.
         limits = call(5, "account/rateLimits/read", {})["rateLimits"]
@@ -155,9 +189,13 @@ def conversation(child, cwd, model, effort, instructions, payload, cancelled, to
         return {"offline": True}
     if (model and response["model"] != model) or (effort != "default" and response.get("reasoningEffort") != effort):
         raise ValueError
+    if warm is not None:
+        payload, tools, progress = warm.bind(child, tools.specs)
+        if login(6) != session or signed_out:
+            return {"offline": True}
     if payload is None:
         return {"ready": True, "model": response["model"], "effort": response.get("reasoningEffort")}
-    data = [{"type": "text", "text": json.dumps(payload["messages"], ensure_ascii=False)}]
+    data = [{"type": "text", "text": task_text(payload["messages"], tools)}]
     for url in payload["images"]:
         if not url.startswith(("data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,")):
             raise ValueError
@@ -167,6 +205,17 @@ def conversation(child, cwd, model, effort, instructions, payload, cancelled, to
         turn["effort"] = effort
     turn_id = call(4, "turn/start", turn)["turn"]["id"]
     final = None
+    public_id, draft = None, ""
+
+    def publish(stage):
+        nonlocal progress
+        if progress and not cancelled():
+            try:
+                progress(draft, stage)
+            except Exception:
+                # Optional previews cannot invalidate a completed model turn.
+                progress = None
+
     while True:
         event = pending.popleft() if pending else read()
         method, x = event.get("method"), event.get("params", {})
@@ -176,13 +225,34 @@ def conversation(child, cwd, model, effort, instructions, payload, cancelled, to
                     or not isinstance(x["callId"], str) or not x["callId"] or x["callId"] in seen):
                 raise ValueError
             seen.add(x["callId"])
-            send({"id": event["id"], "result": tools.dispatch(x["tool"], x["arguments"])})
+            publish(TOOL_STAGE.get(x["tool"], "正在处理"))
+            try:
+                output = tools.dispatch(x["tool"], x["arguments"])
+            except ExecutorOffline:
+                return {"offline": True}
+            except Cancelled:
+                raise ValueError from None
+            send({"id": event["id"], "result": output})
+            publish("正在处理")
+        elif method == "item/agentMessage/delta":
+            # Forward only the confirmed public answer. Ignore early, stale,
+            # unlabelled, commentary, reasoning and foreign notifications.
+            if (progress and public_id and x.get("threadId") == thread["id"]
+                    and x.get("turnId") == turn_id and x.get("itemId") == public_id
+                    and isinstance(x.get("delta"), str) and x["delta"] and len(draft) < 60000):
+                draft += x["delta"][:60000-len(draft)]
+                publish("正在回答")
         elif method in ("item/started", "item/completed"):
             if (x["threadId"] != thread["id"] or x["turnId"] != turn_id
                     or x["item"]["type"] not in ("agentMessage", "userMessage", "reasoning", "contextCompaction",
                                                  "dynamicToolCall", "plan")):
                 raise ValueError
             item = x["item"]
+            if item["type"] == "agentMessage":
+                public_id = None
+                if (method == "item/started" and item.get("phase") == "final_answer"
+                        and isinstance(item.get("id"), str) and final is None):
+                    public_id, draft = item["id"], ""
             if item["type"] == "dynamicToolCall" and (not tools or item["tool"] not in tools.names):
                 raise ValueError
             if (method == "item/completed" and item["type"] == "agentMessage"
@@ -208,13 +278,17 @@ def conversation(child, cwd, model, effort, instructions, payload, cancelled, to
 class Desktop:
     demo = False
     uses_history = True
+    uses_progress = True
+    uses_warm_pool = True
 
     def __init__(self):
         self.cli = installed_cli()
         self.catalog = []
+        self.warm = None
 
     def available(self):
-        return self.cli.is_file() and MATERIALS.is_file()
+        return (self.cli.is_file() and MATERIALS.is_file()
+                and (not self.warm or not self.warm.offline.is_set()))
 
     def command(self, cwd):
         settings = ('history.persistence="none"', 'analytics.enabled=false', 'web_search="disabled"',
@@ -226,11 +300,13 @@ class Desktop:
         return (self.available() and helper(root, {"action": "check"}, lambda: False).get("ok") is True
                 and material(root, "check", lambda: False).get("ok") is True)
 
-    def invoke(self, cwd, model, effort, payload, cancelled, tools=None):
+    def invoke(self, cwd, model, effort, payload, cancelled, tools=None, progress=None, warm=None):
         from .workbench_materials import INSTRUCTIONS
+        timeout = warm.timeout if warm else (45 if payload is None else 28 * 60)
         result = exchange(
-            self.command(cwd), cwd, cli_environment(cwd), cancelled, 45 if payload is None else 28 * 60,
-            lambda child: conversation(child, cwd, model, effort, INSTRUCTIONS, payload, cancelled, tools),
+            self.command(cwd), cwd, cli_environment(cwd), cancelled, timeout,
+            lambda child: conversation(child, cwd, model, effort, INSTRUCTIONS, payload, cancelled,
+                                       tools, progress, warm),
             contain=contain_windows_process,
         )
         if result.get("offline"):
@@ -256,7 +332,16 @@ class Desktop:
                     preferred["default_effort"] = defaults["effort"]
             self.catalog = rows
 
-    def execute(self, root, messages, cancelled, *, model="default", effort="default", history=None):
+    def start_warm(self, root, stop):
+        from .workbench_warm import WarmPool
+        self.warm = WarmPool(self, root, stop)
+
+    def close_warm(self):
+        if self.warm is not None:
+            self.warm.close()
+            self.warm = None
+
+    def execute(self, root, messages, cancelled, *, model="default", effort="default", history=None, progress=None):
         if not self.available():
             raise ExecutorOffline
         model, effort = resolve_options(self.catalog, model, effort)
@@ -264,10 +349,16 @@ class Desktop:
         if paths:
             helper(root, {"action": "inspect", "paths": paths}, cancelled)
         try:
-            data = material(root, "extract", cancelled, messages=messages)
-            for event, original in zip(data["messages"], messages):
-                for attachment, source in zip(event["files"], original["files"]):
-                    attachment["path"] = source["path"]
+            if not paths:
+                from .workbench_materials import MAX_CHARS
+                if sum(len(m["content"]) for m in messages) > MAX_CHARS:
+                    raise TaskError(CAPACITY_ERROR)
+                data = {"messages": messages, "images": []}
+            else:
+                data = material(root, "extract", cancelled, messages=messages)
+                for event, original in zip(data["messages"], messages):
+                    for attachment, source in zip(event["files"], original["files"]):
+                        attachment["path"] = source["path"]
         except TaskError as error:
             if str(error) != CAPACITY_ERROR:
                 raise
@@ -277,7 +368,7 @@ class Desktop:
             for msg in messages[-5:]:
                 data["messages"].append({**msg, "content": msg["content"] if msg is messages[-1]
                                          else msg["content"][:6000], "partial_context": True})
-            data["messages"][-1]["note"] = "材料较长，已保留本轮原文。请用 read_file、history 和 python 分批检查相关材料。"
+            data["messages"][-1]["note"] = "材料较长，已保留本轮原文。请用 pdf_text、read_file 或 history 分批检查相关材料。"
 
         def review(task):
             with tempfile.TemporaryDirectory(prefix="job-", dir=root.parent) as folder:
@@ -294,10 +385,14 @@ class Desktop:
             def native(kind, prompt, images):
                 return workbench_native.run(root, model, effort, kind, prompt, images, cancelled)
 
+        if paths and progress and not cancelled():
+            progress("", "正在处理")
         tools = Tools(root, cancelled, history=history, consult=consult, native=native)
         try:
-            with tempfile.TemporaryDirectory(prefix="job-", dir=root.parent) as folder:
-                result = self.invoke(Path(folder), model, effort, data, cancelled, tools)
+            result = self.warm.submit(model, effort, data, tools, progress, cancelled) if self.warm else None
+            if result is None:
+                with tempfile.TemporaryDirectory(prefix="job-", dir=root.parent) as folder:
+                    result = self.invoke(Path(folder), model, effort, data, cancelled, tools, progress)
         except (ValueError, TimeoutError) as error:
             if cancelled():
                 raise Cancelled from None

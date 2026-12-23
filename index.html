@@ -611,6 +611,10 @@
     .wb-entry:empty::after { content: "附件已删除"; font-size: 13px; color: var(--ink-soft); }
     .wb-wait { justify-self: start; display: flex; gap: 9px; align-items: center; color: var(--ink-soft); font-size: 14px; }
     .wb-wait::before { content: ""; width: 9px; height: 9px; background: var(--ink); border-radius: 50%; animation: wb-breathe 1.9s ease-in-out infinite; }
+    .wb-live { overflow-anchor: none; }
+    .wb-live .wb-wait { width: fit-content; min-height: 24px; }
+    .wb-live .wb-prose:empty { display: none; }
+    .wb-live .wb-prose:not(:empty) + .wb-wait { font-size: 13px; }
     @keyframes wb-breathe { 50% { transform: scale(.72); opacity: .45; } }
     @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
       @supports (background-clip: text) {
@@ -3555,6 +3559,87 @@
       return '';
     }
 
+    // The server publishes snapshots of the public answer. Render only the
+    // unfinished Markdown block again, preserving the earlier DOM and links.
+    function workbenchPartial(reply, snapshot, format) {
+      const text = snapshot.replace(/\r\n?/g, '\n');
+      if (text === reply.text) return;
+      if (!text.startsWith(reply.text)) reply.offset = reply.fixed = 0;
+      const { body, offset, fixed } = reply;
+      const rest = text.slice(offset);
+      let fence = false, end = 0;
+      for (const part of rest.matchAll(/^```[^\n]*|\n[\t ]*\n/gm)) {
+        if (part[0].startsWith('```')) fence = !fence;
+        else if (!fence) end = part.index + part[0].length;
+      }
+      while (body.childNodes.length > fixed) body.lastChild.remove();
+      if (end) {
+        body.append(...format(rest.slice(0, end)).childNodes);
+        reply.offset += end;
+        reply.fixed = body.childNodes.length;
+      }
+      if (end < rest.length) body.append(...format(rest.slice(end)).childNodes);
+      reply.text = text;
+    }
+
+    function watchWorkbenchProgress(thread, request, current, paint, finish) {
+      const stages = ['正在处理','正在接收附件','正在恢复传输','正在阅读附件','正在查找资料','正在生成图片','正在制作文件','正在检查成品','正在计算','正在核对','正在回答'];
+      const path = 'threads/' + encodeURIComponent(thread.id) + '/progress?request_id=' +
+        encodeURIComponent(thread.request_id) + '&after=';
+      let timer, pending, revision = 0, failures = 0, checked = 0, ended = false;
+      function pause() {
+        clearTimeout(timer);
+        timer = null;
+        pending?.abort();
+        pending = null;
+      }
+      async function read() {
+        timer = null;
+        if (!current() || ended || pending) return;
+        const call = pending = new AbortController();
+        try {
+          const update = await request(path + revision, { signal: call.signal });
+          if (pending !== call || !current()) return;
+          if (update.request_id !== thread.request_id) throw new Error();
+          if (update.status === 'completed' || update.status === 'failed') {
+            ended = true;
+            finish();
+            return;
+          }
+          if (update.status !== 'processing' || !Number.isSafeInteger(update.revision) ||
+              update.revision < revision) throw new Error();
+          if (update.revision > revision) {
+            if (typeof update.text !== 'string' || update.text.length > 60000) throw new Error();
+            paint(update.text, stages.includes(update.stage) ? update.stage : stages[0]);
+            revision = update.revision;
+          }
+          checked = Date.now();
+          failures = 0;
+        } catch (error) {
+          if (pending !== call || !current()) return;
+          if (error.status === 404 || error.status === 410) {
+            // Recheck the thread before removing it. An older site might
+            // still serve receipts but not have the progress route yet.
+            ended = true;
+            finish();
+          } else failures = Math.min(4, failures + 1);
+        } finally {
+          if (pending === call) {
+            pending = null;
+            if (!ended && current()) timer = setTimeout(read, 750 * 2 ** failures);
+          }
+        }
+      }
+      return {
+        pause,
+        sync() {
+          if (!current()) pause();
+          else if (!pending && !timer && !ended) read();
+        },
+        healthy: () => !ended && !failures && current() && Date.now() - checked < 5000
+      };
+    }
+
     function workbenchReceipts(state) {
       const active = state.detail?.thread;
       const pending = state.threads.filter(thread => thread.id !== state.id && thread.status === 'processing');
@@ -3663,6 +3748,7 @@
 
       function reset() {
         composerMove?.cancel();
+        releaseLiveReply();
         clearTimeout(pollTimer);
         clearTimeout(state?.searchTimer);
         resetComposer();
@@ -3882,6 +3968,7 @@
 
       function updateControls() {
         const { status, posting, deleting, id, detail } = state;
+        liveReply?.watch.sync();
         el('Demo').hidden = !status?.demo;
         el('Offline').hidden = !status || status.online;
         el('ModelNotice').hidden = !status?.online || !el('ModelNotice').textContent;
@@ -4511,15 +4598,57 @@
         return figure;
       }
 
-      function renderDetail(mode, arrival = '') {
-        stopReading();
+      let liveReply;
+      function releaseLiveReply() {
+        liveReply?.watch.pause();
+        liveReply = null;
+      }
+
+      function pendingEntry(thread) {
+        if (liveReply?.id === thread.id && liveReply.requestId === thread.request_id) return liveReply.entry;
+        releaseLiveReply();
+        const owner = state;
+        const entry = node('article', '', 'wb-entry wb-live');
+        entry.setAttribute('aria-label', '工作台正在回复');
+        const body = node('div', '', 'wb-prose'), stage = node('div', '正在处理', 'wb-wait');
+        body.setAttribute('aria-live', 'off');
+        stage.setAttribute('role', 'status');
+        entry.append(body, stage);
+        const reply = liveReply = { id: thread.id, requestId: thread.request_id, entry, body, text: '', offset: 0, fixed: 0 };
+        const current = () => state === owner && liveReply === reply && owner.id === reply.id &&
+          owner.detail?.thread.request_id === reply.requestId && owner.detail.thread.status === 'processing' &&
+          visible() && !owner.checking && !owner.deleting && !owner.posting && owner.status?.online && entry.isConnected;
+        reply.watch = watchWorkbenchProgress(thread, request, current, (text, label) => {
+          const top = stream.scrollTop, height = stream.scrollHeight;
+          const follow = height - stream.clientHeight - top < 16;
+          if (stage.textContent !== label) stage.textContent = label;
+          workbenchPartial(reply, text, formattedReply);
+          // Leave a reader who has scrolled up in place. When a large first
+          // snapshot arrives at once, keep its first lines on screen.
+          if (follow) stream.scrollTop = Math.min(stream.scrollHeight, Math.max(top, height - 48));
+          updateLatest();
+        }, () => loadDetail('sync'));
+        return entry;
+      }
+
+      function renderDetail(mode, arrival = '', previous) {
         const { thread, messages, next_cursor } = state.detail;
+        const active = liveReply?.id === thread.id && liveReply.requestId === thread.request_id;
+        const finished = active && thread.status !== 'processing';
+        const streamed = finished && Boolean(liveReply.text);
+        // The common completion only replaces the live article. Keep keyboard
+        // focus, expanded files and text selections in all earlier messages.
+        const replaceLast = finished && previous && messages.length === previous.messages.length + 1 &&
+          messages.at(-1).role === 'assistant' && transcript.lastChild === liveReply.entry &&
+          previous.messages.every((old, i) => old.id === messages[i].id && old.feedback === messages[i].feedback &&
+            old.files.length === messages[i].files.length && old.files.every((f, n) => f.id === messages[i].files[n].id));
+        if (!replaceLast) stopReading();
         const oldHeight = stream.scrollHeight, oldTop = stream.scrollTop;
-        const atBottom = oldHeight - oldTop - stream.clientHeight < 65;
+        const atBottom = oldHeight - oldTop - stream.clientHeight < (streamed ? 16 : 65);
         el('Title').textContent = thread.title;
         el('Title').title = thread.title;
         el('Earlier').hidden = !next_cursor;
-        const entries = messages.map((message, index) => {
+        function makeEntry(message, index) {
           const teacher = message.role === 'user';
           const entry = node('article', '', teacher ? 'wb-entry wb-user' : 'wb-entry');
           entry.setAttribute('aria-label', teacher ? '我的消息' : '工作台回复');
@@ -4554,9 +4683,12 @@
             entry.append(retry);
           }
           return entry;
-        });
-        if (thread.status === 'processing') entries.push(node('div', '正在处理', 'wb-wait'));
-        transcript.replaceChildren(...entries);
+        }
+        const entries = replaceLast ? [makeEntry(messages.at(-1), messages.length - 1)] : messages.map(makeEntry);
+        if (thread.status === 'processing') entries.push(pendingEntry(thread));
+        if (replaceLast) liveReply.entry.replaceWith(entries[0]);
+        else transcript.replaceChildren(...entries);
+        if (thread.status !== 'processing') releaseLiveReply();
         transcript.inert = false;
         if (mode === 'earlier') {
           stream.scrollTop = oldTop + stream.scrollHeight - oldHeight;
@@ -4565,11 +4697,12 @@
           // A new long answer should start at its first line. Keep following
           // late image loads only while the reader stays at that position.
           const newAnswer = (arrival === 'reply' || arrival === 'sent') && messages.at(-1)?.role === 'assistant';
-          const anchor = newAnswer ? entries.at(-1) : null;
+          const anchor = newAnswer && (!streamed || messages.at(-1).files.length) ? entries.at(-1) : null;
           const follow = () => { stream.scrollTop = anchor ? anchor.offsetTop - 18 : stream.scrollHeight; };
           follow();
           let bottom = stream.scrollTop;
-          for (const img of transcript.querySelectorAll('.wb-output img')) {
+          const target = replaceLast ? entries[0] : transcript;
+          for (const img of target.querySelectorAll('.wb-output img')) {
             img.addEventListener('load', () => {
               if (view.hidden || !transcript.contains(img) || Math.abs(stream.scrollTop - bottom) > 2) return;
               follow();
@@ -4585,7 +4718,7 @@
           if (entries[first + 1]) reveal(entries[first + 1], 6, 65);
         } else if (arrival === 'reply' && atBottom) {
           const reply = entries.at(-1);
-          reveal(reply, 8);
+          if (!streamed) reveal(reply, 8);
           const actions = reply.querySelector('.wb-reply-actions');
           if (actions) reveal(actions, 4, 75);
         }
@@ -4612,11 +4745,12 @@
           if (el('Notice').textContent === '暂时无法读取对话，请重新打开。') notice();
           if (mode === 'refresh' && page.thread.status === owner.detail?.thread.status &&
               page.thread.updated_at === owner.detail.thread.updated_at) return;
-          const detail = mergeWorkbenchMessages(owner.detail, page, earlier, owner.deletedFiles);
+          const previous = owner.detail;
+          const detail = mergeWorkbenchMessages(previous, page, earlier, owner.deletedFiles);
           const arrival = visible() && !owner.checking && workbenchArrival(owner.detail, detail, mode, owner.sentId);
           owner.detail = detail;
           owner.sentId = '';
-          renderDetail(mode, arrival);
+          renderDetail(mode, arrival, previous);
         } catch (error) {
           if (!current()) return;
           if (error.status === 404) {
@@ -4639,6 +4773,7 @@
         const moving = Boolean(id) !== Boolean(state.id) && visible() && !state.checking && !reducedMotion.matches;
         const top = moving ? form.getBoundingClientRect().top : null;
         const followUp = Boolean(sentId && id === state.id);
+        releaseLiveReply();
         stopReading();
         closePopups();
         const selected = state.matches.threads.find(t => t.id === id) || state.threads.find(t => t.id === id);
@@ -4860,7 +4995,8 @@
             loadDetail('sync');
           } else {
             if (!owner.detail) loadDetail();
-            await Promise.all(workbenchReceipts(owner).map(thread => checkReceipt(thread, current)));
+            const receipts = workbenchReceipts(owner).filter(t => t.id !== owner.id || !liveReply?.watch.healthy());
+            await Promise.all(receipts.map(thread => checkReceipt(thread, current)));
           }
         }
         if (current()) pollTimer = setTimeout(() => poll(), 4000);
@@ -4882,6 +5018,7 @@
         if (active && state.initialized && Date.now() - state.verifiedAt > 5000) state.checking = true;
         document.body.classList.toggle('wb-checking', active && state.checking);
         if (!active) {
+          liveReply?.watch.pause();
           composerMove?.cancel();
           stopReading();
           closePopups();
@@ -5012,6 +5149,7 @@
       // Keep drafts in memory but conceal them until the Cookie owner is rechecked.
       document.addEventListener('visibilitychange', () => {
         if (state?.initialized && document.hidden) {
+          liveReply?.watch.pause();
           stopReading();
           state.checking = true;
           document.body.classList.toggle('wb-checking', !view.hidden);

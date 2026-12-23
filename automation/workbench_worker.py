@@ -1,15 +1,22 @@
-"""Serial workbench consumer with separate loopback, desktop and managed modes."""
+"""Lease-bound workbench consumer with isolated loopback, desktop and managed modes."""
 from __future__ import annotations
 
 import argparse
 import contextlib
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import http.client
+from itertools import count
 import json
+import logging
+from logging.handlers import RotatingFileHandler
 import os
 import re
 import secrets
+import select
 import shutil
+import socket
+import ssl
 import sys
 import tempfile
 import threading
@@ -30,10 +37,87 @@ MODEL_RETRY = 60
 RENEW = 20
 LEASE_MARGIN = 75
 REQUEST_TIMEOUT = 12
+CONNECT_TIMEOUT = 3
+ADDRESS_DELAY = 0.15
+DNS_TTL = 60
+KEEP_ALIVE = 40
+POLL_ACTIVE = 0.5
+POLL_IDLE = 1.5
+ACTIVE_SECONDS = 60
+PROGRESS_INTERVAL = 0.55
+STAGES = {"正在处理", "正在接收附件", "正在恢复传输", "正在阅读附件", "正在查找资料", "正在生成图片", "正在制作文件",
+          "正在检查成品", "正在计算", "正在核对", "正在回答"}
 SMALL_BYTES = 50 * 1024 * 1024
 READ_BUFFER = 256 * 1024
+DOWNLOAD_SECONDS = 300
+DOWNLOAD_STALLS = 6
+DOWNLOAD_BACKOFF = 0.3
+TRANSFER_ERROR = "附件传输未完成，已停止本次处理。请稍后重新发送。"
 UUID = re.compile(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
 INTERRUPTED = "处理已中断，请稍后重新发送。"
+_SEQUENCE = count(1)
+_LOG = logging.Logger("workbench", level=logging.INFO)
+_LOG.propagate = False
+
+
+def enable_diagnostics(folder):
+    """Desktop-only bounded telemetry. Never attach stderr, payloads or exceptions."""
+    try:
+        if not folder.is_dir() or folder.resolve() != folder:
+            return
+        path = folder / "worker-events.log"
+        for file in (path, path.with_suffix(".log.1")):
+            if file.resolve() != file or (file.exists() and
+                                          (not file.is_file() or file.stat().st_nlink != 1)):
+                return
+        handler = RotatingFileHandler(path, maxBytes=256 * 1024, backupCount=1, encoding="utf-8")
+        handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+        _LOG.addHandler(handler)
+    except (OSError, RuntimeError):
+        pass
+
+
+def _receive(response, item, target, offset, cancelled):
+    size = item["size"]
+    if response.status == 206:
+        if (not offset or response.getheader("Content-Range") != f"bytes {offset}-{size - 1}/{size}"):
+            raise TaskError(TRANSFER_ERROR)
+    elif response.status == 200:
+        # An older deployment can ignore Range. Never append a full response.
+        offset = 0
+    else:
+        raise TaskError(TRANSFER_ERROR)
+    remaining = size - offset
+    encoding = response.headers.get("Content-Encoding")
+    if (response.getheader("Content-Length") not in (str(remaining), None)
+            or response.headers.get_content_type() != item["mime"]
+            or isinstance(encoding, str) and encoding.lower() != "identity"):
+        raise TaskError(TRANSFER_ERROR)
+    try:
+        target.seek(offset)
+        target.truncate()
+    except OSError:
+        raise TaskError("本机无法暂存附件，请释放磁盘空间后重试。") from None
+    # read1 preserves each received prefix before a timeout, instead of losing
+    # all bytes buffered inside a still-incomplete 256 KiB read.
+    read = response.read1 if hasattr(type(response), "read1") else response.read
+    while remaining:
+        if cancelled():
+            raise Cancelled
+        chunk = read(min(remaining, READ_BUFFER))
+        if not chunk:
+            raise Unavailable
+        if len(chunk) > remaining:
+            raise TaskError(TRANSFER_ERROR)
+        try:
+            written = target.write(chunk)
+            if written is not None and written != len(chunk):
+                raise OSError
+        except OSError:
+            raise TaskError("本机无法暂存附件，请释放磁盘空间后重试。") from None
+        remaining -= len(chunk)
+    if response.read(1):
+        raise TaskError(TRANSFER_ERROR)
 
 
 class Unavailable(Exception):
@@ -68,6 +152,115 @@ def multipart(ticket, status, content, files, upload_ids=()):
     return b"".join(parts), {"Content-Type": "multipart/form-data; boundary=" + boundary}
 
 
+class _SecureOrigin:
+    """One verified HTTPS origin. Race connection setup only, never HTTP requests."""
+
+    def __init__(self, host, port):
+        self.host, self.port = host, port or 443
+        self.context = ssl.create_default_context()
+        self.context.set_alpn_protocols(["http/1.1"])
+        self.lock = threading.Lock()
+        self.addresses = []
+        self.expires = 0
+        self.resolving = None
+
+    def _lookup(self, done):
+        addresses = []
+        try:
+            # Interleave IPv4 and IPv6 so one unavailable family cannot consume
+            # the entire connection budget. Retain the OS resolver's first choice.
+            infos = socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)
+            choices = list(dict.fromkeys((family, addr) for family, _, _, _, addr in infos
+                                         if family in (socket.AF_INET, socket.AF_INET6)))
+            while choices and len(addresses) < 8:
+                index = next((i for i, row in enumerate(choices)
+                              if addresses and row[0] != addresses[-1][0]), 0)
+                addresses.append(choices.pop(index))
+        except OSError:
+            pass
+        finally:
+            with self.lock:
+                self.addresses = addresses
+                self.expires = time.monotonic() + DNS_TTL if addresses else 0
+                self.resolving = None
+                done.set()
+
+    def _resolve(self, deadline):
+        with self.lock:
+            if time.monotonic() < self.expires:
+                return self.addresses
+            if self.resolving is None:
+                self.resolving = threading.Event()
+                threading.Thread(target=self._lookup, args=(self.resolving,), daemon=True).start()
+            ready = self.resolving
+        if not ready.wait(max(0, deadline - time.monotonic())):
+            raise Unavailable
+        with self.lock:
+            return self.addresses
+
+    def _dial(self, address, deadline):
+        family, addr = address
+        with socket.socket(family, socket.SOCK_STREAM) as tcp:
+            tcp.settimeout(max(0, deadline - time.monotonic()))
+            tcp.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            tcp.connect(addr)
+            tcp.settimeout(max(0, deadline - time.monotonic()))
+            # Verification and SNI always use the site name, never a cached IP.
+            return self.context.wrap_socket(tcp, server_hostname=self.host)
+
+    def connect(self, timeout):
+        deadline = time.monotonic() + min(CONNECT_TIMEOUT, timeout)
+        addresses = self._resolve(deadline)
+        ready = threading.Condition()
+        winner = None
+        pending = 0
+        finished = False
+
+        def attempt(address):
+            nonlocal winner, pending
+            sock = None
+            try:
+                sock = self._dial(address, deadline)
+            except (OSError, ValueError):
+                pass
+            finally:
+                with ready:
+                    pending -= 1
+                    if sock is not None:
+                        if winner is None and not finished:
+                            winner = (address, sock)
+                        else:
+                            sock.close()
+                    ready.notify()
+
+        index, launch = 0, 0
+        with ready:
+            try:
+                while winner is None:
+                    now = time.monotonic()
+                    if now >= deadline or (not pending and index == len(addresses)):
+                        break
+                    if index < len(addresses) and (not pending or now >= launch):
+                        pending += 1
+                        threading.Thread(target=attempt, args=(addresses[index],), daemon=True).start()
+                        index += 1
+                        launch = now + ADDRESS_DELAY
+                    wake = min(deadline, launch) if index < len(addresses) else deadline
+                    ready.wait(max(0, wake - time.monotonic()))
+            finally:
+                finished = True
+        with self.lock:
+            if self.addresses is addresses:
+                if winner:
+                    self.addresses = sorted(addresses, key=lambda a: a != winner[0])
+                else:
+                    self.expires = 0
+        if not winner:
+            raise Unavailable
+        winner[1].settimeout(timeout)
+        return winner[1]
+
+
 class Site:
     def __init__(self, base_url, key, demo):
         url = urlsplit(base_url)
@@ -84,12 +277,58 @@ class Site:
         self.key = key
         self.demo = demo
         self.connection = http.client.HTTPConnection if demo else http.client.HTTPSConnection
+        self.origin = None if demo else _SecureOrigin(self.host, self.port)
+        self.pool = []
+        self.pool_lock = threading.Lock()
+        self.closed = False
+
+    def _borrow(self, timeout):
+        # An active request owns its connection exclusively. A slow upload or
+        # progress call never holds the lock or delays a renewal or final answer.
+        while True:
+            with self.pool_lock:
+                if self.closed:
+                    raise Unavailable
+                if not self.pool:
+                    break
+                since, conn = self.pool.pop()
+            try:
+                sock = conn.sock
+                if (time.monotonic() - since < KEEP_ALIVE and sock is not None
+                        and not any(select.select([sock], [], [sock], 0))):
+                    sock.settimeout(timeout)
+                    conn.timeout = timeout
+                    return conn
+            except (OSError, ValueError):
+                pass
+            conn.close()
+        if self.origin is None:
+            return self.connection(self.host, self.port, timeout=timeout)
+        conn = self.connection(self.host, self.port, timeout=timeout, context=self.origin.context)
+        conn.sock = self.origin.connect(timeout)
+        return conn
+
+    def _release(self, conn):
+        with self.pool_lock:
+            if not self.closed and len(self.pool) < 6:
+                self.pool.append((time.monotonic(), conn))
+                return
+        conn.close()
+
+    def close(self):
+        with self.pool_lock:
+            self.closed = True
+            idle, self.pool = self.pool, []
+        for _, conn in idle:
+            conn.close()
 
     def request(self, action, body, headers, *, method="POST", transfer=None):
         # Direct, fixed-origin requests only. Do not follow redirects or inherit proxies.
-        timeout = 3 if action in ("heartbeat", "renew") else REQUEST_TIMEOUT
-        conn = self.connection(self.host, self.port, timeout=timeout)
+        timeout = 3 if action in ("heartbeat", "renew", "progress") else REQUEST_TIMEOUT
+        conn = response = None
+        reusable = False
         try:
+            conn = self._borrow(timeout)
             conn.request(method, BASE + action, body,
                          {**headers, "X-Workbench-Key": self.key})
             response = conn.getresponse()
@@ -98,38 +337,28 @@ class Site:
             if not 200 <= response.status < 300:
                 raise Rejected(response.status)
             if transfer:
-                item, target, cancelled = transfer
-                remaining = item["size"]
-                if (response.getheader("Content-Length") not in (str(remaining), None)
-                        or response.headers.get_content_type() != item["mime"]):
-                    raise Unavailable
-                while remaining:
-                    if cancelled():
-                        raise Cancelled
-                    chunk = response.read(min(remaining, READ_BUFFER))
-                    if not chunk:
-                        raise Unavailable
-                    try:
-                        target.write(chunk)
-                    except OSError:
-                        raise TaskError("本机无法暂存附件，请释放磁盘空间后重试。") from None
-                    remaining -= len(chunk)
-                if response.read(1):
-                    raise Unavailable
+                _receive(response, *transfer)
+                reusable = True
                 return
             # Up to 12 pairs of messages, each with 500 Unicode file names.
             limit = (24 if action in ("claim", "history") else 1) * 1024 * 1024
             data = response.read(limit + 1)
-            if len(data) > limit:
+            if len(data) > limit or (isinstance(response.length, int) and response.length):
                 raise Unavailable
             reply = json.loads(data)
             if not isinstance(reply, dict) or (action not in ("claim", "uploads") and reply.get("ok") is not True):
                 raise Unavailable
+            reusable = True
             return reply
         except (http.client.HTTPException, OSError, ValueError) as exc:
             raise Unavailable from exc
         finally:
-            conn.close()
+            if response is not None:
+                response.close()
+            if reusable and response.will_close is False and conn.sock is not None:
+                self._release(conn)
+            elif conn is not None:
+                conn.close()
 
     def post(self, action, payload):
         return self.request(action, json.dumps(payload, ensure_ascii=False).encode(), {"Content-Type": "application/json"})
@@ -141,10 +370,55 @@ class Site:
         self.post("heartbeat", data)
 
     def download(self, lease, item, target):
-        target.seek(0)
-        target.truncate()
-        return self.request("files/" + item["id"], None, lease.headers,
-                            method="GET", transfer=(item, target, lease.cancelled))
+        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", item["id"]):
+            raise TaskError(TRANSFER_ERROR)
+        # Reserve time to report an explicit transfer failure on a valid lease.
+        # Larger objects can take longer, but never renew indefinitely.
+        duration = max(DOWNLOAD_SECONDS, min(1200, item["size"] / (64 * 1024)))
+        deadline = min(time.monotonic() + duration, lease.started + 28 * 60)
+        offset = high_water = stalls = 0
+
+        def cancelled():
+            if lease.cancelled():
+                return True
+            if time.monotonic() >= deadline:
+                raise TaskError(TRANSFER_ERROR)
+            return False
+
+        for attempt in range(1, 33):
+            if cancelled():
+                raise Cancelled
+            headers = {**lease.headers, "Accept-Encoding": "identity"}
+            if offset:
+                headers["Range"] = f"bytes={offset}-"
+            try:
+                self.request("files/" + item["id"], None, headers, method="GET",
+                             transfer=(item, target, offset, cancelled))
+                if attempt > 1:
+                    lease.event("download-resumed", attempt=attempt)
+                return
+            except Rejected as error:
+                lease.event("download-rejected", status=error.status)
+                if error.status in (401, 403, 409):
+                    raise
+                raise TaskError(TRANSFER_ERROR) from None
+            except Unavailable as error:
+                offset = target.tell()
+                if not 0 <= offset < item["size"]:
+                    raise TaskError(TRANSFER_ERROR) from None
+                stalls = 0 if offset > high_water else stalls + 1
+                high_water = max(offset, high_water)
+                lease.event("download-timeout" if isinstance(error.__cause__, TimeoutError) else "download-retry",
+                            attempt=attempt, percent=offset * 100 // item["size"])
+                if lease.progress:
+                    lease.progress("", "正在恢复传输")
+                if stalls >= DOWNLOAD_STALLS:
+                    break
+                delay = min(5, DOWNLOAD_BACKOFF * 2 ** stalls)
+                resume = min(deadline, time.monotonic() + delay)
+                while not cancelled() and (left := resume - time.monotonic()) > 0:
+                    lease.lost.wait(min(left, 0.2))
+        raise TaskError(TRANSFER_ERROR)
 
 
 class Lease:
@@ -156,7 +430,17 @@ class Lease:
         self.headers = {"X-Job-Id": self.ticket["id"], "X-Job-Lease": self.ticket["lease"]}
         self.stop = stop
         self.started = self.renewed = time.monotonic()
+        self.progress = None
+        self.sequence = next(_SEQUENCE)
         self.lost = threading.Event()
+
+    def event(self, phase, *, attempt=0, percent=0, status=0):
+        # Sequence is local to this process, unrelated to any website identity.
+        # Callers pass only fixed labels and numeric operational counters.
+        if _LOG.handlers:
+            with contextlib.suppress(Exception):
+                _LOG.info("task=%d phase=%s elapsed_ms=%d attempt=%d percent=%d status=%d", self.sequence,
+                          phase, (time.monotonic() - self.started) * 1000, attempt, percent, status)
 
     def cancelled(self):
         now = time.monotonic()
@@ -170,17 +454,89 @@ class Lease:
             try:
                 return request()
             except Unavailable:
-                self.lost.wait(delay)
+                resume = min(deadline, time.monotonic() + delay)
+                while not self.cancelled() and (remaining := resume - time.monotonic()) > 0:
+                    self.lost.wait(min(remaining, 0.2))
                 delay = min(5, delay * 2)
         raise Cancelled
 
+    def renew(self, site):
+        if self.cancelled():
+            raise Cancelled
+        started = time.monotonic()
+        site.post("renew", self.ticket)
+        if self.cancelled():
+            raise Cancelled
+        self.renewed = max(self.renewed, started)
 
-def refresh_catalog(executor, root, stop):
+
+class Progress:
+    """One latest public snapshot per lease, never a queue of text fragments."""
+
+    def __init__(self, site, lease):
+        self.site, self.lease = site, lease
+        self.changed = threading.Event()
+        self.closed = threading.Event()
+        self.snapshot = None
+        self.lock = threading.Lock()
+        try:
+            threading.Thread(target=self._send, daemon=True).start()
+        except RuntimeError:
+            self.closed.set()
+
+    def __call__(self, text, stage):
+        if not isinstance(text, str) or not isinstance(stage, str) or stage not in STAGES:
+            return
+        with self.lock:
+            if not self.closed.is_set():
+                self.snapshot = (text, stage)
+                self.changed.set()
+
+    def close(self):
+        # Never wait on transport. Any request already on the wire is fenced by
+        # the server's running-job, lease, owner and monotonic revision checks.
+        with self.lock:
+            self.closed.set()
+            self.snapshot = None
+            self.changed.set()
+
+    def _send(self):
+        sent, revision, next_at = None, 0, 0
+        while self.changed.wait():
+            if self.closed.wait(max(0, next_at - time.monotonic())) or self.lease.cancelled():
+                return
+            with self.lock:
+                self.changed.clear()
+                snapshot = self.snapshot
+            if snapshot is None:
+                return
+            text, stage = snapshot
+            data = text[:60000].replace("\x00", "�").encode("utf-16-le", "replace")
+            text = data[:120000].decode("utf-16-le", "ignore")
+            if sent == (text, stage):
+                continue
+            if self.closed.is_set() or self.lease.cancelled():
+                return
+            revision += 1
+            next_at = time.monotonic() + PROGRESS_INTERVAL
+            try:
+                self.site.post("progress", {**self.lease.ticket, "revision": revision,
+                                            "stage": stage, "text": text})
+                sent = text, stage
+            except Rejected:
+                return
+            except Exception:
+                # Optional, best-effort snapshots never decide lease ownership.
+                # Skip lost revisions rather than retrying an obsolete update.
+                pass
+
+
+def refresh_catalog(executor, root, stop, draining=None):
     try:
         executor.refresh_models(root, stop.is_set)
         return True
     except ExecutorOffline:
-        stop.set()
+        (draining if draining is not None else stop).set()
         return False
     except Exception:
         # Discovery is optional during an outage. Never forward CLI diagnostics
@@ -188,37 +544,45 @@ def refresh_catalog(executor, root, stop):
         return False
 
 
-def watch_catalog(executor, root, stop):
+def watch_catalog(executor, root, stop, draining=None):
     # A slow app-server must never block the 5 s heartbeat or a lease renewal.
     delay = MODEL_REFRESH
-    while not stop.wait(delay):
-        delay = MODEL_REFRESH if refresh_catalog(executor, root, stop) else MODEL_RETRY
+    while not stop.wait(delay) and (draining is None or not draining.is_set()):
+        delay = MODEL_REFRESH if refresh_catalog(executor, root, stop, draining) else MODEL_RETRY
 
 
-def monitor(site, executor, stop, current):
+def monitor(site, executor, stop, draining):
     """Report readiness even while a document is rendering or a transfer stalls."""
     while not stop.wait(HEARTBEAT):
-        if not executor.available():
-            stop.set()
-            break
         try:
+            if not executor.available():
+                draining.set()
+            if draining.is_set():
+                site.heartbeat(False)
+                return
             site.heartbeat(True, executor.catalog)
         except Unavailable:
             pass
-        except Rejected:
-            stop.set()
-            break
-        lease = current()
-        if not lease or lease.cancelled() or time.monotonic() - lease.renewed < RENEW:
-            continue
-        started = time.monotonic()
+        except Exception:
+            draining.set()
+            return
+
+
+def renew_lease(site, lease, finished):
+    """The other teacher and the global heartbeat never own this timer."""
+    delay = RENEW
+    while not finished.wait(delay) and not lease.cancelled():
         try:
-            site.post("renew", lease.ticket)
-            lease.renewed = started
-        except Rejected:
-            lease.lost.set()
+            if time.monotonic() - lease.renewed >= RENEW:
+                lease.renew(site)
+            delay = max(0.01, RENEW - (time.monotonic() - lease.renewed))
         except Unavailable:
-            pass
+            lease.event("renew-unavailable")
+            delay = min(HEARTBEAT, RENEW)
+        except Exception:
+            lease.event("renew-lost")
+            lease.lost.set()
+            return
 
 
 @contextlib.contextmanager
@@ -250,7 +614,11 @@ def workspace(site):
 def stage(site, lease, output, ids):
     json_headers = {**lease.headers, "Content-Type": "application/json"}
     meta = json.dumps({"name": output.path.name, "mime": output.mime, "size": output.size}).encode()
-    upload = lease.retry(lambda: site.request("uploads", meta, json_headers))
+    # Reservation creates a new multipart upload and has no idempotency key.
+    # Only its numbered parts and the completion of a known ID can be retried.
+    if lease.cancelled():
+        raise Cancelled
+    upload = site.request("uploads", meta, json_headers)
     uid, part_size = upload.get("id"), upload.get("part_size")
     if not isinstance(uid, str) or not UUID.fullmatch(uid) or uid in ids:
         raise TaskError(OUTPUT_ERROR)
@@ -304,30 +672,46 @@ def process(site, executor, root, job, lease):
         (task / "out").mkdir(mode=0o700)
 
         def load(item, target):
+            if lease.progress:
+                lease.progress("", "正在接收附件")
             if shutil.disk_usage(task).free < item["size"]:
                 raise TaskError("本机暂存空间不足，请减少附件后重试。")
-            lease.retry(lambda: site.download(lease, item, target))
+            lease.event("download")
+            try:
+                site.download(lease, item, target)
+            except (Unavailable, OSError):
+                raise TaskError(TRANSFER_ERROR) from None
+            lease.event("downloaded")
 
         try:
+            options = {}
+            if getattr(executor, "uses_progress", False) is True:
+                lease.progress = options["progress"] = Progress(site, lease)
             model, effort = resolve_options(executor.catalog, job.get("model", "default"), job.get("effort", "default"))
             messages = prepare(job["messages"], task, load, lease.cancelled, demo=executor.demo)
             # A deletion during download revokes the lease. Verify again before
             # passing any material to an executor, including text-only requests.
-            lease.retry(lambda: site.post("renew", lease.ticket))
+            lease.event("verify")
+            lease.retry(lambda: lease.renew(site))
             if lease.cancelled():
                 raise Cancelled
-            options = {}
+            if lease.progress and any(m["files"] for m in messages):
+                lease.progress("", "正在阅读附件")
             if getattr(executor, "uses_history", False) is True:
                 from .workbench_tools import History
                 def earlier(cursor):
                     return lease.retry(lambda: site.post("history", {**lease.ticket, "cursor": cursor}))
                 options["history"] = History(job["messages"], job.get("next_cursor"), earlier, load)
+            lease.event("execute")
             reply = executor.execute(task, messages, lease.cancelled, model=model, effort=effort, **options)
+            lease.event("collect")
             content, files = collect(task, reply, lease.cancelled)
             body, headers = result_body(site, lease, content, files)
         except TaskError as error:
+            lease.event("download-failed" if str(error) == TRANSFER_ERROR else "task-failed")
             body, headers = multipart(lease.ticket, "failed", str(error), [])
         except ExecutorOffline:
+            lease.event("executor-offline")
             # Release a still-valid lease promptly. Never replay the model turn.
             if not lease.cancelled():
                 failure = multipart(lease.ticket, "failed", INTERRUPTED, [])
@@ -337,12 +721,121 @@ def process(site, executor, root, job, lease):
         except (Rejected, Cancelled):
             raise
         except Exception:
+            lease.event("interrupted")
             body, headers = multipart(lease.ticket, "failed", INTERRUPTED, [])
+        finally:
+            if lease.progress:
+                lease.progress.close()
+                lease.progress = None
     # Never rerun an uncertain execution. Retry only the exact same payload and lease.
+    lease.event("return")
     lease.retry(lambda: site.request("result", body, headers))
+    lease.event("acknowledged")
+
+
+def _perform(site, executor, root, job, lease, draining):
+    finished = threading.Event()
+    lease.event("claimed")
+    try:
+        if draining.is_set():
+            # Readiness was withdrawn while the non-idempotent claim was in
+            # flight. Explicitly fail that lease without starting another turn.
+            failure = multipart(lease.ticket, "failed", INTERRUPTED, [])
+            lease.retry(lambda: site.request("result", *failure))
+            return 2
+        threading.Thread(target=renew_lease, args=(site, lease, finished), daemon=True).start()
+        process(site, executor, root, job, lease)
+        return 0
+    except ExecutorOffline:
+        draining.set()
+        return 2
+    except Rejected as error:
+        lease.event("rejected", status=error.status)
+        if error.status in (401, 403):
+            draining.set()
+            return 2
+        return 1
+    except (Cancelled, Unavailable):
+        lease.event("shutdown" if lease.stop.is_set() else "cancelled")
+        return 1
+    except Exception:
+        # Quarantine an unexpected worker failure. Let any unrelated job
+        # finish and return its own result before restarting the worker.
+        draining.set()
+        return 2
+    finally:
+        finished.set()
+
+
+def consume(site, executor, root, stop, draining, once):
+    parallel = (not once and not executor.demo and getattr(executor, "uses_progress", False) is True)
+    capacity = 2 if parallel else 1
+    wake = threading.Event()
+    active = set()
+    fast_until = time.monotonic() + ACTIVE_SECONDS
+    with ThreadPoolExecutor(max_workers=capacity, thread_name_prefix="workbench") as pool:
+        try:
+            while not stop.is_set():
+                wake.clear()
+                for done in tuple(active):
+                    if done.done():
+                        active.remove(done)
+                        result = done.result()
+                        if once:
+                            return result
+                        fast_until = time.monotonic() + ACTIVE_SECONDS
+                if draining.is_set():
+                    # No further claims. Existing jobs retain their own leases.
+                    if not active:
+                        return 2
+                    wake.wait(0.2)
+                    continue
+                if len(active) >= capacity:
+                    wake.wait(0.2)
+                    continue
+                if not executor.available():
+                    draining.set()
+                    continue
+                try:
+                    request = {"parallel": capacity} if parallel else {}
+                    job = site.post("claim", request)["job"] if executor.catalog else None
+                    if job is not None:
+                        lease = Lease(job, stop)
+                        if stop.is_set():
+                            break
+                        future = pool.submit(_perform, site, executor, root, job, lease, draining)
+                        active.add(future)
+                        future.add_done_callback(lambda _: wake.set())
+                        continue
+                    if once:
+                        return 0
+                    delay = POLL_ACTIVE if active or time.monotonic() < fast_until else POLL_IDLE
+                except (Unavailable, Rejected) as error:
+                    if isinstance(error, Rejected) and error.status in (401, 403):
+                        draining.set()
+                        continue
+                    if once:
+                        return 1
+                    delay = 3
+                until = time.monotonic() + delay
+                while not stop.is_set() and not draining.is_set() and (left := until - time.monotonic()) > 0:
+                    if wake.wait(min(left, 0.2)):
+                        break
+        except BaseException:
+            stop.set()
+            raise
+    return 0
 
 
 def run(site, executor, stop, once=False):
+    try:
+        return _run(site, executor, stop, once)
+    finally:
+        if isinstance(site, Site):
+            site.close()
+
+
+def _run(site, executor, stop, once):
     with workspace(site) as root:
         if not executor.ready(root):
             return 2
@@ -356,7 +849,6 @@ def run(site, executor, stop, once=False):
                     return 1
                 if not executor.ready(root):
                     return 2
-        current = None
         while not stop.is_set():
             try:
                 site.heartbeat(True, executor.catalog)
@@ -364,44 +856,27 @@ def run(site, executor, stop, once=False):
             except Unavailable:
                 if once or stop.wait(3):
                     return 1
-        watchers = [threading.Thread(target=monitor, args=(site, executor, stop, lambda: current), daemon=True)]
+        draining = threading.Event()
+        watchers = [threading.Thread(target=monitor, args=(site, executor, stop, draining), daemon=True)]
         if not executor.demo and not once:
-            watchers.append(threading.Thread(target=watch_catalog, args=(executor, root, stop), daemon=True))
+            watchers.append(threading.Thread(target=watch_catalog, args=(executor, root, stop, draining), daemon=True))
         for watcher in watchers:
             watcher.start()
         try:
-            while not stop.is_set():
-                if not executor.available():
-                    return 2
-                try:
-                    job = site.post("claim", {})["job"] if executor.catalog else None
-                    if job is not None:
-                        current = Lease(job, stop)
-                        process(site, executor, root, job, current)
-                except Unavailable:
-                    if once:
-                        return 1
-                except Rejected as error:
-                    if error.status in (401, 403):
-                        return 2
-                    if once:
-                        return 1
-                except ExecutorOffline:
-                    return 2
-                except Cancelled:
-                    if once:
-                        return 1
-                finally:
-                    current = None
-                if once or stop.wait(3):
-                    break
+            if not once and not executor.demo and not stop.is_set() and getattr(executor, "uses_warm_pool", False) is True:
+                # Warming is optional. The normal cold path is still available.
+                with contextlib.suppress(Exception):
+                    executor.start_warm(root, stop)
+            return consume(site, executor, root, stop, draining, once)
         finally:
             stop.set()
+            if getattr(executor, "uses_warm_pool", False) is True:
+                with contextlib.suppress(Exception):
+                    executor.close_warm()
             for watcher in watchers:
                 watcher.join()
             with contextlib.suppress(Rejected, Unavailable):
                 site.heartbeat(False)
-    return 0
 
 
 def watch_input(stop):
@@ -432,6 +907,7 @@ def main():
                 return 2
             executor = Desktop()
             key = desktop_key()
+            enable_diagnostics(Path(os.environ["LOCALAPPDATA"]) / "LeduWorkbench")
         else:
             executor = Demo() if args.demo else Codex(IsolatedHost(args.base_url.rstrip("/")))
         if not args.demo and not executor.available():

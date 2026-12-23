@@ -1,0 +1,358 @@
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { fixture } from './network-fixture.mjs';
+import { onRequest } from '../functions/api/workbench/[[path]].js';
+
+const id = () => crypto.randomUUID();
+const form = values => {
+  const body = new FormData();
+  for (const [key, value] of Object.entries(values)) body.set(key, value);
+  return body;
+};
+
+async function setup(t, legacy = false) {
+  const { env, db } = await fixture(t, false, false);
+  const sql = db.sql;
+  const migrate = name => sql.exec(readFileSync(new URL('../migrations/' + name + '.sql', import.meta.url), 'utf8'));
+  for (const name of ['0011_workbench', '0012_workbench_uploads', '0013_workbench_organization',
+    '0014_workbench_models']) migrate(name);
+  const upgrade = () => migrate('0015_workbench_progress');
+  if (!legacy) upgrade();
+  env.WORKBENCH_DEMO = '1';
+  env.WORKBENCH_WORKER_KEY = id();
+  env.BUCKET = { async put() {}, async delete() {} };
+
+  async function call(path, { user = 0, worker = false, body, method, headers = {} } = {}, status = 200) {
+    const h = new Headers(headers);
+    if (worker) h.set('X-Workbench-Key', env.WORKBENCH_WORKER_KEY);
+    else if (user !== null) {
+      h.set('Cookie', 'ledu_session=session-' + user);
+      if (!h.has('X-Workbench-User')) h.set('X-Workbench-User', 'u' + user);
+    }
+    if (body !== undefined && !(body instanceof FormData)) {
+      h.set('Content-Type', 'application/json');
+      body = JSON.stringify(body);
+    }
+    const request = new Request('http://127.0.0.1/api/workbench/' + path,
+      { method: method || (body ? 'POST' : 'GET'), headers: h, body });
+    const response = await onRequest({ request, env });
+    assert.match(response.headers.get('Cache-Control'), /no-store/);
+    const result = await response.json();
+    assert.equal(response.status, status, path + ' ' + (result.error || response.status));
+    return result;
+  }
+  const worker = (path, body, status = 200) => call('worker/' + path, { worker: true, body }, status);
+  const send = (user = 0, fields = {}) => call('messages', { user,
+    body: form({ request_id: id(), content: '请写一首小诗', ...fields }) }, 202);
+  const claim = async parallel => (await worker('claim', { parallel })).job;
+  const progress = (job, fields = {}, status) => worker('progress', {
+    id: job.id, lease: job.lease, revision: 1, stage: '正在回答', text: '春风', ...fields
+  }, status);
+  const path = req => 'threads/' + req.thread_id + '/progress?request_id=' + req.request_id;
+  const poll = (req, after = 0, user = 0, status) => call(path(req) + '&after=' + after, { user }, status);
+  const finish = (job, status = 'completed') => worker('result', form({
+    id: job.id, lease: job.lease, status, content: '最终答复'
+  }));
+  const count = () => sql.prepare('SELECT count(*) n FROM workbench_progress').get().n;
+  await worker('heartbeat', { ready: true, demo: true });
+  const download = async (job, file, range, worker = true) => {
+    const headers = worker ? {
+      'X-Workbench-Key': env.WORKBENCH_WORKER_KEY, 'X-Job-Id': job.id, 'X-Job-Lease': job.lease
+    } : { Cookie: 'ledu_session=session-0' };
+    if (range != null) headers.Range = range;
+    const url = 'http://127.0.0.1/api/workbench/' + (worker ? 'worker/' : '') + 'files/' + file.id;
+    return onRequest({ env, request: new Request(url, { headers }) });
+  };
+  return { env, sql, upgrade, call, worker, send, claim, progress, path, poll, finish, count, download };
+}
+
+const empty = (req, status = 'processing') => ({ request_id: req.request_id, status, revision: 0 });
+
+test('public snapshots replace older revisions, stay out of history and disappear with the result', async t => {
+  const { call, send, claim, progress, poll, finish, count } = await setup(t);
+  const req = await send();
+  assert.deepEqual(await poll(req), empty(req));
+  const job = await claim();
+  assert.deepEqual(await poll(req), empty(req));
+  assert.deepEqual(await progress(job, { text: '', stage: '正在核对' }), { ok: true });
+  assert.deepEqual(await poll(req), { ...empty(req), revision: 1, text: '', stage: '正在核对' });
+  await Promise.all([4, 7, 6, 3].map(revision => progress(job, { revision, text: '草稿' + revision })));
+  assert.deepEqual(await progress(job, { revision: 7, text: '重试不得覆盖' }), { ok: true });
+  assert.deepEqual(await poll(req, 2), { ...empty(req), revision: 7, text: '草稿7', stage: '正在回答' });
+  for (const after of [7, 8]) assert.deepEqual(await poll(req, after), { ...empty(req), revision: 7 });
+  assert.equal(count(), 1);
+  const history = await call('threads/' + req.thread_id);
+  assert.equal(history.messages.length, 1);
+  assert.ok(!JSON.stringify(history).includes('草稿'));
+  await finish(job);
+  assert.equal(count(), 0);
+  assert.deepEqual(await poll(req, 7), empty(req, 'completed'));
+  await progress(job, { revision: 8 }, 409);
+  assert.equal((await call('threads/' + req.thread_id)).messages.at(-1).content, '最终答复');
+  const followup = await send(0, { thread_id: req.thread_id });
+  const next = await claim();
+  await progress(next);
+  assert.deepEqual(await poll(req), empty(req, 'completed'));
+  assert.equal((await poll(followup)).text, '春风');
+  await finish(next, 'failed');
+  assert.deepEqual(await poll(followup), empty(followup, 'failed'));
+  assert.equal(count(), 0);
+});
+
+test('progress requires worker key, live matching lease, teacher cookie, account, thread and request', async t => {
+  const { call, send, claim, progress, path, poll, count } = await setup(t);
+  const req = await send();
+  const other = await send(1, { request_id: req.request_id });
+  const first = await claim(2);
+  const second = await claim(2);
+  await call('worker/progress', { body: { id: first.id, lease: first.lease } }, 401);
+  await progress(first, { lease: second.lease }, 409);
+  await progress(second, { id: first.id }, 409);
+  await progress(first, { lease: 'invalid' }, 409);
+  assert.equal(count(), 0);
+  await progress(first);
+  await progress(second, { text: '另一首诗' });
+  await call(path(req), { user: null }, 401);
+  await call(path(req), { worker: true }, 401);
+  await call(path(req), { headers: { 'X-Workbench-User': 'u1' } }, 403);
+  await call(path(req), { method: 'DELETE' }, 404);
+  await call(path(req), { method: 'POST' }, 404);
+  await poll(req, 0, 1, 404);
+  await poll(other, 0, 0, 404);
+  await poll({ ...req, request_id: id() }, 0, 0, 404);
+  await poll({ ...req, thread_id: id() }, 0, 0, 404);
+  assert.deepEqual(await poll(req), { ...empty(req), revision: 1, stage: '正在回答', text: '春风' });
+  assert.equal((await poll(other, 0, 1)).text, '另一首诗');
+  await call('threads/' + req.thread_id, { method: 'DELETE' });
+  assert.equal(count(), 1);
+  await progress(first, { revision: 2 }, 409);
+  await poll(req, 0, 0, 404);
+  assert.equal((await poll(other, 0, 1)).text, '另一首诗');
+});
+
+test('stage allowlist, length and revision bounds apply before any snapshot write', async t => {
+  const { call, send, claim, progress, path, poll, count } = await setup(t);
+  const req = await send();
+  const job = await claim();
+  for (const revision of [0, -1, 1.3, 1e20, false, '1', null]) await progress(job, { revision }, 400);
+  for (const after of ['-1', '1.3', '1e2', '9007199254740992', '', '2&after=3']) {
+    await poll(req, after, 0, 400);
+  }
+  await call(path(req) + '&request_id=' + id(), {}, 400);
+  await call('threads/' + req.thread_id + '/progress', {}, 400);
+  for (const fields of [{ text: 'x'.repeat(60001) }, { text: 'a\0b' }, { text: null }, { stage: '任意状态' },
+    { stage: ['正在回答'] }, { stage: undefined }, { debug: '内部字段' }]) {
+    await progress(job, fields, 400);
+  }
+  await progress(job, { text: 'x'.repeat(370000) }, 413);
+  assert.equal(count(), 0);
+  let revision = 0;
+  for (const stage of ['正在处理','正在查找资料','正在生成图片','正在制作文件','正在检查成品','正在计算','正在核对','正在回答']) {
+    await progress(job, { stage, revision: ++revision });
+    assert.equal((await poll(req)).stage, stage);
+  }
+  const text = '测'.repeat(60000);
+  await progress(job, { text, revision: ++revision });
+  assert.equal((await poll(req)).text, text);
+  assert.deepEqual(await poll(req, revision), { ...empty(req), revision });
+  assert.equal(count(), 1);
+});
+
+test('lease and queue expiry, file deletion and account disablement revoke drafts', async t => {
+  const { sql, call, send, claim, progress, poll, count } = await setup(t);
+  const req = await send();
+  const job = await claim();
+  await progress(job);
+  sql.exec('UPDATE workbench_jobs SET lease_until=0');
+  await progress(job, { revision: 2 }, 409);
+  assert.deepEqual(await poll(req), empty(req, 'failed'));
+  assert.equal(count(), 0);
+  const queued = await send();
+  sql.exec("UPDATE workbench_jobs SET created_ms=0 WHERE status='queued'");
+  assert.deepEqual(await poll(queued), empty(queued, 'failed'));
+
+  const attachment = await send(0, { files: new File(['hello'], '例子.txt', { type: 'text/plain' }) });
+  const active = await claim();
+  await progress(active);
+  await call('files/' + active.messages[0].files[0].id, { method: 'DELETE' });
+  assert.deepEqual(await poll(attachment), empty(attachment, 'failed'));
+  assert.equal(count(), 0);
+  const disabled = await send();
+  const last = await claim();
+  await progress(last);
+  sql.exec("UPDATE users SET enabled=0 WHERE id='u0'");
+  assert.equal(count(), 0);
+  await poll(disabled, 0, 0, 401);
+  await progress(last, { revision: 2 }, 409);
+});
+
+test('two parallel claims respect both caps and FIFO among eligible teachers, old claims remain serial', async t => {
+  const { sql, send, worker, claim, finish } = await setup(t);
+  const a = await send(), b = await send(), c = await send(1), d = await send(2);
+  for (const parallel of [0, -1, 3, '2', null]) await worker('claim', { parallel }, 400);
+  const jobs = (await Promise.all([claim(2), claim(2), claim(2), claim(2)])).filter(Boolean);
+  assert.deepEqual(jobs.map(job => job.thread_id).sort(), [a.thread_id, c.thread_id].sort());
+  const first = jobs.find(job => job.thread_id === a.thread_id);
+  const other = jobs.find(job => job.thread_id === c.thread_id);
+  assert.equal(await claim(), null);
+  const force = thread => sql.prepare(`UPDATE workbench_jobs SET status='running',lease_hash='fake',
+    started_ms=1,lease_until=2 WHERE thread_id=?`).run(thread);
+  assert.throws(() => force(d.thread_id), /workbench full/);
+  await finish(other);
+  assert.throws(() => force(b.thread_id), /UNIQUE/);
+  assert.equal(await claim(), null);
+  const third = await claim(2);
+  assert.equal(third.thread_id, d.thread_id);
+  await finish(first);
+  assert.equal(await claim(1), null);
+  const fourth = await claim(2);
+  assert.equal(fourth.thread_id, b.thread_id);
+  assert.equal(await claim(2), null);
+  await finish(third);
+  await finish(fourth);
+  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
+test('live upgrade from 0014 retains active job and queued work, with no progress table required beforehand', async t => {
+  const { upgrade, send, claim, progress, poll, finish, count } = await setup(t, true);
+  const req = await send();
+  const next = await send(1);
+  const active = await claim();
+  assert.equal(await claim(2), null);
+  assert.deepEqual(await progress(active), { ok: true });
+  await progress(active, { lease: 'x'.repeat(43) }, 409);
+  assert.deepEqual(await poll(req), empty(req));
+  upgrade();
+  await progress(active, { revision: 2 });
+  assert.equal((await poll(req)).revision, 2);
+  assert.equal(await claim(), null);
+  const other = await claim(2);
+  assert.equal(other.thread_id, next.thread_id);
+  await finish(active);
+  assert.deepEqual(await poll(req), empty(req, 'completed'));
+  await finish(other);
+  assert.equal(count(), 0);
+});
+
+test('only leased workers can resume an 11 MiB R2 attachment with exact 206 ranges', async t => {
+  const { env, send, claim, download, finish } = await setup(t);
+  const size = 11560279;
+  const bytes = new Uint8Array(size).fill(65);
+  const offset = 8 * 1024 * 1024 + 71;
+  bytes[offset] = 66;
+  bytes[size - 1] = 67;
+  let stored, key, requested;
+  env.BUCKET.put = async (name, body) => {
+    key = name;
+    stored = new Uint8Array(await new Response(body).arrayBuffer());
+  };
+  env.BUCKET.get = async (name, options) => {
+    assert.equal(name, key);
+    requested = options?.range;
+    const part = requested ? stored.subarray(requested.offset, requested.offset + requested.length) : stored;
+    return { size: stored.length, range: requested, body: new Response(part).body };
+  };
+  await send(0, { files: new File([bytes], '练习.txt', { type: 'text/plain' }) });
+  await send(1);
+  const job = await claim(2);
+  const other = await claim(2);
+  const file = job.messages[0].files[0];
+  assert.equal(file.size, size);
+  const full = await download(job, file);
+  assert.equal(full.status, 200);
+  assert.equal(full.headers.get('Content-Length'), String(size));
+  assert.equal(full.headers.get('Accept-Ranges'), 'bytes');
+  assert.equal(full.headers.get('Content-Range'), null);
+  assert.deepEqual(new Uint8Array(await full.arrayBuffer()), bytes);
+  for (const start of [offset, size - 1, 0]) {
+    const response = await download(job, file, 'bytes=' + start + '-');
+    assert.equal(response.status, 206);
+    assert.deepEqual(requested, { offset: start, length: size - start });
+    assert.equal(response.headers.get('Content-Length'), String(size - start));
+    assert.equal(response.headers.get('Content-Range'), 'bytes ' + start + '-' + (size - 1) + '/' + size);
+    assert.equal(response.headers.get('Content-Type'), 'text/plain');
+    assert.match(response.headers.get('Cache-Control'), /no-store.*no-transform/);
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), bytes.subarray(start));
+  }
+  const teacher = await download(job, file, 'bytes=8-', false);
+  assert.equal(teacher.status, 200);
+  assert.equal(teacher.headers.get('Accept-Ranges'), null);
+  assert.equal(teacher.headers.get('Content-Range'), null);
+  await teacher.body.cancel();
+  for (const header of ['bytes=-2', 'bytes=1-3', 'bytes=4-,8-', 'bytes=3.5-', 'bytes=' + size + '-',
+    'bytes=18446744073709551615-', 'lines=1-']) {
+    const response = await download(job, file, header);
+    assert.equal(response.status, 416);
+    assert.equal(response.headers.get('Content-Range'), 'bytes */' + size);
+  }
+  for (const ticket of [other, { ...job, lease: other.lease }]) {
+    const response = await download(ticket, file, 'bytes=1-');
+    assert.equal(response.status, 409);
+    assert.equal(response.headers.get('Content-Range'), null);
+  }
+  await finish(job);
+  assert.equal((await download(job, file, 'bytes=1-')).status, 409);
+});
+
+test('R2 length mismatches are rejected and offsets larger than 32 bits remain intact', async t => {
+  const { env, sql, send, claim, download } = await setup(t);
+  await send(0, { files: new File(['abcd'], '大附件.txt', { type: 'text/plain' }) });
+  const job = await claim();
+  const file = job.messages[0].files[0];
+  delete env.WORKBENCH_DEMO;
+  env.WORKBENCH_ENABLED = '1';
+  const range = { offset: 2, length: 2 };
+  for (const result of [{ size: 3, range }, { size: 4 }, { size: 4, range: { ...range, offset: 1 } },
+    { size: 4, range: { ...range, length: 3 } }, { size: 4, range, body: new Uint8Array(4) }]) {
+    env.BUCKET.get = async () => ({ body: new Uint8Array(2), ...result });
+    assert.equal((await download(job, file, 'bytes=2-')).status, 503);
+  }
+  const size = 5000 * 1024 * 1024;
+  sql.prepare('UPDATE workbench_files SET size=? WHERE id=?').run(size, file.id);
+  env.BUCKET.get = async (_, options) => {
+    assert.deepEqual(options.range, { offset: size - 2, length: 2 });
+    return { size, range: options.range, body: new Uint8Array([65, 66]) };
+  };
+  const response = await download(job, file, 'bytes=' + (size - 2) + '-');
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get('Content-Range'), 'bytes 5242879998-5242879999/5242880000');
+  assert.equal(await response.text(), 'AB');
+});
+
+test('delayed renewals cannot shrink a lease or exceed the deadline, expired jobs retain retry attachments', async t => {
+  const { env, sql, worker, call, send, claim, progress, poll, download, count } = await setup(t);
+  const req = await send(0, { files: new File(['abcd'], '原件.txt', { type: 'text/plain' }) });
+  const job = await claim();
+  const ticket = { id: job.id, lease: job.lease };
+  const leaseUntil = () => sql.prepare('SELECT lease_until n FROM workbench_jobs WHERE id=?').get(job.id).n;
+  const later = Date.now() + 100000;
+  sql.prepare('UPDATE workbench_jobs SET lease_until=? WHERE id=?').run(later, job.id);
+  await worker('renew', ticket);
+  assert.equal(leaseUntil(), later);
+  await progress(job);
+  assert.equal(leaseUntil(), later);
+  const start = Date.now() - 1790000;
+  sql.prepare('UPDATE workbench_jobs SET started_ms=?,lease_until=? WHERE id=?').run(start, start + 1795000, job.id);
+  await worker('renew', ticket);
+  assert.equal(leaseUntil(), start + 1800000);
+  assert.equal(count(), 1);
+  sql.exec('UPDATE workbench_jobs SET lease_until=0');
+  assert.deepEqual(await poll(req), empty(req, 'failed'));
+  const reply = (await call('threads/' + req.thread_id)).messages.at(-1).content;
+  assert.match(reply, /失去联系.*附件已保留.*重新发送/);
+  assert.equal(count(), 0);
+  await send(0, { thread_id: req.thread_id, content: '请按上一条要求重新处理，沿用当时的附件。' });
+  const retry = await claim();
+  assert.equal(retry.messages[0].files[0].id, job.messages[0].files[0].id);
+  env.BUCKET.get = async () => ({ body: new TextEncoder().encode('abcd') });
+  assert.equal(await (await download(retry, retry.messages[0].files[0], 'bytes=1-')).text(), 'bcd');
+  const queued = await send(1);
+  sql.exec(`UPDATE workbench_jobs SET started_ms=0,lease_until=1800000 WHERE status='running';
+    UPDATE workbench_jobs SET created_ms=0 WHERE status='queued'`);
+  const timeout = (await call('threads/' + req.thread_id)).messages.at(-1).content;
+  const waiting = (await call('threads/' + queued.thread_id, { user: 1 })).messages.at(-1).content;
+  assert.match(timeout, /处理已达到 30 分钟时限/);
+  assert.match(waiting, /排队已满 30 分钟.*未开始/);
+  assert.doesNotMatch(waiting, /附件已保留/);
+});

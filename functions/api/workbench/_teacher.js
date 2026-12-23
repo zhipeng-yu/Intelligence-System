@@ -3,7 +3,7 @@ import { EXTENSIONS } from './_files.js';
 import { upload } from './_uploads.js';
 import {
   MAX_BYTES, MAX_FILES, active, attachments, bad, cleanup, download, expire, history,
-  iso, missing, offline, one, readBody, service, statement, storeFiles, uuid, validText
+  iso, missing, missingProgressTable, offline, one, readBody, service, statement, storeFiles, uuid, validText
 } from './_store.js';
 
 const lastTurn = `SELECT t.id,t.title,t.pinned,t.project_id,j.seq,j.request_id,j.updated_ms,j.status FROM workbench_threads t
@@ -95,6 +95,39 @@ async function receipt(db, userId, requestId) {
   if (row) return json({ ...row, status: publicStatus(row.status) });
   const deleted = await one(db, 'SELECT 1 FROM workbench_deleted_requests WHERE user_id=?1 AND request_id=?2', userId, requestId);
   return deleted ? bad('该请求已删除。', 410) : null;
+}
+
+async function progress(db, userId, threadId, url) {
+  const requestId = url.searchParams.get('request_id');
+  const after = url.searchParams.get('after') ?? '0';
+  if (!uuid(requestId) || url.searchParams.getAll('request_id').length !== 1 ||
+      url.searchParams.getAll('after').length > 1 || !/^(0|[1-9]\d{0,15})$/.test(after) ||
+      !Number.isSafeInteger(Number(after))) return bad('请求编号或进度位置无效。');
+
+  // The unique (user_id, request_id) index and the snapshot primary key
+  // serve a poll. Do not transfer the draft from D1 for unchanged revisions.
+  const match = ' WHERE j.user_id=?1 AND j.request_id=?2 AND j.thread_id=?3';
+  const keys = [userId, requestId, threadId];
+  const now = Date.now();
+  let row;
+  try {
+    row = await one(db, `SELECT j.status,j.lease_until,j.created_ms,p.revision,p.stage,
+      CASE WHEN p.revision>?4 THEN p.text END AS text
+      FROM workbench_jobs j LEFT JOIN workbench_progress p ON p.job_id=j.id AND j.status='running'
+      AND j.lease_until>?5` + match, ...keys, Number(after), now);
+  } catch (error) {
+    if (!missingProgressTable(error)) throw error;
+    row = await one(db, 'SELECT j.status,j.lease_until,j.created_ms FROM workbench_jobs j' + match, ...keys);
+  }
+  // Only issue expiry writes when the observed job is actually overdue.
+  if ((row?.status === 'running' && row.lease_until <= now) ||
+      (row?.status === 'queued' && row.created_ms <= now - 1800000)) {
+    await expire(db);
+    row = await one(db, 'SELECT j.status FROM workbench_jobs j' + match, ...keys);
+  }
+  if (!row) return missing();
+  return json({ request_id: requestId, status: publicStatus(row.status), revision: row.revision ?? 0,
+    ...(row.text != null && { text: row.text, stage: row.stage }) });
 }
 
 function resolveSelection(available, model, effort) {
@@ -194,9 +227,10 @@ export async function teacher(context, user, parts) {
   const { request, env } = context;
   const db = env.DB;
   const [type, id] = parts;
-  if (parts.length > 2 || (parts.length === 2 && !uuid(id))) return missing();
   const url = new URL(request.url);
   const get = request.method === 'GET';
+  const poll = get && type === 'threads' && parts.length === 3 && parts[2] === 'progress';
+  if ((parts.length > 2 && !poll) || (parts.length >= 2 && !uuid(id))) return missing();
   if (get && type === 'status' && !id) {
     const availability = await service(env);
     if (!availability.online) {
@@ -211,9 +245,10 @@ export async function teacher(context, user, parts) {
   if (get && type === 'files' && id) {
     const file = await one(db, `SELECT f.* FROM workbench_files f JOIN workbench_jobs j ON j.id=f.job_id
       WHERE f.id=?1 AND j.user_id=?2`, id, userId);
-    return download(env, file, url.searchParams.get('preview') === '1');
+    return download(env, file, { preview: url.searchParams.get('preview') === '1' });
   }
   if (request.headers.get('X-Workbench-User') !== userId) return bad('登录账号已变更，请刷新页面。', 403);
+  if (poll) return progress(db, userId, id, url);
   if (type === 'uploads') return upload(context, parts, userId);
   if (type === 'projects') return project(db, userId, request, id);
   if (request.method === 'PATCH' && type === 'threads' && id) return editThread(db, userId, id, request);
