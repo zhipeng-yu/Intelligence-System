@@ -2,29 +2,33 @@
 
 更新于 2026-12-23
 
-## 原生 Codex 接入（本机验收，未切换）
+## 原生 Codex 接入（网页和接口已发布，正式处理器未切换）
 
-生产仍为下文的周额度版，Pages `a01a425f`、D1 至 0022、常驻计量处理器 `17484b8`。本次只提交源码与脱敏证据。原工作树含暂停任务，不能直接打包、运行迁移或从该目录切换服务。新处理器和旧 `--desktop` 分开选择，不自动降级、重派或双开。
+2026-12-23 按用户授权部署生产。Cloudflare 已确认 Production/main `7418c6e2-4557-4c5d-b41f-47453a3b60f7`，应用源码 `1230754969c0bfe29c6e35e2dade23c96b7369a8`。从提交逐文件提取首页、路由及 Functions，在隔离目录编译和发布。45 项针对性回归通过。正式首页 200，350534 字节，SHA-256 与提交一致。匿名工作台状态、聊天列表、进度、追问回答、处理器接单、管理员白名单和文件下载均为 401。未向生产提交模型任务，未做教师登录后收发验收。
+
+发布前确认队列空闲，生产 D1 从 0022 仅应用并登记 `0024_workbench_questions.sql`。已核对问题表、清理触发器、23 条迁移记录及外键违规 0。暂停任务的 0023 未应用。任务数、附件数、累计用量前后一致。原计量处理器 `17484b8` 心跳正常，真实模式、8 路、9 个模型、默认 GPT-6.2 Sol 中档。原生专用登录尚未初始化，未改凭据、启动项或常驻处理器。
+
+原工作树含暂停任务，不能直接打包、运行迁移或从该目录切换服务。新处理器和旧 `--desktop` 分开选择，不自动降级、重派或双开。
 
 1. 依赖为当前 Windows、Conda base、pywin32、aiohttp、已注册且已签名的官方 Codex CLI 和 Primary Runtime。依赖版本和隔离边界见[实测报告](artifacts/workbench-native/report.md)。独立 LibreOffice 和官方 Word 预览验证见[准备步骤](tests/workbench_bench/native_compare.md)。更新官方程序后先重做本机回归。
 2. 离线演练用 `node tests/preview-server.mjs --workbench-demo --native-fixture --exit-on-stdin-close`，可加 `--fixture-question`。只监听回环，使用临时合成站和固定回包。另行授权真实测试后，可用 `python -B -X utf8 -m automation.workbench_native_login preview --login` 准备独立测试登录，改用 `--native-paid`。本次按用户要求使用现有官方登录的特例只在 tests 下提供，正式程序不支持借用桌面登录。不要输出或复制凭据。
-3. 生产另行确认后，从仅含正式提交的干净目录准备。先用 `python -B -X utf8 -m automation.workbench_native_login production` 检查专用登录，未就绪时加 `--login` 完成官方浏览器登录。正式目录为 `%LOCALAPPDATA%\LeduWorkbench\native`，不得加入个人配置、插件和会话。限制访问，预留每个聊天的工作区、原件、预览和临时副本空间。
-4. 获发布授权后仅对 0022 基线应用并登记 `0024_workbench_questions.sql`，不要应用暂停工作的 0023。先发布配套 Functions 和页面，核对旧处理器兼容。获切换确认后只在队列空闲时停旧处理器，以现有独立工作台身份运行 `python -B -X utf8 -m automation.workbench_worker --native --base-url https://ledu-school-archive.pages.dev`。核对真实模式、计量、8 路、默认型号和目录。正式测试另行确认。
+3. 正式处理器切换另行确认后，从仅含正式提交的干净目录准备。先用 `python -B -X utf8 -m automation.workbench_native_login production` 检查专用登录，未就绪时加 `--login` 完成官方浏览器登录。正式目录为 `%LOCALAPPDATA%\LeduWorkbench\native`，不得加入个人配置、插件和会话。限制访问，预留每个聊天的工作区、原件、预览和临时副本空间。
+4. 网页、接口和 0024 已就绪，不重复迁移。获切换确认后提醒老师保存草稿并刷新旧页面，以便看到追问。只在队列空闲时停旧处理器，以现有独立工作台身份运行 `python -B -X utf8 -m automation.workbench_worker --native --base-url https://ledu-school-archive.pages.dev`。核对真实模式、计量、8 路、默认型号和目录。正式测试另行确认。
 5. 回退时先停止接单，待队列空闲后停新程序，恢复原 `17484b8` 计量处理器与原启动方式。需要回退网页时用原周额度版发布包。新增表可保留，不清除聊天、附件、绑定或额度。新版恢复前会按用户、聊天、上一条已成功回执和版本数复核；不吻合时重新取得站内完整历史及原件，无法恢复的中间脚本不保证保留。
 
 网页只提交老师的原始要求和本站提供的文件索引。每轮从受控入口加载已核准的四项官方技能。执行器与官方账户进程分离，目录恢复前拒绝链接和启动配置。结束所有写入进程后再拷贝工作区，未交付的中间稿仅在原聊天中可继续使用。失效绑定定期按站内记录清理，工作器离线时不执行清理。生成图仅向本聊天本轮执行器临时授予只读权限，回执中的路径不用于宿主文件操作。删除、失败、授权撤回后不再用旧指针续跑。
 
 [九项能力、办公文件拒收修复与耗时](artifacts/workbench-native/report.md) · [逐题脱敏事件](artifacts/workbench-native/metrics.json) · [本机桌面](artifacts/school-archive-desktop.png) · [手机](artifacts/workbench-native/mobile.jpg)
 
-## AI 工作台模型菜单（待发布）
+## AI 工作台模型菜单（已随新版网页发布）
 
-新版 `index.html` 仅保留模型与推理强度。首次发送、追问和重试都省略 `options`，沿用工具按需、年级不限、表达自动的默认行为。旧页面的请求仍由原接口校验。无需迁移数据库或切换处理器，正式站仍为下述周额度版本。
+新版 `index.html` 仅保留模型与推理强度。首次发送、追问和重试都省略 `options`，沿用工具按需、年级不限、表达自动的默认行为。旧页面的请求仍由原接口校验。菜单本身无需单独迁移或切换处理器。
 
 本机合成账号在 1280px 和 390px 验证了菜单、键盘焦点、主导航、发送和追问。两条模拟回复分别保留当次型号和强度，无横向溢出或页面控制台报错。当时的截图使用演示模型，现已由本机原生固定回包截图替换。169 项 Node、218 项工作台 Python（另复跑指定 27 项）、4 项讲稿、22 项原有离线 Python、Functions 构建及全新本地 0001～0021 迁移和外键检查通过。
 
 ## 教师周额度（已发布）
 
-2026-12-23 最新 Pages Production/main `a01a425f-b4eb-4839-a8d9-ea6cb50166b2`。隔离目录从正式版 `559f8b6` 提取首页、路由、Functions，仅应用 `git diff 3eaa4c9 a79d3f2 -- index.html functions/api/workbench/_quota.js functions/api/workbench/_worker.js`。部署标注额度改动 `a79d3f2` 和 dirty，未发布另一项菜单精简。正式首页 200，348676 字节与隔离发布包一致。匿名状态、聊天列表、管理白名单、接单均为 401。
+2026-12-23 前一版 Pages Production/main `a01a425f-b4eb-4839-a8d9-ea6cb50166b2`。隔离目录从正式版 `559f8b6` 提取首页、路由、Functions，仅应用 `git diff 3eaa4c9 a79d3f2 -- index.html functions/api/workbench/_quota.js functions/api/workbench/_worker.js`。部署标注额度改动 `a79d3f2` 和 dirty，未发布另一项菜单精简。正式首页 200，348676 字节与隔离发布包一致。匿名状态、聊天列表、管理白名单、接单均为 401。
 
 确认空队列后发布新版 Pages，生产 D1 应用并登记 `0022_workbench_weekly_limits.sql`。三档为每周 1,000 万、3,500 万、1 亿。旧库仅按整数存储，按原三档精确匹配迁移。升级时正式库无手动设置的额度，4 个启用账号均已提高到低档 1,000 万。迁移前后累计用量、上报标记一致，外键检查通过。保留原处理器、密钥与启动项，正式心跳真实模式、8 路并发。
 
