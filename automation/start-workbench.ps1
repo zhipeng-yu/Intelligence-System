@@ -3,8 +3,10 @@
 Starts the production Ledu workbench supervisor for this Windows user.
 .DESCRIPTION
 Run .\automation\start-workbench.ps1 with no options to start now, or
-with -Install to add a shortcut for future sign-ins. -Status checks the
-supervisor only. The website's heartbeat determines service availability.
+with -Install to add a shortcut for future sign-ins. Use -NativeCurrentLogin
+when starting or installing to select the native worker with current login.
+An install changes future sign-ins only. -Status reports the installed mode
+and supervisor presence. The website's heartbeat determines availability.
 -Stop requests shutdown until the next start or sign-in. -Uninstall also
 removes this checkout's shortcut. Neither action closes the Codex desktop app.
 #>
@@ -14,13 +16,16 @@ param(
     [Parameter(ParameterSetName = 'Uninstall')][switch]$Uninstall,
     [Parameter(ParameterSetName = 'Status')][switch]$Status,
     [Parameter(ParameterSetName = 'Stop')][switch]$Stop,
-    [Parameter(ParameterSetName = 'Run')][switch]$Run
+    [Parameter(ParameterSetName = 'Run')][switch]$Run,
+    [switch]$NativeCurrentLogin
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $shell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
-$launch = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "' + $PSCommandPath + '" -Run'
+$desktopLaunch = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "' + $PSCommandPath + '" -Run'
+$nativeLaunch = $desktopLaunch + ' -NativeCurrentLogin'
+$launch = if ($NativeCurrentLogin) { $nativeLaunch } else { $desktopLaunch }
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $hash = [Security.Cryptography.SHA256]::Create()
 try {
@@ -65,16 +70,20 @@ if ($Install -or $Uninstall -or $Status) {
         }
     }
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
-    if ($installed -and ($shortcut.TargetPath -ne $shell -or $shortcut.Arguments -ne $launch)) {
+    if ($installed -and ($shortcut.TargetPath -ne $shell -or
+            $shortcut.Arguments -notin @($desktopLaunch, $nativeLaunch))) {
         throw 'Startup shortcut belongs to another installation. Left unchanged.'
     }
     if ($Status) {
-        [pscustomobject]@{ SignInShortcut = $installed; SupervisorRunning = (Test-WorkbenchSupervisor) }
+        $mode = if (-not $installed) { 'None' } elseif ($shortcut.Arguments -eq $nativeLaunch) {
+            'NativeCurrentLogin'
+        } else { 'Desktop' }
+        [pscustomobject]@{ SignInShortcut = $installed; SupervisorRunning = (Test-WorkbenchSupervisor); SignInMode = $mode }
         return
     }
     if ($Install) {
         [void](Get-WorkbenchPython)
-        if (-not $installed) {
+        if (-not $installed -or $shortcut.Arguments -ne $launch) {
             $shortcut.TargetPath = $shell
             $shortcut.Arguments = $launch
             $shortcut.WorkingDirectory = $root
@@ -115,7 +124,8 @@ try {
     $info = [Diagnostics.ProcessStartInfo]::new()
     $info.FileName = $python
     $info.WorkingDirectory = $root
-    $info.Arguments = '-E -s -B -X utf8 -m automation.workbench_worker --desktop --base-url https://ledu-school-archive.pages.dev --exit-on-stdin-close'
+    $workerMode = if ($NativeCurrentLogin) { '--native-current-login' } else { '--desktop' }
+    $info.Arguments = "-E -s -B -X utf8 -m automation.workbench_worker $workerMode --base-url https://ledu-school-archive.pages.dev --exit-on-stdin-close"
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
     $info.RedirectStandardInput = $true

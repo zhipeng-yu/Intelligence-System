@@ -1153,6 +1153,7 @@ def main():
     mode.add_argument("--demo", action="store_true", help="只在本地回环地址处理合成测试材料")
     mode.add_argument("--desktop", action="store_true", help="仅连接乐读正式站，使用本机 Codex 临时对话")
     mode.add_argument("--native", action="store_true", help="乐读正式站专用，原生 Codex 隔离执行")
+    mode.add_argument("--native-current-login", action="store_true", help="乐读正式站原生隔离执行，沿用当前 Codex 登录")
     mode.add_argument("--native-preview", action="store_true", help="仅本机合成站，使用原生 Codex，消耗真实额度")
     parser.add_argument("--once", action="store_true", help="最多处理一项任务后退出")
     parser.add_argument("--exit-on-stdin-close", action="store_true", help="预览服务关闭输入流后退出")
@@ -1162,14 +1163,19 @@ def main():
         threading.Thread(target=watch_input, args=(stop,), daemon=True).start()
     try:
         key = os.environ.pop("WORKBENCH_WORKER_KEY", "")
-        if args.native or args.native_preview:
+        production_native = args.native or args.native_current_login
+        if production_native or args.native_preview:
             from .workbench_native_session import Native
             from .workbench_desktop import ORIGIN, desktop_key
-            if os.name != "nt" or args.native and args.base_url.rstrip("/") != ORIGIN:
+            if os.name != "nt" or production_native and args.base_url.rstrip("/") != ORIGIN:
                 return 2
-            if args.native:
+            if production_native:
                 key = desktop_key()
-            executor = Native()
+            if args.native_current_login:
+                from .workbench_current_login import CurrentLogin
+                executor = CurrentLogin()
+            else:
+                executor = Native()
             if args.native_preview:
                 executor.home = executor.home.parent / "preview" / "codex"
         elif args.desktop:
@@ -1184,7 +1190,7 @@ def main():
         if not args.demo and not executor.available():
             print("本机 Codex 工作环境尚未就绪，工作台保持离线。", file=sys.stderr)
             return 2
-        site = Site(args.base_url, key, executor.demo or args.native_preview, desktop=args.desktop or args.native)
+        site = Site(args.base_url, key, executor.demo or args.native_preview, desktop=args.desktop or production_native)
         if args.native_preview:
             executor.storage = executor.home.parent / str(site.port)
         return run(site, executor, stop, once=args.once)

@@ -15,9 +15,9 @@ from .workbench_native_files import _LINK
 from .workbench_workspace import _directory, safe_info
 
 
-def _thread_images(home, tid, *, create, test_thread=None):
+def _thread_images(home, tid, *, create, bound_thread=None):
     """The only allowed directory comes from the trusted App Server thread."""
-    if not isinstance(tid, str) or str(UUID(tid)) != tid or (home == Path.home() / ".codex" and tid != test_thread):
+    if not isinstance(tid, str) or str(UUID(tid)) != tid or (home == Path.home() / ".codex" and tid != bound_thread):
         raise ValueError("invalid image scope")
     _directory(home)
     parent = home / "generated_images"
@@ -43,11 +43,11 @@ def _thread_images(home, tid, *, create, test_thread=None):
 
 
 @contextmanager
-def image_access(home: Path, tid: str, child, *, test_thread=None):
+def image_access(home: Path, tid: str, child, *, bound_thread=None):
     """Allow just this LPAC to read its thread's current and future images."""
     import win32security as sec
     import pywintypes
-    folder = _thread_images(home, tid, create=True, test_thread=test_thread)
+    folder = _thread_images(home, tid, create=True, bound_thread=bound_thread)
     args = str(folder), sec.SE_FILE_OBJECT, sec.DACL_SECURITY_INFORMATION
     try:
         original = sec.GetNamedSecurityInfo(*args).GetSecurityDescriptorDacl()
@@ -67,9 +67,9 @@ def image_access(home: Path, tid: str, child, *, test_thread=None):
             raise PermissionError("cannot revoke image access") from None
 
 
-def remove_images(home: Path, tid: str):
+def remove_images(home: Path, tid: str, *, bound_thread=None):
     """Remove just the trusted thread's image cache, never receipt paths."""
-    folder = _thread_images(home, tid, create=False)
+    folder = _thread_images(home, tid, create=False, bound_thread=bound_thread)
     if folder is not None:
         shutil.rmtree(folder)
 

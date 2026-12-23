@@ -48,14 +48,14 @@ pathlib.Path('done').touch()
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result.stdout
 
-    def wait_for_worker(self, count):
+    def wait_for_worker(self, count, mode="--desktop"):
         log = self.root / "invocations"
         for _ in range(200):
             lines = log.read_text().splitlines() if log.exists() else []
             if len(lines) >= count:
                 self.assertEqual(len(lines), count)
                 for line in lines:
-                    self.assertEqual(json.loads(line), ["--desktop", "--base-url",
+                    self.assertEqual(json.loads(line), [mode, "--base-url",
                                                        "https://ledu-school-archive.pages.dev", "--exit-on-stdin-close"])
                 return
             time.sleep(.1)
@@ -88,6 +88,40 @@ pathlib.Path('done').touch()
         self.wait_for_worker(2)
         self.invoke("-Uninstall")
         self.assertTrue((self.root / "done").is_file())
+
+    def test_native_start_and_stop_share_the_desktop_supervisor(self):
+        self.addCleanup(self.invoke, "-Stop")
+        self.invoke("-NativeCurrentLogin")
+        self.wait_for_worker(1, "--native-current-login")
+        self.invoke("-Run")
+        self.invoke()
+        self.assertRegex(self.invoke("-Status"), rb"False\s+True\s+None")
+        self.invoke("-Stop")
+        self.assertTrue((self.root / "done").is_file())
+        self.wait_for_worker(1, "--native-current-login")
+
+    def test_install_switches_only_the_shortcut_and_uninstall_accepts_native(self):
+        self.invoke("-Install")
+        self.assertRegex(self.invoke("-Status"), rb"True\s+False\s+Desktop")
+        self.invoke("-Install", "-NativeCurrentLogin")
+        self.invoke("-Install", "-NativeCurrentLogin")
+        self.assertRegex(self.invoke("-Status"), rb"True\s+False\s+NativeCurrentLogin")
+        self.invoke("-Install")
+        self.assertRegex(self.invoke("-Status"), rb"True\s+False\s+Desktop")
+        self.invoke("-Install", "-NativeCurrentLogin")
+        self.assertFalse((self.root / "invocations").exists())
+        self.invoke("-Uninstall")
+        self.assertFalse(self.link.exists())
+
+    def test_other_script_native_shortcut_left_intact(self):
+        self.invoke("-Install", "-NativeCurrentLogin")
+        original = self.link.read_bytes()
+        other = self.script.with_name("other-start.ps1")
+        other.write_bytes(self.script.read_bytes())
+        self.script = other
+        for options in (("-Install",), ("-Install", "-NativeCurrentLogin"), ("-Status",), ("-Uninstall",)):
+            self.invoke(*options, success=False)
+            self.assertEqual(self.link.read_bytes(), original)
 
     def test_foreign_shortcut_left_intact(self):
         self.link.write_bytes(b"foreign shortcut")

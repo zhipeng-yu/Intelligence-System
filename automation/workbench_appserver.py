@@ -157,8 +157,11 @@ class Rpc:
             if event.get("id") == self.number:
                 if "error" in event:
                     error = event["error"]
-                    if (method in ("thread/resume", "thread/delete") and error["code"] == -32600
-                            and error["message"] == "no rollout found for thread id " + params["threadId"]):
+                    if (not self.active and error["code"] == -32600 and (
+                            method in ("thread/resume", "thread/delete") and
+                            error["message"] == "no rollout found for thread id " + params["threadId"]
+                            or method == "thread/read" and
+                            error["message"] == "thread not loaded: " + params["threadId"])):
                         raise MissingThread
                     raise ValueError
                 return event["result"]
@@ -179,7 +182,7 @@ class Rpc:
                 raise ExecutorOffline
         return True
 
-    def open(self, connection, root, home, provider, model, effort, previous):
+    def open(self, connection, root, home, provider, model, effort, previous, *, source=None):
         self.call("environment/add", environmentId=ENVIRONMENT, **connection)
         info = self.call("environment/info", environmentId=ENVIRONMENT)
         uri = urlsplit(info["cwd"])
@@ -193,9 +196,15 @@ class Rpc:
         if effort != "default":
             opts["config"] = {"model_reasoning_effort": effort}
         if previous:
+            if source:
+                saved = identifier(previous["codex"])
+                info = self.call("thread/read", threadId=saved, includeTurns=False)["thread"]
+                self.check_owner(info, source, saved, previous)
             result = self.call("thread/resume", threadId=identifier(previous["codex"]),
                                excludeTurns=True, **opts)
         else:
+            if source:
+                opts.update(threadSource=source, historyMode="paginated")
             result = self.call("thread/start", environments=[env], allowProviderModelFallback=False, **opts)
         thread = result["thread"]
         tid = identifier(thread["id"])
@@ -214,12 +223,30 @@ class Rpc:
                 or previous and (tid != previous["codex"] or not any(
                     e["environmentId"] == ENVIRONMENT for e in thread["environments"]))):
             raise ExecutorOffline
+        if source:
+            self.check_owner(thread, source, tid, previous)
         if previous:
             self.call("thread/settings/update", threadId=tid, environments=[env])
             selected = self.call("thread/read", threadId=tid, includeTurns=False)["thread"]
             if selected["id"] != tid or selected["environments"] != [env]:
                 raise ExecutorOffline
         return tid, env
+
+    def check_owner(self, thread, source, tid, previous, *, deleting=False):
+        # A desktop user may have opened or continued a service thread.
+        # Only resume the exact last turn acknowledged by this chat.
+        if (thread.get("id") != tid or thread.get("threadSource") != source or thread.get("sessionId") != tid
+                or thread.get("parentThreadId") or thread.get("forkedFromId")
+                or thread.get("historyMode") != "paginated"):
+            raise ValueError
+        if previous:
+            turns = self.call("thread/turns/list", threadId=tid, limit=1, sortDirection="desc",
+                              itemsView="notLoaded", deferImages=True)["data"]
+            if deleting and not turns and not previous.get("turn"):
+                return
+            if (len(turns) != 1 or not previous.get("turn") or turns[0]["id"] != identifier(previous["turn"])
+                    or turns[0]["status"] != "completed" and not (deleting and previous["total"] == 0)):
+                raise TaskError("原生会话在工作台外发生了变更，请新建聊天继续。")
 
     def run(self, tid, env, inputs, model, effort, baseline, usage, progress, observe,
             agents, checkpoint):
@@ -253,6 +280,7 @@ class Rpc:
         turn_id = identifier(turn["turn"]["id"])
         final, public, draft = None, None, ""
         self.turn = tid, turn_id
+        checkpoint()
         live[tid] = turn_id
         images = []
         timings = {}

@@ -11,6 +11,7 @@ import shutil
 import tempfile
 import threading
 import time
+import uuid
 
 from .workbench_appserver import MissingThread, Rpc, identifier, public_text
 from .workbench_bridge import bridge
@@ -90,6 +91,7 @@ class Native:
     demo = False
     uses_native = uses_history = uses_progress = uses_usage = True
     provider = "openai"
+    source = None
 
     def __init__(self, *, observe=None):
         self.cli = installed_cli()
@@ -127,6 +129,13 @@ class Native:
     def recorder(self, job):
         return self.observe
 
+    def thread_source(self, scope):
+        if not self.source:
+            return None
+        if not re.fullmatch("[a-f0-9]{64}", scope):
+            raise ValueError
+        return f"{self.source}_{scope}"
+
     def available(self):
         return self.cli.is_file()
 
@@ -144,10 +153,21 @@ class Native:
             with container(self.cli, work) as child, bridge(child) as connection:
                 def probe(rpc):
                     self.register(rpc, work)
+                    if self.source:
+                        # Check the same account, tagged thread and MCP policy
+                        # as a real task before advertising readiness. No turn.
+                        self.authenticate(rpc)
+                        tid, _ = rpc.open(connection, work, self.server_home, self.provider,
+                                          *WORKBENCH_DEFAULT, None, source=self.thread_source(uuid.uuid4().hex * 2))
+                        try:
+                            self.guard(rpc, tid)
+                        finally:
+                            rpc.call("thread/delete", threadId=tid)
+                        return True
                     rpc.call("environment/add", environmentId="ledu", **connection)
                     rpc.call("environment/info", environmentId="ledu")
                     return rpc.call("environment/status", environmentId="ledu")["status"] == "ready"
-                return (self.rpc(task, lambda: False, probe, 30)
+                return (self.rpc(task, lambda: False, probe, 60 if self.source else 30)
                         and helper(task, {"action": "check"}, lambda: False).get("ok") is True)
 
     def launch(self, task):
@@ -192,14 +212,26 @@ class Native:
         self.catalog = rows
 
     def forget(self, task, state, cancelled):
-        prune(self.workspaces / state["scope"])
         def remove(rpc):
+            if self.source:
+                # Never remove children or images of an unverified root.
+                tid = identifier(state["codex"])
+                try:
+                    info = rpc.call("thread/read", threadId=tid, includeTurns=False)["thread"]
+                except MissingThread:
+                    return True
+                rpc.check_owner(info, self.thread_source(state["scope"]), tid, state, deleting=True)
             for tid in [*reversed(state.get("agents", {})), state["codex"]]:
                 with contextlib.suppress(MissingThread):
-                    rpc.call("thread/delete", threadId=identifier(tid))
-                remove_images(self.home, tid)
+                    self.delete_thread(rpc, identifier(tid), state)
+                if not self.source:
+                    remove_images(self.home, tid)
             return True
         self.rpc(task, cancelled, remove, 45)
+        prune(self.workspaces / state["scope"])
+
+    def delete_thread(self, rpc, tid, state):
+        rpc.call("thread/delete", threadId=tid)
 
     @contextlib.contextmanager
     def exclusive(self, scope):
@@ -305,16 +337,22 @@ class Native:
             self.authenticate(rpc)
             rpc.poll_question = poll_question
             self.register(rpc, root)
-            tid, env = rpc.open(connection, root, self.server_home, self.provider, model, effort, previous)
+            tid, env = rpc.open(connection, root, self.server_home, self.provider, model, effort, previous,
+                                **({"source": self.thread_source(state["scope"])} if self.source else {}))
             self.guard(rpc, tid)
             state["codex"] = tid
             # A crash must leave a recoverable tombstone, never a resumable
             # pointer to an unconfirmed paid turn.
             verify()
-            save(path, state)
+            def checkpoint():
+                if self.source and rpc.turn:
+                    state["turn"] = identifier(rpc.turn[1])
+                save(path, state)
+
+            checkpoint()
             with self.image_scope(tid, child):
                 return rpc.run(tid, env, data, model, effort, previous["total"] if previous else 0,
-                               usage, progress, self.recorder(job), state["agents"], lambda: save(path, state))
+                               usage, progress, self.recorder(job), state["agents"], checkpoint)
 
         with container(self.cli, root) as child, bridge(child) as connection:
             text, images, total = self.rpc(task, cancelled, run)
