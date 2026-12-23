@@ -21,6 +21,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -49,7 +50,9 @@ STAGES = {"正在处理", "正在接收附件", "正在恢复传输", "正在阅
           "正在检查成品", "正在计算", "正在核对", "正在回答"}
 SMALL_BYTES = 50 * 1024 * 1024
 READ_BUFFER = 256 * 1024
+UPLOAD_BUFFER = 128 * 1024
 DOWNLOAD_SECONDS = 300
+DOWNLOAD_MIN_RATE = 12 * 1024
 DOWNLOAD_STALLS = 6
 DOWNLOAD_BACKOFF = 0.3
 TRANSFER_ERROR = "附件传输未完成，已停止本次处理。请稍后重新发送。"
@@ -261,8 +264,26 @@ class _SecureOrigin:
         return winner[1]
 
 
+def _desktop_proxy():
+    """Only the explicit Windows HTTPS setting, never environment variables or PAC."""
+    try:
+        value = urllib.request.getproxies_registry().get("https", "")
+    except (AttributeError, OSError, ValueError):
+        return None
+    match = re.fullmatch(r"http://(127\.0\.0\.1|localhost|\[::1\]):([0-9]{1,5})/?",
+                         value, re.ASCII | re.IGNORECASE)
+    if not match or not 0 < int(match[2]) <= 65535:
+        return None
+    # Never resolve localhost via DNS or the hosts file.
+    return ("::1" if match[1] == "[::1]" else "127.0.0.1", int(match[2]))
+
+
 class Site:
-    def __init__(self, base_url, key, demo):
+    def __init__(self, base_url, key, demo, *, desktop=False):
+        if desktop:
+            from .workbench_desktop import ORIGIN
+            if demo or base_url not in (ORIGIN, ORIGIN + "/") or os.name != "nt":
+                raise ValueError
         url = urlsplit(base_url)
         if (url.username is not None or not url.hostname or url.path not in ("", "/")
                 or url.query or url.fragment or not re.fullmatch(r"[!-~]{32,512}", key)):
@@ -276,15 +297,55 @@ class Site:
         self.port = url.port
         self.key = key
         self.demo = demo
+        self.desktop = desktop
+        self.proxy_retry = 0
         self.connection = http.client.HTTPConnection if demo else http.client.HTTPSConnection
         self.origin = None if demo else _SecureOrigin(self.host, self.port)
         self.pool = []
         self.pool_lock = threading.Lock()
         self.closed = False
 
-    def _borrow(self, timeout):
+    def _tunnel(self, proxy, budget):
+        # Socket timeouts alone cannot bound a trickle of CONNECT headers.
+        # Only this short-lived dialer can see a late socket. It never receives
+        # the HTTP request, and closes the socket if the caller has moved on.
+        ready = threading.Condition()
+        finished = False
+        result = None
+        tunnel = self.connection(*proxy, timeout=budget, context=self.origin.context)
+        tunnel.set_tunnel(self.host, 443)
+
+        def dial():
+            nonlocal finished, result
+            verified = False
+            try:
+                # CONNECT carries only the public authority. HTTPSConnection uses
+                # the tunnel destination for SNI, certificate checks and Host.
+                tunnel.connect()
+                verified = True
+            except (http.client.HTTPException, OSError, ValueError):
+                pass
+            finally:
+                with ready:
+                    if verified and not finished:
+                        result = tunnel
+                    else:
+                        tunnel.close()
+                    finished = True
+                    ready.notify()
+
+        with ready:
+            threading.Thread(target=dial, daemon=True).start()
+            if not ready.wait_for(lambda: finished, budget):
+                finished = True
+                return None
+            return result
+
+    def _borrow(self, timeout, *, file_transfer=False):
         # An active request owns its connection exclusively. A slow upload or
         # progress call never holds the lock or delays a renewal or final answer.
+        proxy = _desktop_proxy() if self.desktop else None
+        cooling = proxy and not file_transfer and time.monotonic() < self.proxy_retry
         while True:
             with self.pool_lock:
                 if self.closed:
@@ -294,7 +355,11 @@ class Site:
                 since, conn = self.pool.pop()
             try:
                 sock = conn.sock
+                # A temporary direct fallback must not stay hot forever after
+                # the local route recovers. Also honor Windows setting changes.
                 if (time.monotonic() - since < KEEP_ALIVE and sock is not None
+                        and (not self.desktop or (conn.host, conn.port) == proxy
+                             or (conn.host == self.host and (not proxy or cooling)))
                         and not any(select.select([sock], [], [sock], 0))):
                     sock.settimeout(timeout)
                     conn.timeout = timeout
@@ -304,8 +369,21 @@ class Site:
             conn.close()
         if self.origin is None:
             return self.connection(self.host, self.port, timeout=timeout)
+        budget = min(CONNECT_TIMEOUT, timeout)
+        if proxy and not cooling:
+            deadline = time.monotonic() + budget
+            tunnel = self._tunnel(proxy, budget / 2)
+            if tunnel:
+                tunnel.sock.settimeout(timeout)
+                tunnel.timeout = timeout
+                return tunnel
+            self.proxy_retry = time.monotonic() + HEARTBEAT
+            budget = deadline - time.monotonic()
+            if budget <= 0:
+                raise Unavailable
         conn = self.connection(self.host, self.port, timeout=timeout, context=self.origin.context)
-        conn.sock = self.origin.connect(timeout)
+        conn.sock = self.origin.connect(budget)
+        conn.sock.settimeout(timeout)
         return conn
 
     def _release(self, conn):
@@ -323,12 +401,12 @@ class Site:
             conn.close()
 
     def request(self, action, body, headers, *, method="POST", transfer=None):
-        # Direct, fixed-origin requests only. Do not follow redirects or inherit proxies.
+        # Route selection ends before request(). Never redirect or replay a write here.
         timeout = 3 if action in ("heartbeat", "renew", "progress") else REQUEST_TIMEOUT
         conn = response = None
         reusable = False
         try:
-            conn = self._borrow(timeout)
+            conn = self._borrow(timeout, file_transfer=transfer is not None or method == "PUT" or action == "result")
             conn.request(method, BASE + action, body,
                          {**headers, "X-Workbench-Key": self.key})
             response = conn.getresponse()
@@ -374,7 +452,7 @@ class Site:
             raise TaskError(TRANSFER_ERROR)
         # Reserve time to report an explicit transfer failure on a valid lease.
         # Larger objects can take longer, but never renew indefinitely.
-        duration = max(DOWNLOAD_SECONDS, min(1200, item["size"] / (64 * 1024)))
+        duration = max(DOWNLOAD_SECONDS, min(1200, item["size"] / DOWNLOAD_MIN_RATE))
         deadline = min(time.monotonic() + duration, lease.started + 28 * 60)
         offset = high_water = stalls = 0
 
@@ -611,6 +689,26 @@ def workspace(site):
         yield root
 
 
+def _deliver(site, lease, action, body, headers, **options):
+    """Only for idempotent parts and the same final result on the same lease."""
+    if len(body) <= UPLOAD_BUFFER or not site.desktop:
+        return lease.retry(lambda: site.request(action, body, headers, **options))
+
+    # sendall's timeout covers its whole buffer. Give each block its own
+    # no-progress timeout, without changing the HTTP body or using chunked
+    # framing. A retry must start with a new iterator over the same bytes.
+    headers = {**headers, "Content-Length": str(len(body))}
+
+    def blocks():
+        view = memoryview(body)
+        for start in range(0, len(view), UPLOAD_BUFFER):
+            if lease.cancelled():
+                raise Cancelled
+            yield view[start:start + UPLOAD_BUFFER]
+
+    return lease.retry(lambda: site.request(action, blocks(), headers, **options))
+
+
 def stage(site, lease, output, ids):
     json_headers = {**lease.headers, "Content-Type": "application/json"}
     meta = json.dumps({"name": output.path.name, "mime": output.mime, "size": output.size}).encode()
@@ -636,7 +734,7 @@ def stage(site, lease, output, ids):
             if len(chunk) != length:
                 raise TaskError(OUTPUT_ERROR)
             part = f"{path}?part={number}"
-            lease.retry(lambda: site.request(part, chunk, headers, method="PUT"))
+            _deliver(site, lease, part, chunk, headers, method="PUT")
             del chunk
         if source.read(1):
             raise TaskError(OUTPUT_ERROR)
@@ -729,7 +827,7 @@ def process(site, executor, root, job, lease):
                 lease.progress = None
     # Never rerun an uncertain execution. Retry only the exact same payload and lease.
     lease.event("return")
-    lease.retry(lambda: site.request("result", body, headers))
+    _deliver(site, lease, "result", body, headers)
     lease.event("acknowledged")
 
 
@@ -913,7 +1011,7 @@ def main():
         if not args.demo and not executor.available():
             print("本机 Codex 工作环境尚未就绪，工作台保持离线。", file=sys.stderr)
             return 2
-        site = Site(args.base_url, key, executor.demo)
+        site = Site(args.base_url, key, executor.demo, desktop=args.desktop)
         return run(site, executor, stop, once=args.once)
     except KeyboardInterrupt:
         return 0
