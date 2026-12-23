@@ -15,18 +15,24 @@ from pathlib import Path
 
 TOOLS_HELP = (
     '生成可交付文件，同名重绘替换。spec 是 JSON 对象。'
-    '海报示例 {"name":"海报.png","width":1080,"height":1620,"background":"#FFF8E9","layers":'
-    '[{"type":"image","src":"in/user-1.png","x":0,"y":0,"w":1080,"h":560,"fit":"cover"},'
-    '{"type":"text","text":"入学选拔","font":"kai","size":100,"color":"#143D32","x":60,"y":650,'
-    '"w":960,"h":130,"align":"center"}]}。尺寸坐标为像素，原点左上，颜色 #RRGGBB。'
+    '图片叠字或局部改稿用 {"name":"成品.png","base":"work/原画.png","layers":[{"type":"text",'
+    '"text":"准确文案","font":"yahei","size":48,"color":"#143D32","x":60,"y":1050,'
+    '"w":900,"h":80,"align":"center","valign":"center"}]}。base 保留整图原像素尺寸，仅 PNG。'
+    '坐标以原图 pixels 为准，原点左上，颜色 #RRGGBB。只改字时先读图定位，在平缓底色上用'
+    '{"type":"clear","x":...,"y":...,"w":...,"h":...} 取上下窄带纹理抹掉旧字再叠字，切勿覆盖插画。'
+    '仅改一处图案可在 base 上叠改绘的 image 图层，crop:[x,y,w,h] 指定源图裁取区域。'
+    'changed_box 返回新旧 PNG 全部变化像素的外接框 [x,y,w,h]，框外像素相同。'
+    '从空画布开始可设 width,height,background。'
     '支持 png/jpg/webp/pdf/pptx。多页 PDF、可编辑文字 PPTX 用 pages:[{background,layers},...] '
     '代替 layers，preview_page 从1开始。默认 PDF 1240×1754（A4，150dpi，可设 dpi），PPTX 1600×900。'
-    '图层从后向前，x,y,w,h 定位。text 支持 text,size,bold,font（yahei/song/kai/hei/fang/arial），'
+    '图层从后向前，x,y,w,h 定位。text 支持 text,size,bold,font（yahei/song/kai/hei/fang/arial/xingkai/zhongsong/deng），'
     'align（left/center/right），valign（top/center/bottom），line_height（像素），wrap（默认自动换行）。'
     'image 的 src 仅限本任务 in/、work/、out/ 下的 PNG/JPG/WebP，fit 为 contain/cover/stretch。'
     'rect、ellipse 支持 fill,outline,stroke（边宽），rect 和 image 可用 radius。'
     'line、polygon 用绝对坐标 points:[[x,y],...] 和 fill,stroke。非文字图层 opacity 为0至1。'
-    'background 和 rect.fill 可用两色数组表示上下渐变。预览和 warnings 用于修订。'
+    'background 和 rect.fill 可用两色数组表示上下渐变。按预览和 warnings 修订，errors 必须修复。'
+    '只替换普通 Word 正文或表格中的原文优先用 {"name":"新版.docx","revise":"in/原件.docx",'
+    '"replace":[{"from":"旧文","to":"新文"}]}，同段内全部匹配，保留其他内容和格式。'
     'Word 用 {"name":"教案.docx","blocks":[{"type":"title","text":"标题"},{"type":"heading","text":"目标"},'
     '{"type":"text","text":"正文"},{"type":"image","src":"in/user-1.png","width_mm":95},'
     '{"type":"table","rows":[["列名","列名"],["甲",1]]},{"type":"pagebreak"}]}，'
@@ -44,6 +50,9 @@ FONTS = {
     "hei": ("黑体", "simhei.ttf", "simhei.ttf"),
     "fang": ("仿宋", "simfang.ttf", "simfang.ttf"),
     "arial": ("Arial", "arial.ttf", "arialbd.ttf"),
+    "xingkai": ("华文行楷", "STXINGKA.TTF", "STXINGKA.TTF"),
+    "zhongsong": ("华文中宋", "STZHONGS.TTF", "STZHONGS.TTF"),
+    "deng": ("等线", "Deng.ttf", "Dengb.ttf"),
 }
 IMAGE_TYPES = {"png": "PNG", "jpg": "JPEG", "jpeg": "JPEG", "webp": "WEBP"}
 MAX_SPEC = 4 * 1024 * 1024
@@ -141,6 +150,17 @@ def typeface(key, size, bold):
     return ImageFont.truetype(font_path(key, bold), size)
 
 
+@lru_cache(maxsize=8)
+def coverage(key, bold):
+    import pymupdf as pdf
+    return pdf.Font(fontfile=font_path(key, bold))
+
+
+def missing(key, bold, chars):
+    font = coverage(key, bold)
+    return {ch for ch in chars if not ch.isspace() and not font.has_glyph(ord(ch))}
+
+
 def wrap(text, font, width):
     # Keep Latin words together where possible and respect explicit line breaks.
     for paragraph in text.replace("\r\n", "\n").expandtabs(4).split("\n"):
@@ -149,8 +169,14 @@ def wrap(text, font, width):
             for chunk in ([token] if font.getlength(token) <= width else token):
                 advance = font.getlength(chunk)
                 if line and used + advance > width:
+                    # Carry a character with its punctuation rather than
+                    # leaving a closing mark on a line of its own.
+                    carry = ""
+                    if (len(line) > 1 and (line[-1] in "“‘《（【〈「" or chunk[0] in "，。！？：；、）】》〉”’」")
+                            and font.getlength(line[-1] + chunk) <= width):
+                        line, carry = line[:-1], line[-1]
                     yield line.rstrip()
-                    line, used = "", 0
+                    line, used = carry, font.getlength(carry)
                     if chunk.isspace():
                         continue
                 line, used = line + chunk, used + advance
@@ -184,12 +210,19 @@ def add_ppt_text(slide, rows, x, top, w, step, key, size, bold, ink, align, scal
 class Canvas:
     """Keep editable text in Office and searchable text in PDF. No browser rendering."""
 
-    def __init__(self, root, spec, ext, warnings):
-        self.root, self.spec, self.ext, self.warnings = root, spec, ext, warnings
+    def __init__(self, root, spec, ext, result):
+        self.root, self.spec, self.ext, self.result = root, spec, ext, result
+        self.warnings = result["warnings"]
+        self.base = None
         default = {"pdf": (1240, 1754), "pptx": (1600, 900)}.get(ext, (1080, 1620))
+        if "base" in spec:
+            if ext != "png" or "pages" in spec:
+                raise ValueError
+            self.base = picture(root, spec["base"])
+            default = self.base.size
         self.w = round(number(spec.get("width", default[0]), 32, 8192))
         self.h = round(number(spec.get("height", default[1]), 32, 8192))
-        if self.w * self.h > MAX_PIXELS:
+        if self.w * self.h > MAX_PIXELS or self.base is not None and (self.w, self.h) != default:
             raise ValueError
         self.pages = items(spec.get("pages", [spec]), 200)
         self.selected = number(spec.get("preview_page", 1), 1, len(self.pages))
@@ -213,6 +246,48 @@ class Canvas:
     def warn(self, message):
         if len(self.warnings) < 40:
             self.warnings.append(f"第{self.page_num}页第{self.layer_num}层{message}")
+
+    def error(self, message):
+        errors = self.result.setdefault("errors", [])
+        if len(errors) < 20:
+            errors.append(f"第{self.page_num}页第{self.layer_num}层{message}")
+
+    def check_ink(self, rect, pos, row, face, ink, stroke):
+        """Sample opaque glyph interiors, not the background of a text box."""
+        from PIL import Image, ImageDraw
+        l, t, r, b = rect
+        if len(self.probes) >= 1024 or not (0 <= l < r <= self.w and 0 <= t < b <= self.h):
+            return
+        mask = Image.new("L", (r-l, b-t))
+        ImageDraw.Draw(mask).text((pos[0]-l, pos[1]-t), row, font=face, anchor="ls", fill=255, stroke_width=stroke)
+        step = max(1, math.isqrt((r-l)*(b-t)//1600))
+        points = [(l+i, t+j) for j in range(0, b-t, step) for i in range(0, r-l, step)
+                  if mask.getpixel((i, j)) >= 240]
+        points = points[::max(1, len(points)//100)]
+        if not points:
+            return
+        rgb = bytes.fromhex(ink[1:])
+        def distance(point):
+            pixel = self.canvas.getpixel(point)
+            return max(abs(a-b) for a, b in zip(pixel, rgb)) if pixel[3] == 255 else 255
+        contrast = sorted(distance(p) for p in points)
+        if contrast[-1] < 5:
+            self.error("文字与底色相同，换用反差更大的颜色")
+        elif contrast[len(points)//2] < 65:
+            self.warn("文字与背景反差偏小，请放大检查")
+        if not self.probes:
+            self.visibility = Image.new("L", (self.w, self.h))
+        for point in points:
+            self.visibility.putpixel(point, 255)
+        self.probes.append((self.layer_num, points))
+
+    def check_cover(self):
+        for self.layer_num, points in self.probes:
+            visible = sum(self.visibility.getpixel(p) >= 32 for p in points)
+            if not visible:
+                self.error("文字被后续图层遮住，请调整图层顺序")
+            elif visible < len(points) * .85:
+                self.warn("部分文字可能被后续图层遮挡")
 
     def flush(self):
         from PIL import Image
@@ -243,7 +318,21 @@ class Canvas:
             raise ValueError
         key, bold = layer.get("font", "yahei"), bool(layer.get("bold"))
         size = round(number(layer.get("size", 42), 4, 1024))
+        try:
+            font_path(key, bold)
+        except ValueError:
+            key = "yahei"
+            self.warn("所选字体未安装，改用微软雅黑")
+        chars = set(text)
+        absent = missing(key, bold, chars)
+        if absent and key != "yahei" and not missing("yahei", bold, chars):
+            key = "yahei"
+            self.warn("所选字体不支持部分字符，已整层改用微软雅黑")
+        elif absent:
+            self.error("字体缺字，请换字或换字体：" + "".join(sorted(absent)[:12]))
         face = typeface(key, size, bold)
+        stroke = max(1, round(size * .022)) if (self.ext in IMAGE_TYPES and bold and
+                                                 FONTS[key][1] == FONTS[key][2]) else 0
         ink = color(layer.get("color", "#152B39"))
         step = round(number(layer.get("line_height", size * 1.35), 1, 4096))
         rows = list(wrap(text, face, w)) if layer.get("wrap", True) else text.split("\n")
@@ -273,8 +362,10 @@ class Canvas:
                 raise ValueError
             left = round(x + (w - advance) * halign)
             pos = left, baseline + i * step
-            rect = draw.textbbox(pos, row, font=face, anchor="ls")
+            rect = draw.textbbox(pos, row, font=face, anchor="ls", stroke_width=stroke)
             l, t, r, b = rect
+            if min(l, t, self.w-r, self.h-b) < -2:
+                self.error("文字超出画布，请移动或缩小后重绘")
             if l < max(0, x) - 1 or t < max(0, y) - 1 or r > min(self.w, x+w) + 1 or b > min(self.h, y+h) + 1:
                 overflow = True
             if len(self.bounds) < 1024:
@@ -287,7 +378,9 @@ class Canvas:
                 writer.append(tuple(p * self.scale for p in pos), row, font=self.fonts[key, bold],
                               fontsize=size * self.scale)
             else:
-                draw.text(pos, row, font=face, anchor="ls", fill=ink)
+                if self.ext in IMAGE_TYPES:
+                    self.check_ink(rect, pos, row, face, ink, stroke)
+                draw.text(pos, row, font=face, anchor="ls", fill=ink, stroke_width=stroke)
         if overflow:
             self.warn(f"文字越界，已排成 {len(rows)} 行，建议扩大文本框或减小字号")
         if self.doc is not None and text.strip():
@@ -308,7 +401,28 @@ class Canvas:
         fill = layer.get("fill", "#142C39")
         stroke = round(number(layer.get("stroke", 2), 1, 512))
         radius = round(number(layer.get("radius", 0), 0, 8192))
-        if kind in ("line", "polygon"):
+        if kind == "clear":
+            if self.base is None or x < 0 or x+w > self.w or y < 1 or y+h >= self.h:
+                raise ValueError
+            # Preserve the paper grain between strokes. Sample narrow bands
+            # on both sides and replace only contrasting ink and its fringe.
+            from PIL import ImageChops, ImageFilter
+            pad = min(8, y, self.h-y-h)
+            top = self.canvas.crop((x, y-pad, x+w, y))
+            bottom = self.canvas.crop((x, y+h, x+w, y+h+pad))
+            original = self.canvas.crop((x, y, x+w, y+h))
+            texture = Image.new("RGBA", (w, h))
+            for row in range(0, h, pad):
+                strip = Image.blend(top, bottom, (row+pad/2)/(h+pad))
+                texture.paste(ImageChops.offset(strip, 11 * (row//pad), 0), (0, row))
+            red, green, blue, alpha = ImageChops.difference(original, texture).split()
+            mask = ImageChops.lighter(ImageChops.lighter(red, green), ImageChops.lighter(blue, alpha))
+            mask = mask.point(lambda n: 255 if n > 24 else 0).filter(ImageFilter.MaxFilter(3))
+            self.canvas.paste(texture, (x, y), mask)
+            if self.probes:
+                self.visibility.paste(0, (x, y, x+w, y+h), mask)
+            return
+        elif kind in ("line", "polygon"):
             points = [tuple(round(number(v, -8192, 8192)) for v in pair)
                       for pair in items(layer["points"], 4096)]
             if len(points) < 2 or any(len(pair) != 2 for pair in points):
@@ -322,8 +436,17 @@ class Canvas:
         elif kind in ("rect", "image", "ellipse"):
             if kind == "image":
                 src = picture(self.root, layer["src"])
+                if "crop" in layer:
+                    from automation.workbench_artwork import region
+                    src = src.crop(region(layer["crop"], *src.size))
                 method = layer.get("fit", "contain")
                 resize = Image.Resampling.LANCZOS
+                scale = (w / src.width, h / src.height)
+                main_image = w*h >= self.w*self.h/2
+                if main_image and (min(scale) if method == "contain" else max(scale)) > 1.4:
+                    self.warn(f"原图只有 {src.width}×{src.height} 像素，放大不会增加细节")
+                if main_image and method == "cover" and max(scale)/min(scale) > 1.1:
+                    self.warn("铺满会裁去较多内容，检查人物、标志和边缘")
                 if method == "cover":
                     part = ImageOps.fit(src, (w, h), resize)
                 elif method == "stretch":
@@ -353,15 +476,17 @@ class Canvas:
         alpha = number(layer.get("opacity", 1), 0, 1)
         if alpha != 1:
             part.putalpha(part.getchannel("A").point(lambda v: round(v * alpha)))
+        if self.probes:
+            self.visibility.paste(0, (x, y, x+part.width, y+part.height), part.getchannel("A"))
         self.canvas.alpha_composite(part, (x, y))
         if self.doc is not None or self.deck is not None:
             self.overlay.alpha_composite(part, (x, y))
 
     def save(self, stream):
         for n, page in enumerate(self.pages, 1):
-            self.bounds, self.page_num = [], n
+            self.bounds, self.page_num, self.probes = [], n, []
             bg = page.get("background", self.spec.get("background", "#FFFFFF"))
-            self.canvas = paint((self.w, self.h), bg)
+            self.canvas = self.base.copy() if self.base is not None else paint((self.w, self.h), bg)
             if self.doc is not None:
                 self.page = self.doc.new_page(width=self.w * self.scale, height=self.h * self.scale)
             if self.deck is not None:
@@ -370,10 +495,11 @@ class Canvas:
                 self.overlay = self.canvas.copy()
             for self.layer_num, layer in enumerate(items(page["layers"], 2000), 1):
                 self.layer(layer)
+            self.check_cover()
             self.flush()
             if self.selected == n:
                 if self.doc is None:
-                    self.preview = self.canvas.convert("RGB")
+                    self.preview = self.canvas if self.base is not None else self.canvas.convert("RGB")
                 else:
                     from PIL import Image
                     pix = self.page.get_pixmap(dpi=round(min(1440 / max(self.page.rect) * 72, 300)))
@@ -385,6 +511,14 @@ class Canvas:
         elif self.deck is not None:
             self.deck.save(stream)
         else:
+            if self.base is not None:
+                from PIL import ImageChops
+                diff = ImageChops.difference(self.canvas, self.base).getbbox(alpha_only=False)
+                if not diff:
+                    self.error("成品与底图完全一致，请核对修改")
+                else:
+                    x, y, r, b = diff
+                    self.result["changed_box"] = [x, y, r-x, b-y]
             self.preview.save(stream, format=IMAGE_TYPES[self.ext], quality=96)
         if self.preview is None:
             raise ValueError
@@ -441,6 +575,11 @@ def word(root, spec, stream):
                 raise ValueError
             table = doc.add_table(rows=0, cols=columns)
             table.style = "Table Grid"
+            widths = [max((len(str(row[c]).encode("utf-8")) for row in rows if c < len(row)), default=1)
+                      for c in range(columns)]
+            weights = [max(16, min(65, n)) for n in widths]
+            for col, weight in zip(table.columns, weights):
+                col.width = Mm(166 * weight / sum(weights))
             for i, row in enumerate(rows):
                 cells = table.add_row().cells
                 for j, value in enumerate(row):
@@ -582,12 +721,22 @@ def render(root: Path, spec: dict) -> dict:
     try:
         with tempfile.NamedTemporaryFile(dir=out, delete=False) as stream:
             temp = Path(stream.name)
-            if ext == "docx":
+            if "revise" in spec:
+                from automation.workbench_revise import revise_word
+                area, filename = spec["revise"].split("/")
+                if (ext != "docx" or area != "in" or file_type(filename) != "docx"
+                        or set(spec) != {"name", "revise", "replace"}):
+                    raise ValueError
+                regular(root / area, directory=True)
+                source = root / area / filename
+                regular(source)
+                result["replaced"] = revise_word(source, spec["replace"], stream)
+            elif ext == "docx":
                 word(root, spec, stream)
             elif ext == "xlsx":
                 excel(spec, stream)
             elif ext in IMAGE_TYPES or ext in ("pdf", "pptx"):
-                doc = Canvas(root, spec, ext, result["warnings"])
+                doc = Canvas(root, spec, ext, result)
                 image = doc.save(stream)
                 with tempfile.NamedTemporaryFile(dir=work, suffix=".png", delete=False) as thumb:
                     preview = Path(thumb.name)

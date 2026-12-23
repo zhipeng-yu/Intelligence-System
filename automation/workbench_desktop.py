@@ -276,9 +276,18 @@ def conversation(child, cwd, model, effort, instructions, payload, cancelled, to
                 return {"offline": True}
             if info == "contextWindowExceeded":
                 return {"capacity": True}
-            if x["turn"]["status"] != "completed" or not final:
+            if x["turn"]["status"] != "completed":
                 raise ValueError
-            return {"reply": tools.result(final) if tools else {"content": final, "files": []}}
+            if not final or not final.strip():
+                # File-only requests can end after a successful deliver call.
+                # Never promote drafts, commentary or an incomplete turn.
+                if info or not tools or not tools.delivery:
+                    raise ValueError
+                final = f"已附上 {len(tools.delivery)} 个文件。"
+            try:
+                return {"reply": tools.result(final) if tools else {"content": final, "files": []}}
+            except TaskError:
+                raise ValueError from None
 
 
 class Desktop:

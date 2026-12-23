@@ -26,7 +26,7 @@ class WorkbenchToolsTest(unittest.TestCase):
             if kind == "search":
                 self.assertEqual(images, [])
                 return {"text": "公开资料"}
-            self.assertTrue(images[0].startswith("data:image/jpeg;base64,"))
+            self.assertTrue(images[0].startswith("data:image/png;base64,"))
             Image.new("RGB",(90,60),"red").save(self.root / "work/synthetic.png")
             return {"path":"work/synthetic.png"}
         self.tools = wt.Tools(self.root, lambda:False, native=native)
