@@ -22,6 +22,7 @@ from .workbench_execution import (
 from .workbench_models import discover, exchange
 from .workbench_plan import brief, issues, preferences
 from .workbench_tools import GUIDANCE, Tools
+from .workbench_usage import Usage
 
 
 ORIGIN = "https://ledu-school-archive.pages.dev"
@@ -139,12 +140,13 @@ def compact(messages, limit):
 
 
 def conversation(child, cwd, model, effort, instructions, payload, cancelled, tools=None,
-                 progress=None, warm=None):
+                 progress=None, warm=None, usage=None):
     """Verify the host's isolation response before writing any task content to stdin."""
     remaining = 512 * 1024 * 1024
     pending = deque()
     seen = set()
     signed_out = False
+    meter = None
 
     def send(message):
         if cancelled():
@@ -169,6 +171,9 @@ def conversation(child, cwd, model, effort, instructions, payload, cancelled, to
         return event
 
     def call(number, method, params):
+        nonlocal meter
+        if method == "turn/start":
+            meter = usage.begin(meter)
         send({"id": number, "method": method, "params": params})
         while True:
             event = read()
@@ -182,7 +187,8 @@ def conversation(child, cwd, model, effort, instructions, payload, cancelled, to
                     raise ValueError
                 return event["result"]
             if method == "turn/start" and event.get("method") in (
-                    "item/started", "item/agentMessage/delta", "item/completed", "turn/completed"):
+                    "item/started", "item/agentMessage/delta", "item/completed", "turn/completed",
+                    "thread/tokenUsage/updated"):
                 pending.append(event)
 
     call(1, "initialize", {"clientInfo": {"name": "ledu_workbench", "version": "1.0.0"},
@@ -229,6 +235,10 @@ def conversation(child, cwd, model, effort, instructions, payload, cancelled, to
             return {"offline": True}
     if payload is None:
         return {"ready": True, "model": response["model"], "effort": response.get("reasoningEffort")}
+    # A prewarmed slot only acquires the job's counters after binding.
+    usage = usage or getattr(tools, "usage", None) or Usage()
+    if usage.exhausted():
+        return {"quota_reached": True}
     data = [{"type": "text", "text": task_text(payload["messages"], tools)}]
     for url in payload["images"]:
         if not url.startswith(("data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,")):
@@ -255,7 +265,14 @@ def conversation(child, cwd, model, effort, instructions, payload, cancelled, to
     while True:
         event = pending.popleft() if pending else read()
         method, x = event.get("method"), event.get("params", {})
-        if method == "item/tool/call":
+        if method == "thread/tokenUsage/updated":
+            if x.get("threadId") == thread["id"] and x.get("turnId") == turn_id:
+                report = x.get("tokenUsage")
+                total = report.get("total") if isinstance(report, dict) else None
+                usage.record(meter, total.get("totalTokens") if isinstance(total, dict) else None)
+        elif method == "item/tool/call":
+            if usage.exhausted():
+                return {"quota_reached": True}
             if (tools is None or x["threadId"] != thread["id"] or x["turnId"] != turn_id
                     or x.get("namespace") is not None or x["tool"] not in tools.names
                     or not isinstance(x["callId"], str) or not x["callId"] or x["callId"] in seen):
@@ -328,6 +345,8 @@ def conversation(child, cwd, model, effort, instructions, payload, cancelled, to
             request = payload["messages"][-1]["content"]
             problems = issues(reply["content"], reply["files"], request)
             if tools.reviewer and not tools.reviewed:
+                if usage.exhausted():
+                    return {"quota_reached": True}
                 if signed_out or login(9) != session or signed_out:
                     return {"offline": True}
                 tools.reviewed = True
@@ -345,6 +364,8 @@ def conversation(child, cwd, model, effort, instructions, payload, cancelled, to
                 elif verdict.strip() != "通过":
                     incomplete_review = True
                 if problems:
+                    if usage.exhausted():
+                        return {"quota_reached": True}
                     # Exactly one explicit, opt-in correction. Never replay an
                     # uncertain model call or reuse a previously selected draft.
                     tools.repairing = True
@@ -371,6 +392,7 @@ def conversation(child, cwd, model, effort, instructions, payload, cancelled, to
 
 class Desktop:
     demo = False
+    uses_usage = True
     uses_history = True
     uses_progress = True
     uses_options = True
@@ -397,13 +419,13 @@ class Desktop:
         return (self.available() and helper(root, {"action": "check"}, lambda: False).get("ok") is True
                 and material(root, "check", lambda: False).get("ok") is True)
 
-    def invoke(self, cwd, model, effort, payload, cancelled, tools=None, progress=None, warm=None):
+    def invoke(self, cwd, model, effort, payload, cancelled, tools=None, progress=None, warm=None, usage=None):
         from .workbench_materials import INSTRUCTIONS
         timeout = warm.timeout if warm else (45 if payload is None else 28 * 60)
         result = exchange(
             self.command(cwd), cwd, cli_environment(cwd), cancelled, timeout,
             lambda child: conversation(child, cwd, model, effort, INSTRUCTIONS, payload, cancelled,
-                                       tools, progress, warm),
+                                       tools, progress, warm, usage),
             contain=contain_windows_process,
         )
         if result.get("offline"):
@@ -412,6 +434,8 @@ class Desktop:
             raise TaskError(CAPACITY_ERROR)
         if result.get("revision_failed"):
             raise TaskError("复核后没有收到重新确认的成品，已停止交付。请重试或指定需要保留的版本。")
+        if result.get("quota_reached"):
+            raise TaskError("本周额度不足，本次处理已停止。已上报的用量会计入本周。")
         return result
 
     def refresh_models(self, root, cancelled):
@@ -449,7 +473,7 @@ class Desktop:
             self.warm = None
 
     def execute(self, root, messages, cancelled, *, model="default", effort="default", history=None, progress=None,
-                options=None):
+                options=None, usage=None):
         if not self.available():
             raise ExecutorOffline
         model, effort = resolve_options(self.catalog, model, effort)
@@ -492,10 +516,12 @@ class Desktop:
                     if "prior_files" in original:
                         msg["prior_files"] = original["prior_files"]
 
+        meter = {"usage": usage} if usage is not None else {}
+
         def review(task, images=None):
             with reserve_slot(self._subcalls, cancelled), tempfile.TemporaryDirectory(prefix="job-", dir=root.parent) as folder:
                 request = {"images": images or [], "messages": [{"role": "user", "content": task}]}
-                return self.invoke(Path(folder), model, effort, request, cancelled)["reply"]["content"]
+                return self.invoke(Path(folder), model, effort, request, cancelled, **meter)["reply"]["content"]
 
         def consult(tasks):
             with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
@@ -506,11 +532,12 @@ class Desktop:
         if workbench_native.available():
             def native(kind, prompt, images):
                 with reserve_slot(self._subcalls, cancelled):
-                    return workbench_native.run(root, model, effort, kind, prompt, images, cancelled)
+                    return workbench_native.run(root, model, effort, kind, prompt, images, cancelled, **meter)
 
         if has_files and progress and not cancelled():
             progress("", "正在处理")
         tools = Tools(root, cancelled, history=history, consult=consult, native=native)
+        tools.usage = usage
         tools.options = preferences(options)
         tools.request = messages[-1]["content"]
         tools.only_files = bool(re.search(r"只(?:给|要|返回|交付)(?:文件|附件)", messages[-1]["content"]))

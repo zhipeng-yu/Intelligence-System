@@ -1,6 +1,7 @@
 import { json } from '../../_shared.js';
 import { EXTENSIONS } from './_files.js';
 import { upload } from './_uploads.js';
+import { exhausted, quota } from './_quota.js';
 import {
   MAX_BYTES, MAX_FILES, active, attachments, bad, cleanup, download, expire, history,
   iso, missing, missingProgressTable, offline, one, readBody, service, statement, storeFiles, uuid, validText
@@ -170,6 +171,9 @@ async function accept({ request, env }, userId) {
   if (prior) return prior;
   const available = await service(env);
   if (!available.online) return offline();
+  const budget = await quota(env, userId);
+  if (!budget && !available.demo) return offline();
+  if (budget?.remaining === 0) return exhausted(budget);
   const projectId = form.get('project_id') || null;
   if (projectId && (existing || !await hasProject(db, userId, projectId))) return missing();
   const selection = resolveSelection(available, form.get('model') ?? 'default', form.get('effort') ?? 'default');
@@ -203,6 +207,8 @@ async function accept({ request, env }, userId) {
   } catch {
     const saved = await receipt(db, userId, requestId);
     if (saved) return saved;
+    const balance = await quota(env, userId);
+    if (balance?.remaining === 0) return exhausted(balance);
     const latest = await service(env);
     if (!latest.online) return offline();
     const current = resolveSelection(latest, model, effort);
@@ -249,14 +255,15 @@ export async function teacher(context, user, parts) {
   const poll = get && type === 'threads' && parts.length === 3 && parts[2] === 'progress';
   if ((parts.length > 2 && !poll) || (parts.length >= 2 && !uuid(id))) return missing();
   if (get && type === 'status' && !id) {
-    const availability = await service(env);
+    const [availability, balance] = await Promise.all([service(env), quota(env, userId)]);
+    if (!balance && !availability.demo) availability.online = false;
     if (!availability.online) {
       const sweep = cleanup(env).catch(() => {});
       if (context.waitUntil) context.waitUntil(sweep);
       else await sweep;
     }
     const display = (user.note || '').trim().replace(/\d{7,}/g, '***').slice(0, 40);
-    return json({ ...availability, user_id: userId, display_name: display, phone_last4: user.phone_last4,
+    return json({ ...availability, quota: balance, user_id: userId, display_name: display, phone_last4: user.phone_last4,
       extensions: EXTENSIONS, max_files: MAX_FILES, max_bytes: MAX_BYTES });
   }
   if (get && type === 'files' && id) {

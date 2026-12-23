@@ -30,6 +30,7 @@ from .workbench_execution import (
     OUTPUT_ERROR, Cancelled, Codex, Demo, ExecutorOffline, IsolatedHost, TaskError,
     collect, prepare, resolve_options,
 )
+from .workbench_usage import Usage
 
 
 BASE = "/api/workbench/worker/"
@@ -494,6 +495,8 @@ class Site:
     def heartbeat(self, ready, catalog=None):
         data = {"ready": ready, "demo": self.demo}
         if ready:
+            if self.desktop or self.demo:
+                data["metered"] = True
             data["catalog"] = catalog or []
             # Older Pages validates parallel before ignoring unknown fields.
             data["parallel"] = min(self.max_parallel, 4)
@@ -568,9 +571,15 @@ class Lease:
         self.stop = stop
         self.started = self.renewed = time.monotonic()
         self.progress = None
+        self.usage = Usage()
         self.sequence = next(_SEQUENCE)
         self.lost = threading.Event()
         self.batch_failed = threading.Event()
+
+    def result_fields(self):
+        # Only return aggregate counts, never model events, thread ids or
+        # account metadata. The exact bytes are reused on delivery retries.
+        return {**self.ticket, "usage": json.dumps(self.usage.snapshot(), separators=(",", ":"))}
 
     def event(self, phase, *, attempt=0, percent=0, status=0):
         # Sequence is local to this process, unrelated to any website identity.
@@ -602,7 +611,10 @@ class Lease:
         if self.cancelled():
             raise Cancelled
         started = time.monotonic()
-        site.post("renew", self.ticket)
+        usage = self.usage.snapshot()
+        reply = site.post("renew", {**self.ticket, "usage": usage} if usage["tokens"] else self.ticket)
+        if isinstance(reply, dict) and started >= self.renewed:
+            self.usage.budget(reply.get("token_budget"))
         if self.cancelled():
             raise Cancelled
         self.renewed = max(self.renewed, started)
@@ -640,6 +652,7 @@ class Progress:
 
     def _send(self):
         sent, revision, next_at = None, 0, 0
+        last_usage = 0
         while self.changed.wait():
             if self.closed.wait(max(0, next_at - time.monotonic())) or self.lease.cancelled():
                 return
@@ -658,8 +671,12 @@ class Progress:
             revision += 1
             next_at = time.monotonic() + PROGRESS_INTERVAL
             try:
-                self.site.post("progress", {**self.lease.ticket, "revision": revision,
-                                            "stage": stage, "text": text})
+                payload = {**self.lease.ticket, "revision": revision, "stage": stage, "text": text}
+                usage = self.lease.usage.snapshot()
+                if usage["tokens"] > last_usage:
+                    payload["usage"] = usage
+                self.site.post("progress", payload)
+                last_usage = usage["tokens"]
                 sent = text, stage
             except Rejected:
                 return
@@ -803,12 +820,12 @@ def stage(site, lease, output, ids):
 
 def result_body(site, lease, content, files):
     if len(files) <= 5 and sum(f.size for f in files) <= SMALL_BYTES:
-        return multipart(lease.ticket, "completed", content, files)
+        return multipart(lease.result_fields(), "completed", content, files)
     ids = []
     try:
         for output in files:
             stage(site, lease, output, ids)
-        return multipart(lease.ticket, "completed", content, [], ids)
+        return multipart(lease.result_fields(), "completed", content, [], ids)
     except BaseException:
         # Do not delete after an uncertain final result: it may have committed.
         # Unreachable or revoked staging records are swept by the server.
@@ -852,6 +869,8 @@ def process(site, executor, root, job, lease):
             # passing any material to an executor, including text-only requests.
             lease.event("verify")
             lease.retry(lambda: lease.renew(site))
+            if lease.usage.exhausted():
+                raise TaskError("本周额度不足，本次任务未开始。")
             if lease.cancelled():
                 raise Cancelled
             if lease.progress and any(m["files"] for m in messages):
@@ -864,18 +883,29 @@ def process(site, executor, root, job, lease):
             if job.get("options") and getattr(executor, "uses_options", False) is True:
                 options["options"] = job["options"]
             lease.event("execute")
+            if getattr(executor, "uses_usage", False) is True:
+                options["usage"] = lease.usage
+            elif not executor.demo:
+                # Older managed hosts have no per-call usage channel.
+                lease.usage.begin()
             reply = executor.execute(task, messages, lease.cancelled, model=model, effort=effort, **options)
+            if getattr(executor, "uses_usage", False) is True and not lease.usage.snapshot()["tokens"]:
+                raise TaskError("本次未收到模型用量，暂时无法确认结果，请联系管理员。")
+            if isinstance(executor, Demo) and site.demo:
+                # Fixed fixture for the loopback demo only. Never bill a
+                # production job using a synthetic token count.
+                lease.usage.record(lease.usage.begin(), 1000)
             lease.event("collect")
             content, files = collect(task, reply, lease.cancelled)
             body, headers = result_body(site, lease, content, files)
         except TaskError as error:
             lease.event("download-failed" if str(error) == TRANSFER_ERROR else "task-failed")
-            body, headers = multipart(lease.ticket, "failed", str(error), [])
+            body, headers = multipart(lease.result_fields(), "failed", str(error), [])
         except ExecutorOffline:
             lease.event("executor-offline")
             # Release a still-valid lease promptly. Never replay the model turn.
             if not lease.cancelled():
-                failure = multipart(lease.ticket, "failed", INTERRUPTED, [])
+                failure = multipart(lease.result_fields(), "failed", INTERRUPTED, [])
                 with contextlib.suppress(Rejected, Unavailable):
                     site.request("result", *failure)
             raise
@@ -883,7 +913,7 @@ def process(site, executor, root, job, lease):
             raise
         except Exception:
             lease.event("interrupted")
-            body, headers = multipart(lease.ticket, "failed", INTERRUPTED, [])
+            body, headers = multipart(lease.result_fields(), "failed", INTERRUPTED, [])
         finally:
             if lease.progress:
                 lease.progress.close()
@@ -904,7 +934,7 @@ def _perform(site, executor, root, job, lease, draining):
         if draining.is_set():
             # Readiness was withdrawn while the non-idempotent claim was in
             # flight. Explicitly fail that lease without starting another turn.
-            failure = multipart(lease.ticket, "failed", INTERRUPTED, [])
+            failure = multipart(lease.result_fields(), "failed", INTERRUPTED, [])
             lease.retry(lambda: site.request("result", *failure))
             return 2
         threading.Thread(target=renew_lease, args=(site, lease, finished), daemon=True).start()

@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { randomToken, sessionUser, sha256Hex } from '../functions/_shared.js';
 import { onRequestGet as documents } from '../functions/api/documents/index.js';
 import { onRequest as workbench } from '../functions/api/workbench/[[path]].js';
+import { onRequestGet as listUsers, onRequestPost as addUser } from '../functions/api/admin/users/index.js';
+import { onRequestPatch as editUser } from '../functions/api/admin/users/[id].js';
 import { fixture } from './network-fixture.mjs';
 import { onRequestGet as profile } from '../functions/api/profile/index.js';
 import { onRequestGet as bindingGet, onRequestPost as bindingPost } from '../functions/api/network/binding.js';
@@ -48,6 +50,13 @@ db.sql.exec(readFileSync(new URL('../migrations/0016_workbench_parallel_chats.sq
 db.sql.exec(readFileSync(new URL('../migrations/0017_workbench_four_chats.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0018_workbench_eight_chats.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0019_workbench_options.sql', import.meta.url), 'utf8'));
+db.sql.exec(readFileSync(new URL('../migrations/0020_workbench_token_quota.sql', import.meta.url), 'utf8'));
+const quotaAdmin = workbenchDemo && process.argv.includes('--quota-admin');
+if (quotaAdmin) {
+  env.ADMIN_KEY = randomToken();
+  env.PHONE_PEPPER = randomToken();
+  db.sql.prepare('UPDATE users SET note=? WHERE id=?').run('林老师（合成账号）', 'u0');
+}
 if (workbenchDemo) {
   env.WORKBENCH_DEMO = '1';
   env.WORKBENCH_WORKER_KEY = randomToken();
@@ -143,6 +152,7 @@ const routes = { '/api/profile': { GET: profile }, '/api/network/binding': { GET
   '/api/network/accounts': { GET: accounts, POST: add }, '/api/network/searches': { GET: searches, POST: search },
   '/api/diagnoses': { GET: diagnoses, POST: createDiagnosis }, '/api/grading': { GET: gradingStatus, POST: grade },
   '/test/grading': { GET: gradingStatus, POST: grade } };
+if (quotaAdmin) routes['/api/admin/users'] = { GET: listUsers, POST: addUser };
 
 async function handleArkGrading(incoming) {
   const { host, origin } = incoming.headers;
@@ -262,6 +272,7 @@ function launchDemo() {
 
 const server = createServer(async (incoming, outgoing) => {
   const url = new URL(incoming.url, `http://127.0.0.1:${previewPort}`);
+  const quotaEdit = quotaAdmin && incoming.method === 'PATCH' && /^\/api\/admin\/users\/[a-z0-9-]+$/.test(url.pathname);
   let response;
   if (url.pathname.startsWith('/api/workbench/')) {
     try { response = await previewWorkbench(incoming); }
@@ -422,16 +433,17 @@ const server = createServer(async (incoming, outgoing) => {
   else if (url.pathname === '/diagnostics') response = Response.json({ errors });
   else if (url.pathname === '/api/auth/me') response = Response.json({ authenticated, user: authenticated ? previewUser : null, turnstile_site_key: 'local-preview' });
   else if (url.pathname === '/api/auth/login' || url.pathname === '/api/auth/logout') { authenticated = url.pathname.endsWith('/login'); response = Response.json({ ok: true, user: authenticated ? previewUser : null }); }
-  else if (routes[url.pathname]?.[incoming.method] || (incoming.method === 'PATCH' && /^\/api\/diagnoses\/[^/]+$/.test(url.pathname)) || /^\/api\/diagnoses\/[^/]+\/images\/[^/]+$/.test(url.pathname)) {
+  else if (quotaEdit || routes[url.pathname]?.[incoming.method] || (incoming.method === 'PATCH' && /^\/api\/diagnoses\/[^/]+$/.test(url.pathname)) || /^\/api\/diagnoses\/[^/]+\/images\/[^/]+$/.test(url.pathname)) {
     const chunks = []; for await (const chunk of incoming) chunks.push(chunk);
     const body = Buffer.concat(chunks);
     const parts = url.pathname.split('/');
     const diagnosisId = url.pathname.startsWith('/api/diagnoses/') ? decodeURIComponent(parts[3]) : '';
     const imageId = parts[4] === 'images' ? decodeURIComponent(parts[5]) : '';
-    const handler = imageId ? diagnosisImage : diagnosisId ? updateDiagnosis : routes[url.pathname][incoming.method];
+    const handler = quotaEdit ? editUser : imageId ? diagnosisImage : diagnosisId ? updateDiagnosis : routes[url.pathname][incoming.method];
     const gradingFixture = url.pathname === '/test/grading';
-    response = await handler({ env: gradingFixture ? gradingFixtureEnv : env, params: { id: diagnosisId, imageId }, request: new Request(url, {
-      method: incoming.method, headers: { Cookie: authenticated ? 'ledu_session=session-0' : '', 'Content-Type': incoming.headers['content-type'] || 'application/json' },
+    response = await handler({ env: gradingFixture ? gradingFixtureEnv : env, params: { id: quotaEdit ? parts[4] : diagnosisId, imageId }, request: new Request(url, {
+      method: incoming.method, headers: { Cookie: authenticated ? 'ledu_session=session-0' : '',
+        ...(quotaAdmin && { Authorization: 'Bearer ' + env.ADMIN_KEY }), 'Content-Type': incoming.headers['content-type'] || 'application/json' },
       body: body.length ? body : undefined
     }) });
     if (gradingFixture && incoming.method === 'POST' && response.ok) {

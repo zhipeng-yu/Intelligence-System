@@ -586,6 +586,7 @@ class Downloads(unittest.TestCase):
         def invoke(cwd, model, effort, payload, cancelled, tools, *args, **kwargs):
             self.assertEqual((tools.root / "in/user-1.pdf").read_bytes(), data)
             read.append(payload["messages"][-1]["files"][0]["material"])
+            tools.usage.record(tools.usage.begin(), 42)
             return {"reply": {"content": "完整接收", "files": []}}
 
         engine.invoke = invoke

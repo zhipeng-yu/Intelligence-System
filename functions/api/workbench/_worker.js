@@ -1,5 +1,6 @@
 import { json, randomToken, sameSecret, sha256Hex } from '../../_shared.js';
 import { upload } from './_uploads.js';
+import { recordUsage } from './_quota.js';
 import {
   attachments, bad, cleanup, download, expire, history, missing, missingProgressTable, offline, one, readBody,
   service, statement, storeFiles, uuid, validText
@@ -62,7 +63,7 @@ async function heartbeat(env, body, demo) {
       catalog=CASE WHEN ?6 THEN excluded.catalog ELSE workbench_service.catalog END
       ${extended ? ',parallel=excluded.parallel' : ''}
     WHERE workbench_service.demo=excluded.demo`,
-    Number(body.ready && catalog?.length !== 0), Number(demo), now, JSON.stringify(models),
+    Number(body.ready && (demo || body.metered === true) && catalog?.length !== 0), Number(demo), now, JSON.stringify(models),
     catalog ? JSON.stringify(catalog) : null, Number(body.ready), ...(extended ? [capacity] : [])).run();
   try {
     saved = await save(true);
@@ -143,15 +144,18 @@ const stages = new Set([
 async function progress(db, body) {
   const [id, hash] = await identity(body.id, body.lease);
   const { revision, stage, text } = body;
-  if (Object.keys(body).length !== 5 || !Number.isSafeInteger(revision) || revision < 1 ||
+  if (Object.keys(body).length !== (body.usage === undefined ? 5 : 6) || !Number.isSafeInteger(revision) || revision < 1 ||
       !stages.has(stage) || !validText(text, 60000)) return bad('处理进度无效。');
   // Authorize and replace in one statement. A delayed upload cannot overwrite
   // a newer snapshot, extend the lease or resurrect a completed job.
   try {
-    const saved = await statement(db, `INSERT INTO workbench_progress(job_id,revision,stage,text)
+    const now = Date.now();
+    const update = statement(db, `INSERT INTO workbench_progress(job_id,revision,stage,text)
       SELECT id,?4,?5,?6 FROM workbench_jobs WHERE ${current}
       ON CONFLICT(job_id) DO UPDATE SET revision=excluded.revision,stage=excluded.stage,text=excluded.text
-      WHERE excluded.revision>workbench_progress.revision`, id, hash, Date.now(), revision, stage, text).run();
+      WHERE excluded.revision>workbench_progress.revision`, id, hash, now, revision, stage, text);
+    const saved = body.usage === undefined ? await update.run()
+      : (await db.batch([update, recordUsage(db, id, hash, now, current, body.usage, false)]))[0];
     if (saved.meta.changes) return json({ ok: true });
   } catch (error) {
     if (!missingProgressTable(error)) throw error;
@@ -161,14 +165,28 @@ async function progress(db, body) {
     ? json({ ok: true }) : lost();
 }
 
-async function renew(db, body) {
+async function renew(db, body, demo) {
   const [id, hash] = await identity(body.id, body.lease);
   const now = Date.now();
   // The download and heartbeat threads may renew concurrently. A delayed
   // earlier request must not shorten a lease already extended by a newer one.
-  const r = await statement(db, `UPDATE workbench_jobs SET lease_until=MIN(MAX(lease_until,?4),started_ms+?5)
-    WHERE ${current} AND started_ms+?5>?3`, id, hash, now, now + LEASE, DEADLINE).run();
-  return r.meta.changes ? json({ ok: true }) : lost();
+  const extend = statement(db, `UPDATE workbench_jobs SET lease_until=MIN(MAX(lease_until,?4),started_ms+?5)
+    WHERE ${current} AND started_ms+?5>?3`, id, hash, now, now + LEASE, DEADLINE);
+  const r = body.usage === undefined ? await extend.run()
+    : (await db.batch([extend, recordUsage(db, id, hash, now, current, body.usage, false)]))[0];
+  if (!r.meta.changes) return lost();
+  if (demo) return json({ ok: true });
+  // Reuse the pre-execution and periodic lease checks. Never expose the
+  // teacher's identity or quota details to the model.
+  const active = await one(db, `SELECT max(0,p.weekly_tokens-COALESCE(w.used,0)-COALESCE((
+      SELECT sum(max(r.amount,r.tokens)) FROM workbench_token_holds r
+      JOIN workbench_jobs j ON j.id=r.job_id
+      WHERE r.user_id=h.user_id AND r.week=h.week AND r.job_id<>h.job_id AND j.status='running'
+    ),0)) AS token_budget FROM workbench_token_holds h
+    JOIN workbench_token_plans p ON p.user_id=h.user_id
+    LEFT JOIN workbench_token_weeks w ON w.user_id=h.user_id AND w.week=h.week
+    WHERE h.job_id=?1 AND EXISTS(SELECT 1 FROM workbench_jobs WHERE ${current})`, id, hash, Date.now());
+  return active ? json({ ok: true, token_budget: active.token_budget }) : lost();
 }
 
 async function workerFile(env, request, fileId) {
@@ -193,15 +211,24 @@ async function result(env, form) {
     return bad('结果格式不正确。');
   }
   if (status === 'failed' && (form.has('files') || form.has('upload_ids'))) return bad('失败任务不能携带文件。');
+  let usage;
+  if (form.has('usage') || env.WORKBENCH_DEMO !== '1') {
+    const raw = form.get('usage');
+    if (typeof raw !== 'string' || raw.length > 256 || form.getAll('usage').length !== 1) return bad('任务用量无效。');
+    try { usage = JSON.parse(raw); } catch { return bad('任务用量无效。'); }
+    if (!usage || (status === 'completed' && usage.tokens === 0)) return bad('任务用量无效。');
+  }
   const files = await attachments(form, env, row.user_id, id);
   // Unique per upload attempt. A concurrent retry that loses the conditional
   // UPDATE cannot attach its own files to the winner's answer.
   const marker = crypto.randomUUID();
-  const saved = await storeFiles(env, files, id, 'assistant', () => [
-    statement(db, `UPDATE workbench_jobs SET status=?4,reply=?5,updated_ms=?3,result_id=?6,lease_until=NULL
-      WHERE ${current}`, id, hash, Date.now(), status, content.trim(), marker)
-  ], marker);
-  return saved[0].meta.changes || (await prior())?.result_id ? json({ ok: true }) : lost();
+  const saved = await storeFiles(env, files, id, 'assistant', () => {
+    const now = Date.now();
+    const finish = statement(db, `UPDATE workbench_jobs SET status=?4,reply=?5,updated_ms=?3,result_id=?6,lease_until=NULL
+      WHERE ${current}`, id, hash, now, status, content.trim(), marker);
+    return usage ? [recordUsage(db, id, hash, now, current, usage, true), finish] : [finish];
+  }, marker);
+  return saved[usage ? 1 : 0].meta.changes || (await prior())?.result_id ? json({ ok: true }) : lost();
 }
 
 export async function worker(context, parts) {
@@ -225,6 +252,6 @@ export async function worker(context, parts) {
   const body = await readBody(request, false);
   if (type === 'claim') return claim(env, body);
   if (type === 'history') return priorMessages(env.DB, body);
-  if (type === 'renew') return renew(env.DB, body);
+  if (type === 'renew') return renew(env.DB, body, demo);
   return missing();
 }

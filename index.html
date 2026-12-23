@@ -121,6 +121,15 @@
     .compact-form { display: grid; gap: 18px; }
     .compact-form.two-column { grid-template-columns: 1fr 1fr; }
     .compact-form .wide { grid-column: 1 / -1; }
+    #adminUsers :is(.item-list,.item-row,.item-row-head,.compact-form) { min-width: 0; }
+    #adminUsers .item-row-head { flex-wrap: wrap; align-items: center; }
+    #adminUsers .update-actions { margin-top: 0; }
+    .admin-quota { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; min-width: 0; }
+    .admin-quota label { min-width: 0; flex: 1 1 190px; font-size: 13px; font-weight: 600; }
+    .admin-quota :is(select,input) { display: block; margin-top: 6px; font-weight: 400; font-variant-numeric: tabular-nums; }
+    .admin-quota button { min-height: 46px; }
+    #adminUsers .item-row form { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+    #adminUsers .update-meta { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
     #accountForm, #searchForm { margin-top: 22px; }
     #bindingQr { margin-top: 20px; max-width: 100%; border-radius: 12px; }
     #bindingStatus { color: var(--ink); font-weight: 600; }
@@ -550,7 +559,29 @@
     #wbListNote, .wb-rail-empty { margin: 4px 10px; }
     #wbMore { width: 100%; padding: 8px 10px; text-align: left; }
     #wbListNote:empty, #wbDrawerButton, #wbMobileNew, #wbExpand { display: none; }
-    #wbAccount { margin: 4px 6px 0 0; padding: 8px 10px; gap: 8px; }
+    .wb-footer { display: grid; grid-template-columns: minmax(0,1fr); gap: 2px; margin: 4px 6px 0 0; }
+    #wbQuota { position: relative; margin: 0; font-variant-numeric: tabular-nums; }
+    #wbQuota summary { display: block; width: 100%; padding: 8px 10px; border-radius: 9px; color: var(--ink-soft); list-style: none; }
+    #wbQuota summary::-webkit-details-marker { display: none; }
+    #wbQuota summary:hover, #wbQuota[open] summary { background: #edf0f3; }
+    #wbQuota summary span { display: flex; align-items: center; gap: 6px; }
+    #wbQuota summary strong { margin-left: auto; color: var(--ink); font-weight: 550; }
+    #wbQuota summary svg { width: 14px; height: 14px; }
+    #wbQuota[open] svg { transform: rotate(180deg); }
+    #wbQuota summary i { display: block; margin-top: 6px; background: #dfe5eb; border-radius: 4px; }
+    #wbQuotaBar { display: block; height: 4px; border-radius: inherit; background: #287c60; }
+    #wbQuota[data-low] #wbQuotaBar { background: var(--red); }
+    #wbQuota[data-low] summary strong, #wbQuotaMissing, #wbQuotaNotice { color: var(--red-dark); }
+    .wb-quota-panel {
+      position: absolute; z-index: 2; bottom: calc(100% + 4px); left: 0; right: 0; max-height: calc(100dvh - 128px); overflow: auto;
+      border: 1px solid #e1e4e8; border-radius: 14px; box-shadow: 0 5px 25px #101d301a; background: var(--white); padding: 14px;
+    }
+    .wb-quota-panel h3 { font-size: 14px; }
+    .wb-quota-panel dl { display: grid; grid-template-columns: 1fr auto; gap: 5px; margin: 10px 0; font-size: 13px; }
+    .wb-quota-panel dd { margin: 0; color: var(--ink); text-align: right; }
+    .wb-quota-panel p { margin: 6px 0 0; font-size: 12px; }
+    .wb-quota-panel p:first-of-type { border-top: 1px solid #e1e4e8; padding-top: 9px; }
+    #wbAccount { padding: 8px 10px; gap: 8px; }
     #wbAvatar { display: grid; place-items: center; flex: none; width: 21px; height: 21px; border-radius: 50%; background: #23875f; color: white; font: 600 11px/1 var(--body); }
     #wbAccount svg { margin-left: auto; color: #7a8189; }
     #wbDrawer {
@@ -601,7 +632,7 @@
     }
     #wbDemo { white-space: nowrap; font-size: 12px; color: var(--red-dark); background: var(--tint); border-radius: 6px; padding: 2px 7px; }
     #workbenchView { display: flex; flex-direction: column; height: 100%; min-width: 0; overflow: hidden; }
-    .wb-checking :is(#wbHistory,#wbTitle,#wbDeleteThread,#wbStream,#wbForm,#wbLatest,#wbNotice,#wbConfirm,#imagePreviewDialog) { visibility: hidden; }
+    .wb-checking :is(#wbHistory,#wbTitle,#wbDeleteThread,#wbStream,#wbForm,#wbLatest,#wbNotice,#wbQuotaNotice,#wbConfirm,#imagePreviewDialog) { visibility: hidden; }
     .wb-stream { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 20px; }
     #workbenchView #wbLatest {
       position: absolute; bottom: calc(100% + 10px); left: 50%; translate: -50% 0;
@@ -770,7 +801,7 @@
     #wbDrafts .wb-file { flex: none; width: min(235px,96%); padding: 6px; margin: 0; }
     #wbDrafts .wb-file-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     #wbDrafts img, #wbDrafts .wb-format { width: 38px; height: 40px; }
-    #wbOffline, #wbModelNotice, #wbNotice:not(:empty) { margin: 0 0 8px; font-size: 13px; }
+    #wbOffline, #wbModelNotice, #wbQuotaNotice, #wbNotice:not(:empty) { margin: 0 0 8px; font-size: 13px; }
     #wbModelNotice { color: var(--red-dark); }
     #wbNotice { color: var(--red-dark); overflow-wrap: anywhere; max-height: 5em; overflow-y: auto; }
     #wbConfirm { width: min(400px,calc(100% - 32px)); }
@@ -895,9 +926,29 @@
           <button type="button" id="wbMore" hidden>加载更多聊天</button>
           <p id="wbListNote" role="status"></p>
         </div>
-        <button type="button" id="wbAccount" aria-haspopup="dialog" hidden>
-          <span id="wbAvatar" aria-hidden="true"></span><span id="wbName"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5"/></svg>
-        </button>
+        <div class="wb-footer">
+          <details id="wbQuota" hidden>
+            <summary>
+              <span>本周剩余额度<strong id="wbQuotaPercent"></strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg></span>
+              <i aria-hidden="true"><b id="wbQuotaBar"></b></i>
+            </summary>
+            <div class="wb-quota-panel" tabindex="0" role="region" aria-labelledby="wbQuotaTitle">
+              <h3 id="wbQuotaTitle"></h3>
+              <dl>
+                <dt>每周额度</dt><dd id="wbQuotaLimit"></dd>
+                <dt>已使用</dt><dd id="wbQuotaUsed"></dd>
+                <dt>任务预留</dt><dd id="wbQuotaReserved"></dd>
+                <dt>可用</dt><dd id="wbQuotaRemaining"></dd>
+              </dl>
+              <p id="wbQuotaReset"></p>
+              <p>每周一按北京时间重置，余额不结转。任务结束后按上报用量结算。</p>
+              <p id="wbQuotaMissing" hidden>部分任务的用量未完整上报。</p>
+            </div>
+          </details>
+          <button type="button" id="wbAccount" aria-haspopup="dialog" hidden>
+            <span id="wbAvatar" aria-hidden="true"></span><span id="wbName"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 14 5-5 5 5"/></svg>
+          </button>
+        </div>
       </section>
       <div class="side-note"><span>资料有序，教学有据。</span><p>学校资料 · 网络资料<br>教学诊断</p></div>
       <span class="mobile-context">目标学校A · 学校画像</span>
@@ -975,8 +1026,10 @@
           <form class="compact-form two-column" id="adminUserForm">
             <div class="form-field"><label for="adminPhoneInput">手机号</label><input id="adminPhoneInput" type="tel" inputmode="numeric" pattern="1[3-9][0-9]{9}" maxlength="11" required></div>
             <div class="form-field"><label for="adminNoteInput">备注</label><input id="adminNoteInput" maxlength="100"></div>
+            <div class="admin-quota wide" id="adminNewQuota" hidden></div>
             <button class="primary-button wide" type="submit">添加白名单用户</button>
           </form>
+          <p class="notice" id="adminQuotaHelp" hidden>工作台按上报的 token 数统计。每周一北京时间 00:00 重置，余额不结转。调整额度会保留本周已用量，设为 0 可暂停发送。</p>
           <div class="item-list" id="adminUserList"></div>
           <p class="notice" id="adminMessage" role="status" aria-live="polite"></p>
         </div>
@@ -1276,6 +1329,7 @@
           <button id="wbLatest" class="wb-icon" type="button" aria-label="回到最新消息" title="回到最新消息" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></button>
           <h3 id="wbWelcome"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3c0 6 3 9 9 9-6 0-9 3-9 9 0-6-3-9-8-9 5 0 8-3 8-9ZM19 2v6M16 5h6"/></svg>今天想完成什么？</h3>
           <div id="wbOffline" role="status" hidden>当前服务离线</div>
+          <div id="wbQuotaNotice" role="status" hidden></div>
           <div id="wbModelNotice" role="status" hidden></div>
           <div id="wbPrefsNote" role="status" hidden></div>
           <div id="wbNotice" role="status"></div>
@@ -3165,7 +3219,63 @@
       renderDiagnoses();
     }
 
-    function renderAdminUsers(users) {
+    let newUserQuota;
+
+    function quotaPicker(container, presets, limit = presets.low) {
+      const label = node('label', 'AI 工作台每周额度');
+      const select = node('select');
+      for (const [id, name] of Object.entries(quotaLevels)) {
+        const option = node('option', id === 'custom' ? name : name + ' · ' + presets[id].toLocaleString('zh-CN') + ' token');
+        option.value = id;
+        select.append(option);
+      }
+      select.value = quotaLevel({ presets, limit });
+      label.append(select);
+      const custom = node('label', '自定义 token 数');
+      const input = node('input');
+      Object.assign(input, { type: 'number', inputMode: 'numeric', min: '0', max: '1000000000', step: '1',
+        required: true, value: String(limit) });
+      input.setAttribute('aria-describedby', 'adminQuotaHelp');
+      custom.append(input);
+      function sync() {
+        custom.hidden = input.disabled = select.value !== 'custom';
+      }
+      select.addEventListener('change', sync);
+      sync();
+      container.replaceChildren(label, custom);
+      return () => select.value === 'custom' ? input.valueAsNumber : presets[select.value];
+    }
+
+    function adminQuotaEditor(item) {
+      const q = item.quota;
+      const panel = node('details');
+      const level = quotaLevels[quotaLevel(q)];
+      const label = level + ' · 每周 ' + q.limit.toLocaleString('zh-CN') + ' token';
+      const summary = node('summary', label + '　调整额度');
+      const form = node('form', '', 'admin-quota');
+      form.setAttribute('aria-label', '调整尾号 ' + item.phone_last4 + ' 的工作台额度');
+      const readLimit = quotaPicker(form, q.presets, q.limit);
+      const save = node('button', '保存额度', 'action-button');
+      save.type = 'submit';
+      form.append(save);
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        if (!save.disabled) updateUser(item, { weekly_tokens: readLimit() }, save);
+      });
+      const usage = '已用 ' + q.used.toLocaleString('zh-CN') + ' · 预留 ' + q.reserved.toLocaleString('zh-CN') +
+        ' · 可用 ' + q.remaining.toLocaleString('zh-CN') + ' token' + (q.incomplete ? '（部分用量未完整上报）' : '');
+      panel.append(summary, form);
+      return [node('span', usage, 'update-meta'), panel];
+    }
+
+    function renderAdminUsers(users, presets) {
+      const next = document.querySelector('#adminNewQuota');
+      next.hidden = document.querySelector('#adminQuotaHelp').hidden = !presets;
+      if (presets && !newUserQuota) newUserQuota = quotaPicker(next, presets);
+      if (!presets) {
+        next.replaceChildren();
+        newUserQuota = null;
+      }
       adminUserList.replaceChildren(...users.map(item => {
         const row = node('div', '', 'item-row');
         const head = node('div', '', 'item-row-head');
@@ -3175,6 +3285,7 @@
         actions.append(actionButton(item.enabled ? '禁用' : '启用', button => toggleUser(item, button), item.enabled));
         head.append(actions);
         row.append(head, node('span', item.note || '无备注', 'update-meta'));
+        if (item.quota) row.append(...adminQuotaEditor(item));
         return row;
       }));
     }
@@ -3274,7 +3385,7 @@
     async function refreshAdminUsers() {
       const data = await (await apiFetch('/api/admin/users')).json();
       if (!canAccessModules) return;
-      renderAdminUsers(data.users || []);
+      renderAdminUsers(data.users || [], data.presets);
     }
 
     async function deleteAccount(item, button) {
@@ -3487,9 +3598,27 @@
       state.model = selected.id;
     }
 
+    const quotaLevels = { low: '低档', medium: '中档', high: '高档', custom: '自定义' };
+    function quotaLevel({ presets, limit }) {
+      return ['low', 'medium', 'high'].find(level => presets[level] === limit) || 'custom';
+    }
+
+    function workbenchQuotaView(quota) {
+      const { limit, used, reserved, remaining, resets_at } = quota;
+      const percent = limit ? Math.min(100, Math.max(0, remaining * 100 / limit)) : 0;
+      const label = !limit ? '已暂停' : percent > 0 && percent < 1 ? '<1%' : Math.floor(percent) + '%';
+      const reset = new Date(resets_at).toLocaleDateString('zh-CN', {
+        timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric'
+      }) + ' 00:00';
+      const notice = remaining ? '' : !limit ? '工作台发送权限已暂停，请联系管理员调整额度。'
+        : reserved && used < limit ? '剩余额度已为当前任务预留，请等任务结束后再发送。'
+        : '本周额度已用完，' + reset + '（北京时间）重置。';
+      return { percent, label, reset, notice, level: quotaLevels[quotaLevel(quota)] };
+    }
+
     function workbenchCanSend(state, draft) {
       return Boolean(state.status?.online && !state.checking && !state.posting && !state.deleting &&
-        !workbenchModelChoice(state).error &&
+        state.status.quota?.remaining !== 0 && !workbenchModelChoice(state).error &&
         (!state.id || (state.detail && state.detail.thread.status !== 'processing')) &&
         (draft.text.trim() || draft.files.length));
     }
@@ -3822,6 +3951,7 @@
         el('ApplyEdit').disabled = el('CancelEdit').disabled = false;
         el('EditName').value = el('Search').value = '';
         el('SearchBox').hidden = el('Account').hidden = true;
+        renderQuota(null);
         el('SearchButton').setAttribute('aria-expanded', 'false');
         for (const id of ['Pinned','Projects','MenuItems','EditError','MoveTo','Name','Avatar']) el(id).replaceChildren();
         document.body.classList.remove('wb-checking');
@@ -4085,8 +4215,9 @@
         picker.disabled = el('Add').disabled = Boolean(!status?.extensions || posting);
         el('Options').disabled = Boolean(posting || !status?.extensions || status.catalog?.length === 0);
         for (const button of el('Drafts').querySelectorAll('.wb-remove')) button.disabled = Boolean(posting);
-        const retry = transcript.querySelector('.wb-retry');
-        if (retry) retry.disabled = Boolean(!status?.online || posting || deleting || workbenchModelChoice(state).error || detail?.thread.status === 'processing');
+        const retry = transcript.querySelector('.wb-retry, [data-regenerate]');
+        if (retry) retry.disabled = Boolean(!status?.online || status.quota?.remaining === 0 || state.checking ||
+          posting || deleting || workbenchModelChoice(state).error || detail?.thread.status === 'processing');
       }
 
       function resizeInput() {
@@ -4218,8 +4349,37 @@
         input.focus();
       }
 
+      function renderQuota(quota) {
+        const box = el('Quota');
+        box.hidden = !quota;
+        if (!quota) {
+          box.open = false;
+          el('QuotaNotice').hidden = el('QuotaMissing').hidden = true;
+          el('QuotaBar').style.width = '';
+          box.removeAttribute('data-low');
+          for (const key of ['Title','Limit','Used','Reserved','Remaining','Percent','Reset','Notice']) {
+            el('Quota' + key).textContent = '';
+          }
+          return;
+        }
+        const { percent, label, reset, notice, level } = workbenchQuotaView(quota);
+        box.toggleAttribute('data-low', percent <= 10);
+        el('QuotaBar').style.width = percent + '%';
+        el('QuotaPercent').textContent = label;
+        el('QuotaTitle').textContent = level + ' · 每周 token';
+        el('QuotaLimit').textContent = quota.limit.toLocaleString('zh-CN');
+        el('QuotaUsed').textContent = quota.used.toLocaleString('zh-CN');
+        el('QuotaReserved').textContent = quota.reserved.toLocaleString('zh-CN');
+        el('QuotaRemaining').textContent = quota.remaining.toLocaleString('zh-CN');
+        el('QuotaReset').textContent = '下次重置　' + reset;
+        el('QuotaMissing').hidden = !quota.incomplete;
+        if (el('QuotaNotice').textContent !== notice) el('QuotaNotice').textContent = notice;
+        el('QuotaNotice').hidden = !notice;
+      }
+
       function renderAccount() {
         if (!state?.status?.user_id) return;
+        renderQuota(state.status.quota);
         const name = workbenchAccountLabel(state.status);
         el('Name').textContent = name;
         el('Avatar').textContent = Array.from(name)[0].toUpperCase();
@@ -4700,6 +4860,7 @@
         function option(label, fn) {
           const opt = node('button', label);
           opt.type = 'button';
+          if (fn === retryMessage) opt.setAttribute('data-regenerate', '');
           opt.addEventListener('click', () => {
             if (owner !== state || state.posting) return;
             extra.hidden = true;
@@ -5150,6 +5311,7 @@
       }
 
       function retryMessage() {
+        if (state?.status?.quota?.remaining === 0) return;
         if (draft().text || draft().files.length) {
           notice('输入框已有草稿，请先发送或清空草稿。');
           input.focus();
@@ -5344,6 +5506,20 @@
         if (query) el('ListNote').textContent = '正在搜索…';
         state.searchTimer = setTimeout(() => loadHistory(), 200);
       });
+      const quotaBox = el('Quota');
+      quotaBox.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && quotaBox.open) {
+          event.preventDefault();
+          quotaBox.open = false;
+          quotaBox.querySelector('summary').focus();
+        }
+      });
+      document.addEventListener('pointerdown', event => {
+        if (quotaBox.open && !quotaBox.contains(event.target)) quotaBox.open = false;
+      });
+      document.addEventListener('focusin', event => {
+        if (quotaBox.open && !quotaBox.contains(event.target)) quotaBox.open = false;
+      });
       el('Account').addEventListener('click', event => openMenu(event.currentTarget, [], 'account'));
       el('CreateProject').addEventListener('click', () => editItem('project'));
       el('CancelEdit').addEventListener('click', () => el('Edit').close());
@@ -5366,7 +5542,10 @@
         drawer.showModal();
         loadHistory();
       });
-      drawer.addEventListener('close', () => { drawer.inert = !drawer.open; });
+      drawer.addEventListener('close', () => {
+        drawer.inert = !drawer.open;
+        quotaBox.open = false;
+      });
       mobile.addEventListener('change', () => {
         setSidebar();
         // Leave the history inside the closing drawer until desktop needs it.
@@ -5502,6 +5681,8 @@
       networkBudget = { limit: 180, actual: 0, reserved: 0, remaining: 180 };
       isAdmin = false;
       adminUsers.hidden = true;
+      newUserQuota = null;
+      document.querySelector('#adminNewQuota').replaceChildren();
       for (const list of [profileGrid, updatesList, adminUserList, accountList, searchList]) list.replaceChildren();
       for (const form of document.querySelectorAll('#uploadForm, #adminUserForm, #accountForm, #searchForm')) form.reset();
       await showLogin();
@@ -5625,9 +5806,12 @@
       const phone = document.querySelector('#adminPhoneInput');
       const note = document.querySelector('#adminNoteInput');
       try {
-        await apiFetch('/api/admin/users', jsonRequest('POST', { phone: phone.value, note: note.value }));
+        const data = { phone: phone.value, note: note.value };
+        if (newUserQuota) data.weekly_tokens = newUserQuota();
+        await apiFetch('/api/admin/users', jsonRequest('POST', data));
         phone.value = '';
         note.value = '';
+        newUserQuota = null;
         await refreshAdminUsers();
         showMessage(adminMessage, '白名单用户已添加。', 'success');
       } catch (error) { showMessage(adminMessage, error.message, 'error'); }

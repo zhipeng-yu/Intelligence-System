@@ -15,6 +15,7 @@ from .workbench_execution import (
     Cancelled, TaskError, clean_environment, communicate, contain_windows_process, helper,
 )
 from .workbench_models import EFFORT_ID, MODEL_ID, exchange
+from .workbench_usage import Usage
 
 
 FAIL = "原生工具没有完成，无法确认结果。请检查当前模型、档位或服务状态。"
@@ -142,8 +143,10 @@ def _references(cwd, images):
     return paths
 
 
-def _response(child, prompt, kind, generated):
+def _response(child, prompt, kind, generated, usage=None):
     """Accept one fresh CLI thread and only the requested kind of tool."""
+    usage = usage or Usage()
+    meter = usage.begin()
     child.stdin.write(prompt.encode("utf-8"))
     child.stdin.close()
     pending = set()
@@ -188,8 +191,14 @@ def _response(child, prompt, kind, generated):
             else:
                 pending.remove(key)
                 completed += 1
+                if kind == "image":
+                    usage.image()
         elif state == "turn" and name == "turn.completed" and not pending:
+            usage.native(meter, event.get("usage"))
             state = "finished"
+        elif state == "turn" and name == "turn.failed":
+            usage.native(meter, event.get("usage"))
+            raise ValueError
         else:
             raise ValueError
     if state != "finished" or child.wait(timeout=2) != 0 or not completed:
@@ -250,7 +259,7 @@ class _Generated:
             self.folder.rmdir()
 
 
-def run(root: Path, model: str, effort: str, kind: str, prompt: str, images: list[str], cancelled) -> dict:
+def run(root: Path, model: str, effort: str, kind: str, prompt: str, images: list[str], cancelled, usage=None) -> dict:
     """No API key or website secret. Auth stays inside the signed CLI."""
     from .workbench_desktop import cli_environment, installed_cli
     if cancelled():
@@ -275,7 +284,7 @@ def run(root: Path, model: str, effort: str, kind: str, prompt: str, images: lis
             generated = _Generated(home)
             try:
                 result = exchange(command, cwd, env, cancelled, 12 * 60,
-                                  lambda child: _response(child, prompt, kind, generated),
+                                  lambda child: _response(child, prompt, kind, generated, usage),
                                   contain=contain_windows_process)
                 if kind == "image":
                     result["path"] = generated.collect(root, cancelled)
