@@ -194,7 +194,7 @@ class Protocol(unittest.TestCase):
         self.assertIn("error", self.response())
         self.rpc.poll_question.assert_not_called()
 
-    def simulate(self, events, usage=None, baseline=0, images=None):
+    def simulate(self, events, usage=None, baseline=0, images=None, agents=None):
         usage = usage or Usage()
         def event(method, **data):
             return dict(method=method, params={"threadId": self.tid, "turnId": self.turn, **data})
@@ -203,7 +203,7 @@ class Protocol(unittest.TestCase):
         self.rpc.read = Mock(side_effect=data)
         self.rpc.call = Mock(side_effect=[dict(turn=dict(id=self.turn)), *(images or [])])
         return self.rpc.run(self.tid, dict(cwd="work"), [], "gpt-6.2-sol", "medium", baseline,
-                            usage, None, None, {}, lambda: None)
+                            usage, None, None, agents or {}, lambda: None)
 
     def test_cumulative_cost_missing_moderated_and_quota(self):
         tokens = ("thread/tokenUsage/updated", dict(tokenUsage=dict(total=dict(totalTokens=155))))
@@ -220,6 +220,33 @@ class Protocol(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.simulate([tokens, ("item/completed", dict(item=dict(type="agentMessage", id="a",
                 moderation={"display": {"mode": "hide"}}, text="hidden")))])
+
+    def test_parallel_children_apply_their_own_model_to_resumed_deltas(self):
+        first, second, turn = uid(), uid(), uid()
+        def started(child):
+            return ("turn/started", dict(threadId=child, turn=dict(id=turn)))
+        def tokens(child, count):
+            return ("thread/tokenUsage/updated", dict(threadId=child, turnId=turn,
+                                                     tokenUsage=dict(total=dict(totalTokens=count))))
+        def done(child):
+            return ("turn/completed", dict(threadId=child, turn=dict(id=turn, status="completed")))
+        usage = Usage("gpt-6.2-sol", {"gpt-6.2-sol": 100, "gpt-6.3-astra": 400, "gpt-6-luna": 5})
+        agents = {first: 80, second: 90}
+        def info(child, model):
+            return dict(thread=dict(id=child, parentThreadId=self.tid, sessionId=self.tid,
+                                    environments=[dict(cwd="work")], model=model))
+        self.simulate([started(first), started(second), tokens(first, 82), tokens(second, 93),
+                       tokens(first, 82), done(second), done(first),
+                       ("thread/tokenUsage/updated", dict(tokenUsage=dict(total=dict(totalTokens=107))))],
+                      usage, 100, [info(first, "gpt-6.3-astra"), info(second, "gpt-6-luna")], agents)
+        self.assertEqual(agents, {first: 82, second: 93})
+        self.assertEqual(usage.snapshot(), dict(tokens=12, complete=True, images=0,
+                                                other_models={"gpt-6.3-astra": 2, "gpt-6-luna": 3}))
+        usage.budget(1516)
+        self.assertFalse(usage.exhausted())
+        usage.budget(1515)
+        self.assertFalse(self.rpc.healthy())
+        self.assertEqual(str(self.rpc.failure), QUOTA)
 
     def test_image_indirection_and_failed_revision(self):
         image = dict(type="imageGeneration", status="completed", id="a", fileId="file_1")
@@ -259,7 +286,7 @@ class Chat:
     def binding(self):
         return json.loads((self.executor.states / (self.scope + ".json")).read_bytes())
 
-    def submit(self, text, *, cancelled=lambda: False, **kwargs):
+    def submit(self, text, *, model="gpt-6.2-sol", cancelled=lambda: False, **kwargs):
         job_id = uid()
         self.rows.append(dict(id=job_id + "-user", role="user", content=text, files=[]))
         latest = self.rows[-24:]
@@ -274,7 +301,7 @@ class Chat:
             (task / "out").mkdir()
             result = self.executor.execute(
                 task, [dict(m, files=[]) for m in latest], cancelled,
-                model="gpt-6.2-sol", effort="medium", history=history, usage=self.usage,
+                model=model, effort="medium", history=history, usage=self.usage,
                 progress=lambda text, stage: self.stream.append(text),
                 job=job, verify=lambda: None, check=lambda entry: dict(keep=[entry["job_id"]]), **kwargs)
             files = []
@@ -326,6 +353,21 @@ class SignedServers(unittest.TestCase):
             with self.assertRaisesRegex(TaskError, QUOTA):
                 chat.submit("test", poll_question=poll)
             self.assertEqual(calls, [1])
+
+    def test_resume_changes_model_and_counts_only_new_tokens(self):
+        seen = []
+        def respond(req):
+            seen.append(req["model"])
+            return answer("fixed")
+
+        with fixture(respond) as executor:
+            chat = Chat(executor)
+            executor.catalog.append(dict(id="gpt-6.3-astra", efforts=["medium"]))
+            for i, model in enumerate(["gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.2-sol"], 1):
+                chat.submit("test", model=model)
+                self.assertEqual(chat.usage.snapshot()["tokens"], 150)
+                self.assertEqual(chat.binding()["total"], 150 * i)
+            self.assertEqual(seen, ["gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.2-sol"])
 
     def test_parent_child_isolation_and_metering(self):
         seen = []

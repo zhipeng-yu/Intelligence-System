@@ -49,6 +49,7 @@ class Rpc:
         self.last_event = time.monotonic()
         self.probing = False
         self.usage = None
+        self.final_received = False
         self.failure = None
         self.call("initialize", clientInfo={"name": "ledu_workbench", "version": "2.0.0"},
                   capabilities={"experimentalApi": True})
@@ -62,6 +63,11 @@ class Rpc:
         """
         if self.finished.is_set():
             return True
+        # Another chat can consume the balance while this thread is quiet.
+        # Keep the final receipt and delivery if the answer has already arrived.
+        if self.usage and not self.final_received and self.usage.exhausted():
+            self.failure = TaskError(QUOTA)
+            return False
         if self.child.poll() is not None:
             return False
         silence = time.monotonic() - self.last_event
@@ -311,9 +317,10 @@ class Rpc:
         meters = {tid: usage.begin()}
         before = {tid: baseline, **agents}
         totals = before.copy()
+        models = {tid: model}
         live = {}
 
-        def register_child(child):
+        def register_child(child, selected=None):
             if child in meters:
                 return
             info = self.call("thread/read", threadId=identifier(child), includeTurns=False)["thread"]
@@ -321,6 +328,7 @@ class Rpc:
                     or info["sessionId"] != tid or info["environments"] != [env]):
                 raise ValueError
             meters[child] = usage.begin()
+            models[child] = info.get("model") or selected or model
             if child not in agents:
                 agents[child] = totals[child] = before[child] = 0
                 checkpoint()
@@ -354,7 +362,9 @@ class Rpc:
                 if (settings["environments"] != [env] or main and (settings["model"] != model
                         or effort != "default" and settings["effort"] != effort)):
                     raise ValueError
+                models[sender] = settings["model"]
             if not main and method == "turn/started":
+                models[sender] = data["turn"].get("model") or models[sender]
                 live[sender] = identifier(data["turn"]["id"])
                 usage.begin(meters[sender])
             if method == "turn/completed":
@@ -385,7 +395,7 @@ class Rpc:
                 totals[sender] = count
                 if not main:
                     agents[sender] = count
-                usage.record(meters[sender], count - before[sender])
+                usage.record(meters[sender], count - before[sender], models[sender])
                 if usage.exhausted() and final is None:
                     raise TaskError(QUOTA)
             elif method == "item/agentMessage/delta":
@@ -398,10 +408,10 @@ class Rpc:
                 kind, key = item["type"], item["id"]
                 opening = method == "item/started"
                 if kind == "subAgentActivity" and item["kind"] == "started":
-                    register_child(item["agentThreadId"])
+                    register_child(item["agentThreadId"], item.get("model"))
                 elif kind == "collabAgentToolCall" and item["tool"] == "spawnAgent":
                     for child in item["receiverThreadIds"]:
-                        register_child(child)
+                        register_child(child, item.get("model"))
                 if main and kind == "agentMessage":
                     moderation = item.get("moderation") or {}
                     if moderation.get("moderated") or (moderation.get("display") or {}).get("mode") in ("hide", "block"):
@@ -416,6 +426,7 @@ class Rpc:
                         if final is not None or len(item["text"]) > 60000:
                             raise ValueError
                         final = item["text"]
+                        self.final_received = True
                 elif kind in STAGES:
                     if opening:
                         timings[key] = time.monotonic()

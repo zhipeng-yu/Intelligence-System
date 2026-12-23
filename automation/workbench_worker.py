@@ -499,6 +499,7 @@ class Site:
         if ready:
             if self.desktop or self.demo:
                 data["metered"] = True
+                data["points"] = True
             data["catalog"] = catalog or []
             # Older Pages validates parallel before ignoring unknown fields.
             data["parallel"] = min(self.max_parallel, 4)
@@ -579,7 +580,8 @@ class Lease:
         self.started = self.renewed = time.monotonic()
         self.renew_lock = threading.Lock()
         self.progress = None
-        self.usage = Usage()
+        self.usage = Usage(job.get("model"), job.get("point_rates"))
+        self.points = bool(job.get("point_rates"))
         self.sequence = next(_SEQUENCE)
         self.lost = threading.Event()
         self.batch_failed = threading.Event()
@@ -619,7 +621,11 @@ class Lease:
             raise Cancelled
         started = time.monotonic()
         usage = self.usage.snapshot()
-        reply = site.post("renew", {**self.ticket, "usage": usage} if usage["tokens"] else self.ticket)
+        payload = {**self.ticket, "points": True} if self.points else self.ticket
+        reply = site.post("renew", {**payload, "usage": usage} if usage["tokens"] else payload)
+        if self.points and (not isinstance(reply, dict) or type(reply.get("point_budget")) is not int
+                            or not 0 <= reply["point_budget"] <= 100_000_000_000):
+            raise Unavailable
         # A delayed heartbeat must not overwrite a newer budget obtained
         # just before answering a question. Never hold the lock across I/O.
         with self.renew_lock:
@@ -627,7 +633,7 @@ class Lease:
                 raise Cancelled
             if started >= self.renewed:
                 if isinstance(reply, dict):
-                    self.usage.budget(reply.get("token_budget"))
+                    self.usage.budget(reply.get("point_budget" if self.points else "token_budget"), started)
                 self.renewed = started
 
 
@@ -640,6 +646,7 @@ class Progress:
         self.closed = threading.Event()
         self.snapshot = None
         self.lock = threading.Lock()
+        self.lease.usage.on_change = self.changed.set
         try:
             threading.Thread(target=self._send, daemon=True).start()
         except RuntimeError:
@@ -670,12 +677,11 @@ class Progress:
             with self.lock:
                 self.changed.clear()
                 snapshot = self.snapshot
-            if snapshot is None:
-                return
-            text, stage = snapshot
+            text, stage = snapshot or ("", "正在处理")
             data = text[:60000].replace("\x00", "�").encode("utf-16-le", "replace")
             text = data[:120000].decode("utf-16-le", "ignore")
-            if sent == (text, stage):
+            usage = self.lease.usage.snapshot()
+            if sent == (text, stage) and usage["tokens"] <= last_usage:
                 continue
             if self.closed.is_set() or self.lease.cancelled():
                 return
@@ -683,10 +689,12 @@ class Progress:
             next_at = time.monotonic() + PROGRESS_INTERVAL
             try:
                 payload = {**self.lease.ticket, "revision": revision, "stage": stage, "text": text}
-                usage = self.lease.usage.snapshot()
                 if usage["tokens"] > last_usage:
                     payload["usage"] = usage
-                self.site.post("progress", payload)
+                started = time.monotonic()
+                reply = self.site.post("progress", payload)
+                if isinstance(reply, dict) and self.lease.points:
+                    self.lease.usage.budget(reply.get("point_budget"), started)
                 last_usage = usage["tokens"]
                 sent = text, stage
             except Rejected:

@@ -26,11 +26,12 @@ test('workbench citations show the source domain and do not send a referrer', ()
 
 test('reply label takes its model and effort from the submitted message', () => {
   const start=html.indexOf("if (message.model && message.model !== 'default')");
-  const code=html.slice(start,html.indexOf('bar.append(status, extra)',start));
+  const code=html.slice(html.indexOf('function workbenchModelLabel('),html.indexOf('function chooseWorkbenchModel('))
+    + html.slice(start,html.indexOf('bar.append(status, extra)',start));
   const received=[];
-  const env={message:{model:'gpt-6.3-astra',effort:'ultra'},
-    state:{model:'other',effort:'low',status:{catalog:[{id:'gpt-6.3-astra',name:'GPT-6.3-Astra'}]}},
+  const env={message:{model:'gpt-6.3-astra',effort:'ultra',multiplier:1},
+    state:{model:'other',effort:'low',status:{catalog:[{id:'gpt-6.3-astra',name:'GPT-6.3 Astra',multiplier:4}]}},
     bar:{append:el=>received.push(el.text)}, node:(_,text)=>({text}), workbenchEffortLabel:e=>e==='ultra'?'Ultra':'低'};
   runInNewContext(code,env);
-  assert.deepEqual(received,['GPT-6.3-Astra · Ultra']);
+  assert.deepEqual(received,['GPT-6.3 Astra 1X · Ultra']);
 });

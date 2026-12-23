@@ -17,7 +17,7 @@ const quota = {
   resets_at: '2026-12-27T16:00:00.000Z', incomplete: false
 };
 
-test('the weekly meter uses available tokens, keeps small balances visible and formats Monday in Beijing', () => {
+test('the weekly meter uses available points, keeps small balances visible and formats Monday in Beijing', () => {
   const ui = {};
   runInNewContext(helpers, ui);
   const view = ui.workbenchQuotaView(quota);
@@ -179,7 +179,7 @@ test('batch posts only on confirmation, masks numbers, skips conflicts and verif
   assert.equal(posts.length, 0);
   assert.equal(Input.value, '');
   assert.match(Message.textContent, /共 3 人/);
-  assert.match(Preview.children[0].textContent, /合成老师.*尾号 0000.*高档 99,999 token/);
+  assert.match(Preview.children[0].textContent, /合成老师.*尾号 0000.*高档 99,999 点/);
   assert.doesNotMatch(JSON.stringify(Preview.children), /\d{11}/);
   const submit = Confirm.click();
   await Confirm.click();

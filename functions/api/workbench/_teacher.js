@@ -1,6 +1,7 @@
 import { json } from '../../_shared.js';
 import { EXTENSIONS } from './_files.js';
 import { upload } from './_uploads.js';
+import { rates, SCALE } from './_pricing.js';
 import { exhausted, quota } from './_quota.js';
 import { missingQuestionsTable, teacherAnswer } from './_questions.js';
 import {
@@ -190,6 +191,8 @@ async function accept({ request, env }, userId) {
   const selection = resolveSelection(available, form.get('model') ?? 'default', form.get('effort') ?? 'default');
   if (!selection || form.getAll('model').length > 1 || form.getAll('effort').length > 1) return invalidSelection();
   const { model, effort } = selection;
+  const rate = Object.hasOwn(rates, model) ? rates[model] : available.demo ? SCALE : null;
+  if (!rate) return invalidSelection();
   const options = turnOptions(form);
   if (options === null) return bad('本轮教学偏好或工具设置无效。');
   const threadId = existing || crypto.randomUUID();
@@ -209,8 +212,9 @@ async function accept({ request, env }, userId) {
       const commands = [];
       if (!existing) commands.push(statement(db,
         'INSERT INTO workbench_threads(id,user_id,title,project_id) VALUES(?1,?2,?3,?4)', threadId, userId, title, projectId));
-      commands.push(statement(db, `INSERT INTO workbench_jobs(id,thread_id,user_id,request_id,content,created_ms,updated_ms,status,model,effort)
-        VALUES(?1,?2,?3,?4,?5,?6,?6,'queued',?7,?8)`, jobId, threadId, userId, requestId, text, now, model, effort));
+      commands.push(statement(db, `INSERT INTO workbench_jobs(id,thread_id,user_id,request_id,content,created_ms,updated_ms,status,model,effort${budget ? ',point_rate' : ''})
+        VALUES(?1,?2,?3,?4,?5,?6,?6,'queued',?7,?8${budget ? ',?9' : ''})`,
+        jobId, threadId, userId, requestId, text, now, model, effort, ...(budget ? [rate] : [])));
       if (options) commands.push(statement(db,
         'UPDATE workbench_jobs SET turn_options=?1 WHERE id=?2 AND user_id=?3', options, jobId, userId));
       return commands;

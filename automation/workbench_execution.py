@@ -276,10 +276,13 @@ class Demo:
     demo = True
     # Fixed, synthetic choices for the loopback UI. No profile or CLI access.
     catalog = [
-        {"id": "demo-astra", "name": "GPT-6.3 Astra（演示）", "is_default": True,
-         "efforts": ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"], "default_effort": "low"},
-        {"id": "demo-light", "name": "轻量模型（演示）", "is_default": False,
-         "efforts": ["low", "medium"], "default_effort": "medium"},
+        {"id": name.lower().replace(" ", "-"), "name": name,
+         "is_default": name == "GPT-6.2 Sol", "default_effort": effort,
+         "efforts": ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"][:levels]}
+        for name, effort, levels in (
+            ("GPT-6.3 Astra", "medium", 7), ("GPT-6.2 Astra", "low", 6), ("GPT-6.2 Sol", "medium", 6),
+            ("GPT-6.1 Terra", "low", 6), ("GPT-6.1 Sol", "low", 6), ("GPT-6 Astra", "medium", 6),
+            ("GPT-6 Sol", "medium", 6), ("GPT-6 Luna", "medium", 5), ("GPT-5.6 Luna", "medium", 5))
     ]
 
     def available(self):

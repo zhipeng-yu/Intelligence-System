@@ -60,9 +60,10 @@ db.sql.exec(readFileSync(new URL('../migrations/0020_workbench_token_quota.sql',
 db.sql.exec(readFileSync(new URL('../migrations/0021_workbench_fixed_quotas.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0022_workbench_weekly_limits.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0024_workbench_questions.sql', import.meta.url), 'utf8'));
+db.sql.exec(readFileSync(new URL('../migrations/0026_workbench_points.sql', import.meta.url), 'utf8'));
 if (workbenchDemo && process.argv.includes('--quota-partial')) {
-  db.sql.exec(`INSERT INTO workbench_token_weeks(user_id,week,used,incomplete)
-    VALUES('u0',(unixepoch()-316800)/604800,2500000,1)`);
+  db.sql.exec(`INSERT INTO workbench_token_weeks(user_id,week,used,point_units,incomplete)
+    VALUES('u0',(unixepoch()-316800)/604800,2500000,250000012,1)`);
 }
 const quotaAdmin = workbenchDemo && process.argv.includes('--quota-admin');
 if (quotaAdmin) {

@@ -96,6 +96,42 @@ class WorkbenchUsage(unittest.TestCase):
             usage.record(usage.begin(), raw)
             self.assertEqual(usage.snapshot(), dict(tokens=0, complete=False, images=0))
 
+    def test_model_rates_apply_only_to_new_tokens_even_on_resumed_children(self):
+        meter = Usage("sol", {"sol": 100, "astra": 400, "luna": 5})
+        parent, child = meter.begin(), meter.begin()
+        meter.budget(615, 12)
+        meter.record(parent, 2)
+        meter.record(child, 1, "astra")
+        meter.record(child, 1, "astra")
+        meter.begin(child)
+        meter.record(child, 3, "luna")
+        self.assertFalse(meter.exhausted())
+        meter.record(child, 4, "luna")
+        meter.budget(1000, 11)
+        self.assertTrue(meter.exhausted())
+        self.assertEqual(meter.snapshot(), dict(tokens=6, images=0, complete=True,
+                                               other_models={"astra": 1, "luna": 3}))
+        with self.assertRaises(ValueError):
+            meter.record(child, 5, "unknown")
+        self.assertFalse(meter.snapshot()["complete"])
+
+    def test_silent_receipt_triggers_progress_and_updates_point_budget(self):
+        lease = worker.Lease(dict(task(), model="luna", point_rates={"luna": 5}), threading.Event())
+        site = Mock()
+        site.post.return_value = {"ok": True, "point_budget": 15}
+        exhausted = threading.Event()
+        budget = lease.usage.budget
+        def received(*args):
+            budget(*args)
+            exhausted.set()
+        lease.usage.budget = received
+        progress = worker.Progress(site, lease)
+        self.addCleanup(progress.close)
+        lease.usage.record(lease.usage.begin(), 3)
+        self.assertTrue(exhausted.wait(3))
+        self.assertTrue(lease.usage.exhausted())
+        self.assertEqual(site.post.call_args.args[1]["usage"]["tokens"], 3)
+
     def test_lease_renewal_carries_cumulative_usage_without_extra_polls(self):
         lease = worker.Lease(task(), threading.Event())
         site = Mock()

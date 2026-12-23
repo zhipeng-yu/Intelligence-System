@@ -1,3 +1,4 @@
+import { pricedCatalog, SCALE } from './_pricing.js';
 import { attachmentDisposition, json } from '../../_shared.js';
 import { DIRECT_BYTES, MAX_BYTES, validateFile } from './_files.js';
 
@@ -24,7 +25,9 @@ export async function service(env, { worker = false } = {}) {
   if (!state || state.demo !== Number(demo)) return { online: false, demo, models: [], catalog: null };
   const online = Boolean(state.ready && state.seen_ms > Date.now() - 20000);
   if (worker) return { online, parallel: state.parallel ?? 2 };
-  return { online, demo, models: JSON.parse(state.models), catalog: JSON.parse(state.catalog) };
+  const catalog = pricedCatalog(JSON.parse(state.catalog), demo);
+  return { online: online && (demo || catalog.some(item => item.is_default)), demo,
+    models: catalog?.map(item => item.id) ?? JSON.parse(state.models), catalog };
 }
 
 // A lost execution may already have consumed model time. Never enqueue it again automatically.
@@ -227,9 +230,13 @@ export async function download(env, file, { preview = false, workerRequest = nul
 }
 
 export async function history(db, threadId, cursor, count, worker = false) {
-  const { results: rows } = await statement(db, `SELECT seq,id,request_id,content,created_ms,updated_ms,reply,model,effort,feedback
+  const read = extra => statement(db, `SELECT seq,id,request_id,content,created_ms,updated_ms,reply,model,effort,feedback${extra}
     FROM workbench_jobs WHERE thread_id=?1 AND seq<?2 ORDER BY seq DESC LIMIT ?3`,
     threadId, cursor, count + 1).all();
+  const { results: rows } = await read(worker ? '' : ',point_rate').catch(error => {
+    if (!/no such column: point_rate\b/i.test(String(error))) throw error;
+    return read(''); // unmetered local fixtures
+  });
   const more = rows.length > count;
   if (more) rows.pop();
   const messages = [];
@@ -252,7 +259,8 @@ export async function history(db, threadId, cursor, count, worker = false) {
     const push = (row, role, content, time) => {
       const message = { id: row.id + '-' + role, role, content, files: grouped.get(row.id + role) || [] };
       if (!worker) Object.assign(message, { request_id: row.request_id, created_at: iso(time),
-        model: row.model, effort: row.effort, ...(role === 'assistant' && { feedback: row.feedback }) });
+        model: row.model, effort: row.effort, ...(row.point_rate && { multiplier: row.point_rate / SCALE }),
+        ...(role === 'assistant' && { feedback: row.feedback }) });
       messages.push(message);
     };
     for (const row of [...rows].reverse()) {

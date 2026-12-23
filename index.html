@@ -849,7 +849,9 @@
       .wb-icon { width: 40px; height: 40px; }
       #wbLimit { font-size: 11px; }
       .wb-tools { gap: 1px; }
-      #wbOptions { font-size: 12px; padding: 0 4px; }
+      #wbForm .wb-tools { flex-wrap: wrap; }
+      #wbForm #wbInput { order: -1; flex: 0 0 100%; padding-inline: 10px; }
+      #wbOptions { margin-left: auto; max-width: calc(100% - 84px); font-size: 12px; padding: 0 4px; }
       .wb-reply-actions .wb-icon { width: 35px; height: 35px; }
       .wb-entry:not(.wb-user) .wb-file { padding: 8px 5px 8px 9px; }
       #wbInput { min-height: 36px; font-size: 16px; }
@@ -956,16 +958,16 @@
               <h3 id="wbQuotaTitle"></h3>
               <dl>
                 <dt>每周限额</dt><dd id="wbQuotaPercent"></dd>
-                <dt>可用额度</dt><dd><span id="wbQuotaRemaining"></span> token</dd>
+                <dt>可用额度</dt><dd><span id="wbQuotaRemaining"></span> 点</dd>
               </dl>
               <details id="wbQuotaDetails">
                 <summary>管理用量<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
                 <dl>
-                  <dt>每周额度</dt><dd id="wbQuotaLimit"></dd>
-                  <dt>已使用</dt><dd id="wbQuotaUsed"></dd>
+                  <dt>每周额度</dt><dd><span id="wbQuotaLimit"></span> 点</dd>
+                  <dt>已使用</dt><dd><span id="wbQuotaUsed"></span> 点</dd>
                 </dl>
                 <p id="wbQuotaReset"></p>
-                <p>每周一重置，余额不结转。所有任务共用本周额度，按实际用量扣减。</p>
+                <p>每周一重置，余额不结转。按本轮新增 Token 数乘以模型倍率扣点，1X 每个 Token 扣 1 点。</p>
                 <button type="button" id="wbQuotaAdmin" hidden>调整教师额度</button>
               </details>
             </div>
@@ -1051,7 +1053,7 @@
             <div class="admin-quota wide" id="adminNewQuota" hidden></div>
             <button class="primary-button wide" type="submit">添加白名单用户</button>
           </form>
-          <p class="notice" id="adminQuotaHelp" hidden>工作台按上报的 token 数统计。每周一北京时间 00:00 重置，余额不结转。调整额度会保留本周已用量，设为 0 可暂停发送。</p>
+          <p class="notice" id="adminQuotaHelp" hidden>工作台按本轮新增 Token 数乘以模型倍率扣点。每周一北京时间 00:00 重置，余额不结转。调整额度会保留本周已用量，设为 0 可暂停发送。</p>
           <details id="adminBatch" hidden>
             <summary>批量开通工作台</summary>
             <div class="form-field" id="adminBatchEntry">
@@ -3261,13 +3263,13 @@
       const label = node('label', 'AI 工作台每周额度');
       const select = node('select');
       for (const [id, name] of Object.entries(quotaLevels)) {
-        const option = node('option', id === 'custom' ? name : name + ' · ' + presets[id].toLocaleString('zh-CN') + ' token');
+        const option = node('option', id === 'custom' ? name : name + ' · ' + presets[id].toLocaleString('zh-CN') + ' 点');
         option.value = id;
         select.append(option);
       }
       select.value = quotaLevel({ presets, limit });
       label.append(select);
-      const custom = node('label', '自定义 token 数');
+      const custom = node('label', '自定义额度（点）');
       const input = node('input');
       Object.assign(input, { type: 'number', inputMode: 'numeric', min: '0', max: '1000000000', step: '1',
         required: true, value: String(limit) });
@@ -3286,7 +3288,7 @@
       const q = item.quota;
       const panel = node('details');
       const level = quotaLevels[quotaLevel(q)];
-      const label = level + ' · 每周 ' + q.limit.toLocaleString('zh-CN') + ' token';
+      const label = level + ' · 每周 ' + q.limit.toLocaleString('zh-CN') + ' 点';
       const summary = node('summary', label + '　调整额度');
       const form = node('form', '', 'admin-quota');
       form.setAttribute('aria-label', '调整尾号 ' + item.phone_last4 + ' 的工作台额度');
@@ -3299,7 +3301,7 @@
         if (!save.disabled) updateUser(item, { weekly_tokens: readLimit() }, save);
       });
       const usage = '已用 ' + q.used.toLocaleString('zh-CN') +
-        ' · 可用 ' + q.remaining.toLocaleString('zh-CN') + ' token' + (q.incomplete ? '（部分用量未完整上报）' : '');
+        ' 点 · 可用 ' + q.remaining.toLocaleString('zh-CN') + ' 点' + (q.incomplete ? '（部分用量未完整上报）' : '');
       panel.append(summary, form);
       return [node('span', usage, 'update-meta'), panel];
     }
@@ -3368,7 +3370,7 @@
         input.value = '';
         entry.hidden = check.hidden = true;
         preview.replaceChildren(...pending.map(row => node('li',
-          row.note + ' · 尾号 ' + row.tail + ' · ' + row.level + '档 ' + row.limit.toLocaleString('zh-CN') + ' token')));
+          row.note + ' · 尾号 ' + row.tail + ' · ' + row.level + '档 ' + row.limit.toLocaleString('zh-CN') + ' 点')));
         showMessage(message, '共 ' + pending.length + ' 人。请核对姓名、尾号和每周额度。');
         confirm.hidden = confirm.disabled = false;
       });
@@ -3725,6 +3727,10 @@
         : !selected ? '所选模型已不可用，请重新选择。'
         : !valid ? '所选推理强度已不可用，请重新选择。' : '';
       return { models, selected, level, error };
+    }
+
+    function workbenchModelLabel(model) {
+      return model.multiplier ? model.name + ' ' + model.multiplier + 'X' : model.name;
     }
 
     function chooseWorkbenchModel(state, selected) {
@@ -4210,7 +4216,7 @@
         }
         const modelGroup = section('模型');
         for (const model of models) {
-          option(modelGroup, 'model', model.id, model.name, model.is_default, () => {
+          option(modelGroup, 'model', model.id, workbenchModelLabel(model), model.is_default, () => {
             chooseWorkbenchModel(state, model);
             if (!model.efforts.length) closePopups(true);
             syncComposer('effort');
@@ -4245,7 +4251,8 @@
         // Resolve the initial defaults once. A later update must never silently
         // substitute a different model or effort for the teacher's next send.
         if (!error && state.status.online) chooseWorkbenchModel(state, selected);
-        const label = selected?.id === 'default' ? 'Codex' : selected?.name || (models.length ? '选择模型' : '暂无模型');
+        const label = selected?.id === 'default' ? 'Codex' : selected ? workbenchModelLabel(selected)
+          : models.length ? '选择模型' : '暂无模型';
         const strength = !selected?.efforts.length ? '' : error ? '选择强度' : workbenchEffortLabel(level);
         if (el('ModelLabel').textContent !== label || el('EffortLabel').textContent !== strength) {
           el('ModelLabel').textContent = label;
@@ -5008,7 +5015,8 @@
         });
         if (message.model && message.model !== 'default') {
           const model = state.status?.catalog?.find(item => item.id === message.model);
-          const label = model?.name || message.model.replace(/^gpt-/, 'GPT-');
+          const label = workbenchModelLabel({ name: model?.name || message.model.replace(/^gpt-/, 'GPT-'),
+            multiplier: message.multiplier ?? model?.multiplier });
           const effort = message.effort && message.effort !== 'default'
             ? ' · ' + workbenchEffortLabel(message.effort) : '';
           const origin = node('small', label + effort, 'wb-reply-model');

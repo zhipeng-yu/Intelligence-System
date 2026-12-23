@@ -6,6 +6,12 @@ import { onRequest } from '../functions/api/workbench/[[path]].js';
 import { onRequestGet, onRequestPost } from '../functions/api/admin/users/index.js';
 import { onRequestPatch } from '../functions/api/admin/users/[id].js';
 
+const expectedRates = {
+  'gpt-6.3-astra': 4, 'gpt-6.2-astra': 4, 'gpt-6.2-sol': 1, 'gpt-6.1-terra': 0.5,
+  'gpt-6.1-sol': 1, 'gpt-6-astra': 5, 'gpt-6-sol': 1, 'gpt-6-luna': 0.05, 'gpt-5.6-luna': 0.12
+};
+const catalog = Object.keys(expectedRates).map(id => ({ id, name: id, efforts: ['medium'],
+  default_effort: 'medium', is_default: id === 'gpt-6.2-sol' }));
 const uuid = () => crypto.randomUUID();
 const form = fields => {
   const result = new FormData();
@@ -50,7 +56,7 @@ async function setup(t, through = '9999') {
   const list = options => admin(undefined, { admin: onRequestGet, method: 'GET', ...options });
   const balance = async user => (await request('status', null, { user })).quota;
   const heartbeat = (metered = true) => request('worker/heartbeat', { ready: true, demo: false,
-    parallel: 4, max_parallel: 8, metered });
+    parallel: 4, max_parallel: 8, metered, points: true, catalog });
   const send = (fields = {}, expected = 202, user = 1) => request('messages',
     form({ request_id: uuid(), content: '练习', ...fields }), { expected, user });
   const claim = async () => (await request('worker/claim', { parallel: 8 })).job;
@@ -95,18 +101,16 @@ for (const [from, migration, old, nextTiers] of [
   ['0020', '0021_workbench_fixed_quotas.sql', { low:1820000, medium:7280000, high:18200000 }, previous],
   ['0021', '0022_workbench_weekly_limits.sql', previous, presets]
 ]) test(migration + ' updates only old tiers and preserves usage and active jobs', async t => {
-  const { adjust, list, balance, send, claim, finish, request, sql } = await setup(t, from);
-  assert.deepEqual((await list()).presets,old);
-  assert.equal((await balance()).limit,old.low);
-  for (const [id, limit] of Object.entries({u1:old.low,u2:old.medium,u3:old.high,u4:0,u5:7280001})) {
-    await adjust(limit,{ id });
+  // Seed legacy databases with their own SQL protocol, before point-aware Pages.
+  const { sql } = await setup(t, from);
+  const limit = id => sql.prepare("SELECT weekly_tokens FROM workbench_token_plans WHERE user_id=?").get(id).weekly_tokens;
+  assert.equal(limit('u0'),old.low);
+  for (const [id, amount] of Object.entries({u1:old.low,u2:old.medium,u3:old.high,u4:0,u5:7280001})) {
+    sql.prepare('INSERT INTO workbench_token_limits VALUES(?,?)').run(id,amount);
   }
-  await send();
-  await finish(await claim(),{ ...usage(555), images:1 });
-  await send();
-  const { id, lease } = await claim();
-  await request('worker/renew',{id,lease,usage:usage(41000)});
-  await send({},202,2);
+  seedOldTurn(sql, 'u1', 555, true);
+  const id = seedOldTurn(sql, 'u1', 41000, false);
+  seedOldTurn(sql, 'u2', 0, false);
   const snapshot = () => [
     sql.prepare('SELECT * FROM workbench_token_weeks ORDER BY user_id').all(),
     sql.prepare('SELECT job_id,user_id,week,tokens,images,incomplete FROM workbench_token_holds ORDER BY user_id').all()
@@ -114,25 +118,28 @@ for (const [from, migration, old, nextTiers] of [
   const before = snapshot();
   sql.exec(readFileSync(new URL(migration,dir),'utf8'));
   assert.deepEqual(snapshot(),before);
-  assert.deepEqual((await list()).presets,nextTiers);
-  for (const [user, limit] of [nextTiers.low,nextTiers.low,nextTiers.medium,nextTiers.high,0,7280001].entries()) {
-    const q = await balance(user);
-    assert.deepEqual(q.presets,nextTiers);
-    assert.equal(q.limit,limit);
+  for (const [user, amount] of [nextTiers.low,nextTiers.low,nextTiers.medium,nextTiers.high,0,7280001].entries()) {
+    assert.equal(limit('u'+user),amount);
   }
-  assert.equal((await balance()).remaining,nextTiers.low-555-41000);
-  assert.equal((await balance(2)).remaining,nextTiers.medium);
-  assert.equal((await request('worker/renew',{id,lease})).token_budget,nextTiers.low-555);
-  await finish({id,lease},usage(42000));
-  assert.equal((await balance()).used,42555);
-  const next = await claim();
-  await finish(next,usage(100));
-  assert.equal((await balance(2)).remaining,nextTiers.medium-100);
-  // After the one-time migration even an old tier amount is a valid custom limit.
-  await adjust(old.medium);
-  assert.equal((await balance()).limit,old.medium);
+  sql.prepare("UPDATE workbench_token_holds SET tokens=42000 WHERE job_id=?").run(id);
+  sql.prepare("UPDATE workbench_jobs SET status='completed',reply='ok' WHERE id=?").run(id);
+  assert.equal(sql.prepare("SELECT used FROM workbench_token_weeks WHERE user_id='u1'").get().used,42555);
   assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });
+
+function seedOldTurn(sql, user, tokens, done) {
+  const id = uuid();
+  sql.prepare("INSERT INTO workbench_threads(id,user_id,title) VALUES(?,?,'旧聊天')").run(id,user);
+  sql.prepare(`INSERT INTO workbench_jobs(id,thread_id,user_id,request_id,content,created_ms,updated_ms,status,model,effort)
+    VALUES(?,?,?,?,'练习',?,?,'queued','gpt-6-astra','medium')`).run(id,id,user,uuid(),Date.now(),Date.now());
+  if (tokens) {
+    sql.prepare(`UPDATE workbench_jobs SET status='running',started_ms=?,lease_until=?,lease_hash=? WHERE id=?`)
+      .run(Date.now(),Date.now()+90000,uuid(),id);
+    sql.prepare("UPDATE workbench_token_holds SET tokens=?,images=1,incomplete=0 WHERE job_id=?").run(tokens,id);
+    if (done) sql.prepare("UPDATE workbench_jobs SET status='completed',reply='ok' WHERE id=?").run(id);
+  }
+  return id;
+}
 
 test('server admits each request once, fences changes during upload and preserves other users', async t => {
   const { adjust, request, balance, send, claim, finish, remove, sql, env } = await setup(t);
@@ -172,9 +179,9 @@ test('parallel chats share the full week without any per-job reserve, and exhaus
   const other = await claim();
   assert.equal(other.thread_id,b.thread_id);
   const report = (job,tokens) => request('worker/renew',{id:job.id,lease:job.lease,usage:usage(tokens)});
-  assert.equal((await report(j,54000)).token_budget,72800);
-  assert.equal((await report(other,12000)).token_budget,18800);
-  assert.equal((await report(j,55000)).token_budget,60800);
+  assert.equal((await report(j,54000)).point_budget,7280000);
+  assert.equal((await report(other,12000)).point_budget,1880000);
+  assert.equal((await report(j,55000)).point_budget,6080000);
   assert.equal((await balance()).remaining,5800);
   assert.equal((await balance()).reserved,0);
   await report(other,17800);
@@ -187,7 +194,7 @@ test('parallel chats share the full week without any per-job reserve, and exhaus
   assert.equal((await balance()).used,80000);
   // Direct insert exercises the same atomic check used for competing submissions.
   assert.throws(()=>sql.prepare(`INSERT INTO workbench_jobs(id,thread_id,user_id,request_id,content,
-    created_ms,updated_ms,status) VALUES(?,?,'u1',?,'test',?,?,'queued')`)
+    created_ms,updated_ms,status,model,effort) VALUES(?,?,'u1',?,'test',?,?,'queued','gpt-6.2-sol','medium')`)
     .run(uuid(),a.thread_id,uuid(),Date.now(),Date.now()), /weekly quota exhausted/);
   await adjust(80001);
   const c = await send();
@@ -227,7 +234,7 @@ test('worker validates cumulative receipts, ignores stale or duplicate updates a
   for (const bad of [undefined,{},null,usage(-1),usage(0,false),usage(4.1),usage('4'),usage(1,null),
       {...usage(33),images:-1},{...usage(2),other:'abc'}]) await finish({id,lease},bad,400);
   await request('worker/renew',{id, lease, usage:usage(40000)},{key:false,expected:401});
-  assert.equal((await request('worker/renew',{id, lease, usage:usage(40000)})).token_budget,presets.low);
+  assert.equal((await request('worker/renew',{id, lease, usage:usage(40000)})).point_budget,presets.low*100);
   await request('worker/renew',{id, lease, usage:usage(12000)});
   assert.equal((await balance()).reserved,0);
   assert.equal((await balance()).used,40000);
@@ -265,4 +272,125 @@ test('deletion, disable and lease expiry release holds without erasing worker-re
   assert.equal(saved.incomplete,1);
   assert.equal(sql.prepare('SELECT count(*) n FROM workbench_token_holds').get().n,0);
   assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+test('0026 preserves allowances, legacy usage, files and history at 1X and rejects live cutovers', async t => {
+  const { sql, request, heartbeat, send, finish, claim, balance, remove, list } = await setup(t,'0024');
+  const migration = readFileSync(new URL('0026_workbench_points.sql',dir),'utf8');
+  for (const [i,limit] of [presets.low,presets.medium,presets.high,0,7280001].entries()) {
+    sql.prepare("INSERT INTO workbench_token_limits VALUES(?,?)").run('u'+(i+1),limit);
+  }
+  const old = seedOldTurn(sql, 'u1', 1234, true);
+  sql.prepare("INSERT INTO workbench_cleanup(object_key,due_ms,staging) VALUES('test',?,1)").run(Date.now()+60000);
+  sql.prepare(`INSERT INTO workbench_files(id,job_id,role,name,mime,size,object_key)
+    VALUES(?,?,'user','合成.txt','text/plain',4,'test')`).run(uuid(),old);
+  sql.exec("UPDATE workbench_token_weeks SET incomplete=1");
+  const queued = seedOldTurn(sql,'u2',0,false);
+  sql.exec("BEGIN");
+  assert.throws(()=>sql.exec(migration),/CHECK constraint failed/);
+  sql.exec("ROLLBACK");
+  sql.prepare("DELETE FROM workbench_threads WHERE id=?").run(queued);
+  const snapshot = () => ['users','workbench_token_limits','workbench_files','workbench_threads'].map(
+    table=>sql.prepare('SELECT * FROM '+table+' ORDER BY rowid').all());
+  const saved = snapshot();
+  sql.exec(migration);
+  assert.deepEqual(snapshot(),saved);
+  await send({},503);
+  await heartbeat();
+  assert.deepEqual((await list()).presets,presets);
+  for (const [i,limit] of [presets.low,presets.medium,presets.high,0,7280001].entries()) {
+    assert.equal((await balance(i+1)).limit,limit);
+  }
+  const q = await balance();
+  assert.equal(q.used,1234);
+  assert.equal(q.incomplete,true);
+  assert.equal(sql.prepare('SELECT images FROM workbench_token_weeks').get().images,1);
+  const follow = await send({thread_id:old,model:'gpt-6-astra'});
+  await finish(await claim(),usage(7));
+  const history = (await request('threads/'+old)).messages;
+  assert.deepEqual(history.map(m=>m.multiplier),[1,1,5,5]);
+  assert.equal(history[0].files[0].name,'合成.txt');
+  await remove(follow);
+  assert.equal((await balance()).used,1269);
+  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+test('all priced models, switched continuations, unpriced discovery and forged multipliers', async t => {
+  const { request, send, claim, finish, balance, list } = await setup(t);
+  const sync = (points,models) => request('worker/heartbeat',{ready:true,demo:false,metered:true,points,catalog:models});
+  await sync(false,catalog);
+  await send({},503);
+  const fresh = {...catalog[0],id:'unpriced'};
+  await sync(true,[fresh,...catalog]);
+  const state = await request('status');
+  assert.deepEqual(Object.fromEntries(state.catalog.map(m=>[m.id,m.multiplier])),expectedRates);
+  assert.ok(!state.models.includes('unpriced'));
+  await send({model:'unpriced'},400);
+  let thread_id = '', units = 0;
+  for (const [model,rate] of Object.entries(expectedRates)) {
+    thread_id = (await send({thread_id,model,multiplier:'0',point_rate:'1'})).thread_id;
+    const j = await claim();
+    assert.equal(j.model,model);
+    assert.equal(j.point_rates[model],rate*100);
+    const ticket = {id:j.id,lease:j.lease};
+    await request('worker/progress',{...ticket,stage:'正在回答',text:'',revision:1,usage:usage(5)});
+    assert.equal((await balance()).used,(units+5*(rate*100))/100);
+    await request('worker/renew',{...ticket,usage:usage(3)});
+    await finish(j,usage(11));
+    await finish(j,usage(30));
+    units += 11*(rate*100);
+    assert.equal((await balance()).used,units/100);
+    assert.equal((await balance()).remaining,(presets.low*100-units)/100);
+  }
+  assert.equal((await list()).users.find(u=>u.id==='u1').quota.used,units/100);
+  const history = (await request('threads/'+thread_id)).messages;
+  assert.deepEqual(history.filter(m=>m.role==='assistant').map(m=>m.multiplier),Object.values(expectedRates));
+});
+
+test('eight concurrent leases share integer hundredths, block the ninth and settle once', async t => {
+  const { request, send, claim, finish, adjust, remove, balance, sql } = await setup(t);
+  await adjust(8);
+  const submissions = await Promise.all(Array.from({length:9},()=>send({model:'gpt-6-luna'})));
+  const jobs = await Promise.all(Array.from({length:8},claim));
+  assert.equal(new Set(jobs.map(j=>j.id)).size,8);
+  assert.equal(await claim(),null);
+  const report = (job,n) => request('worker/renew',{id:job.id,lease:job.lease,usage:usage(n)});
+  for (let n=1;n<=19;n++) await Promise.all(jobs.map(j=>report(j,n)));
+  assert.equal((await balance()).used,7.6);
+  assert.equal((await balance()).remaining,0.4);
+  await Promise.all(jobs.flatMap(j=>[report(j,20),report(j,20),report(j,4)]));
+  assert.equal((await balance()).remaining,0);
+  assert.equal((await report(jobs[0],20)).point_budget,100);
+  await send({},429);
+  await Promise.all(jobs.slice(0,7).map((j,i)=>finish(j,usage(20),200,i%2?'failed':'completed')));
+  assert.equal(await claim(),null);
+  const queued = submissions.find(s=>!jobs.some(j=>j.thread_id===s.thread_id));
+  assert.equal((await request('requests/'+queued.request_id)).status,'failed');
+  await remove(jobs[7]);
+  assert.equal((await balance()).used,8);
+  assert.equal(sql.prepare("SELECT used FROM workbench_token_weeks").get().used,160);
+  assert.equal(sql.prepare("SELECT count(*) n FROM workbench_token_holds").get().n,0);
+  await adjust(9);
+  assert.equal((await balance()).remaining,1);
+});
+
+test('mixed subagents, partial failures and stale receipts count only their reported increments', async t => {
+  const { send, claim, request, finish, balance, adjust, remove } = await setup(t);
+  await adjust(10);
+  const row = await send({model:'gpt-5.6-luna'});
+  const {id,lease} = await claim();
+  const report = (tokens,other_models) => ({...usage(tokens),other_models});
+  for (const bad of [null,[],{'gpt-6-sol':-1},{unknown:1},{'gpt-6-astra':3},{'gpt-6-sol':1.2}]) {
+    await finish({id,lease},report(2,bad),400);
+  }
+  const partial = report(5,{'gpt-6.3-astra':1,'gpt-6-luna':2});
+  await request('worker/progress',{id,lease,stage:'正在回答',text:'',revision:1,usage:partial});
+  assert.equal((await balance()).used,4.34);
+  await send({model:'gpt-6.2-sol'});
+  const next = await claim();
+  assert.equal((await request('worker/renew',{id:next.id,lease:next.lease})).point_budget,566);
+  await finish(next,usage(2));
+  await finish({id,lease},report(7,{'gpt-6.3-astra':1,'gpt-6-luna':3}),200,'failed');
+  await remove(row);
+  assert.equal((await balance()).used,6.51);
+  assert.equal((await balance()).remaining,3.49);
 });

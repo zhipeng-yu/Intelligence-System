@@ -71,7 +71,10 @@ photo.save(sys.stdout.buffer, "PNG")
     return value.online && value;
   });
   headers['X-Workbench-User'] = status.user_id;
-  const [standard, light] = status.catalog;
+  const standard = status.catalog.find(m => m.is_default);
+  const light = status.catalog.find(m => m.id === 'gpt-6-luna');
+  assert.equal(standard.multiplier, 1);
+  assert.equal(light.multiplier, 0.05);
   assert.equal(standard.is_default, true);
   assert.ok(standard.efforts.includes('ultra'));
   assert.ok(!light.efforts.includes('ultra'));
@@ -121,6 +124,7 @@ photo.save(sys.stdout.buffer, "PNG")
   const { messages } = await send('把答案单独放到最后一页，并逐页导出 PNG', first.thread.id);
   assert.deepEqual(messages.map(m => m.role), ['user', 'assistant', 'user', 'assistant']);
   assert.equal(messages[1].files[0].id, v1);
+  assert.equal((await (await request('status')).json()).quota.used, 1050);
   const v2 = messages[3].files[0].id;
   assert.notEqual(v1, v2);
   const after = await download(v2);

@@ -20,7 +20,7 @@ class DesktopSubcalls(unittest.TestCase):
         self.app = desktop.Desktop()
         self.app.catalog = Demo.catalog
 
-    def tools(self, name, cancelled=lambda: False, model="demo-astra", effort="ultra"):
+    def tools(self, name, cancelled=lambda: False, model="gpt-6.3-astra", effort="ultra"):
         root = self.root / name
         root.mkdir()
         messages = [{"role": "user", "content": name, "files": []}]
@@ -42,18 +42,18 @@ class DesktopSubcalls(unittest.TestCase):
             return stop.is_set()
 
         first = self.tools("first")
-        second = self.tools("second", model="demo-light", effort="medium")
+        second = self.tools("second", model="gpt-6-luna", effort="medium")
         third = self.tools("third", lambda: check(0))
         fourth = self.tools("fourth", lambda: check(1))
 
         def review(cwd, model, effort, request, cancelled):
-            self.assertEqual((model, effort), ("demo-astra", "ultra"))
+            self.assertEqual((model, effort), ("gpt-6.3-astra", "ultra"))
             full.wait()
             self.assertTrue(release.wait(5))
             return {"reply": {"content": request["messages"][0]["content"]}}
 
         def image(root, model, effort, kind, prompt, images, cancelled):
-            self.assertEqual((root, model, effort, kind), (second.root, "demo-light", "medium", "image"))
+            self.assertEqual((root, model, effort, kind), (second.root, "gpt-6-luna", "medium", "image"))
             full.wait()
             self.assertTrue(release.wait(5))
             return {"text": prompt}

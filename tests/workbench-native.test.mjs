@@ -44,7 +44,8 @@ async function setup(t, questions = true) {
     assert.equal(response.status, status, path + ' ' + (data.error || response.status));
     return data;
   }
-  await call('worker/heartbeat', { ready: true, demo: false, metered: true, parallel: 4, max_parallel: 8 });
+  await call('worker/heartbeat', { ready: true, demo: false, metered: true, points: true,
+    catalog: [{id:'gpt-6.2-sol',name:'GPT-6.2 Sol',efforts:['medium'],default_effort:'medium',is_default:true}], parallel: 4, max_parallel: 8 });
   const send = (thread_id = '', attachment, user = 0) => call('messages',
     form({ thread_id, request_id: id(), content: '练习' }, attachment), { status: 202, user });
   const claim = async (native = true) => (await call('worker/claim', { native, parallel: 8 })).job;
@@ -177,7 +178,7 @@ test('rolling leases keep a blocking question and queued work across an hour and
     now += 60000;
     const usage = { tokens: Math.min(minute, 15), images: 0, complete: true };
     const renewal = await call('worker/renew', { ...ticket, usage });
-    assert.equal(renewal.token_budget, 10000000);
+    assert.equal(renewal.point_budget, 1000000000);
     const row = lease.get(job.id);
     assert.equal(row.started_ms, start);
     assert.equal(row.lease_until, now + 90000);
@@ -192,7 +193,8 @@ test('rolling leases keep a blocking question and queued work across an hour and
   await finish(job); // a lost acknowledgement must not double-charge the prior week
   await call('worker/renew', ticket, { status: 409 });
   assert.equal((await call(poll(req))).status, 'completed');
-  await call('worker/heartbeat', { ready: true, demo: false, metered: true, parallel: 4, max_parallel: 8 });
+  await call('worker/heartbeat', { ready: true, demo: false, metered: true, points: true,
+    catalog: [{id:'gpt-6.2-sol',name:'GPT-6.2 Sol',efforts:['medium'],default_effort:'medium',is_default:true}], parallel: 4, max_parallel: 8 });
   const next = await claim();
   assert.equal(next.thread_id, queued.thread_id);
   await finish(next);

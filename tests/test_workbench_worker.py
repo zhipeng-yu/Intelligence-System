@@ -319,7 +319,7 @@ class WorkbenchTransport(unittest.TestCase):
             with patch.object(site, "post") as call:
                 site.heartbeat(True, TEST_MODELS)
                 self.assertEqual(call.call_args.args[1], {"demo": demo, "ready": True, "catalog": TEST_MODELS,
-                                                         "parallel": 1, **({"metered": True} if demo else {})})
+                                                         "parallel": 1, **({"metered": True, "points": True} if demo else {})})
                 site.heartbeat(False)
                 self.assertEqual(call.call_args.args[1], {"demo": demo, "ready": False})
         for model, effort in (("--other", "low"), ("test-model.1", "high\nextra"),
