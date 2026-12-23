@@ -52,6 +52,11 @@ db.sql.exec(readFileSync(new URL('../migrations/0018_workbench_eight_chats.sql',
 db.sql.exec(readFileSync(new URL('../migrations/0019_workbench_options.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0020_workbench_token_quota.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0021_workbench_fixed_quotas.sql', import.meta.url), 'utf8'));
+db.sql.exec(readFileSync(new URL('../migrations/0022_workbench_weekly_limits.sql', import.meta.url), 'utf8'));
+if (workbenchDemo && process.argv.includes('--quota-partial')) {
+  db.sql.exec(`INSERT INTO workbench_token_weeks(user_id,week,used,incomplete)
+    VALUES('u0',(unixepoch()-316800)/604800,2500000,1)`);
+}
 const quotaAdmin = workbenchDemo && process.argv.includes('--quota-admin');
 if (quotaAdmin) {
   env.ADMIN_KEY = randomToken();

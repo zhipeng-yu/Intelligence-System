@@ -10,18 +10,19 @@ export const setLimit = (db, id, limit) => statement(db, `INSERT INTO workbench_
 
 // 0020 has only per_poster. Select the plan's available fields so the same
 // code can serve requests on either side of the 0021 migration.
-const totals = `SELECT p.*,COALESCE(w.used,0) AS used,COALESCE(w.incomplete,0) AS incomplete,
-  COALESCE((SELECT sum(max(h.amount,h.tokens)) FROM workbench_token_holds h
-    WHERE h.user_id=p.user_id AND h.week=?1),0) AS reserved`;
+const totals = `SELECT p.*,COALESCE(w.incomplete,0) AS incomplete,
+  COALESCE(w.used,0)+COALESCE((SELECT sum(h.tokens) FROM workbench_token_holds h
+    WHERE h.user_id=p.user_id AND h.week=?1),0) AS used`;
 const plans = `FROM workbench_token_plans p LEFT JOIN workbench_token_weeks w
   ON w.user_id=p.user_id AND w.week=?1`;
 
 function view(row, week) {
-  const { weekly_tokens: limit, used, reserved, per_poster: unit } = row;
+  const { weekly_tokens: limit, used, per_poster: unit } = row;
   const presets = row.low_tokens === undefined
     ? { low: unit * 50, medium: unit * 200, high: unit * 500 }
     : { low: row.low_tokens, medium: row.medium_tokens, high: row.high_tokens };
-  return { limit, used, reserved, remaining: Math.max(0, limit - used - reserved),
+  // Older open tabs still format the reserved field.
+  return { limit, used, reserved: 0, remaining: Math.max(0, limit - used),
     resets_at: new Date(MONDAY + (week + 1) * WEEK).toISOString(),
     incomplete: Boolean(row.incomplete), presets };
 }
@@ -49,14 +50,13 @@ export async function adminQuotas(db) {
 }
 
 export const exhausted = q => bad(q.limit === 0 ? '工作台发送权限已暂停，请联系管理员调整额度。'
-  : q.used >= q.limit ? '本周额度已用完，每周一北京时间 00:00 重置。'
-  : '剩余额度已为当前任务预留，请等任务结束后再发送。', 429);
+  : '本周额度已用完，每周一北京时间 00:00 重置。', 429);
 
 // A snapshot is cumulative. A delayed renewal must never lower the previous
 // count or make a partial receipt look complete. The lease is checked in SQL.
 export function recordUsage(db, id, hash, now, current, usage, final) {
   if (!usage || typeof usage !== 'object' || Object.keys(usage).length !== 3 ||
-      !Number.isSafeInteger(usage.tokens) || usage.tokens < 0 || usage.tokens > 1000000000 ||
+      !Number.isSafeInteger(usage.tokens) || usage.tokens < 0 ||
       !Number.isSafeInteger(usage.images) || usage.images < 0 || usage.images > 100000 ||
       typeof usage.complete !== 'boolean') throw bad('任务用量无效。');
   return statement(db, `UPDATE workbench_token_holds SET tokens=max(tokens,?4), images=max(images,?5),

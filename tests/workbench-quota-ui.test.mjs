@@ -13,7 +13,7 @@ function snippet(from, to) {
 const helpers = snippet('    function workbenchModelChoice(', '    async function uploadWorkbenchFiles(');
 const presets = { low: 1234, medium: 10000, high: 99999 };
 const quota = {
-  limit: presets.medium, remaining: 7500, used: 1700, reserved: 800, presets,
+  limit: presets.medium, remaining: 7500, used: 2500, reserved: 0, presets,
   resets_at: '2026-12-27T16:00:00.000Z', incomplete: false
 };
 
@@ -27,7 +27,7 @@ test('the weekly meter uses available tokens, keeps small balances visible and f
   assert.equal(view.notice, '');
   assert.equal(ui.workbenchQuotaView({ ...quota, remaining: 1 }).label, '<1%');
   assert.equal(ui.workbenchQuotaView({ ...quota, limit: 18000 }).level, '自定义');
-  assert.match(ui.workbenchQuotaView({ ...quota, remaining: 0, reserved: 8300 }).notice, /预留/);
+  assert.match(ui.workbenchQuotaView({ ...quota, remaining: 0, used: 10000 }).notice, /用完/);
   assert.match(ui.workbenchQuotaView({ ...quota, remaining: 0, used: 10001 }).notice, /用完/);
   const paused = ui.workbenchQuotaView({ ...quota, limit: 0, remaining: 0 });
   assert.equal(paused.percent, 0);
@@ -51,26 +51,29 @@ test('zero balance blocks new chats, file sends, follow-ups and regeneration wit
   assert.equal(draft.text, '帮我做海报');
 });
 
-test('the status refresh updates an expanded balance in place, clears warnings on renewal and erases it at sign-out', () => {
+test('partial receipts stay out of the teacher popover, but exhausted and paused notices still work', () => {
   const elements = {};
   const el = id => elements[id] ??= { style: {}, toggleAttribute() {},
     setAttribute(k, v) { this[k] = v; }, removeAttribute(k) { delete this[k]; } };
   const ui = { el };
   runInNewContext(helpers + snippet('      function renderQuota(', '      function renderAccount('), ui);
   el('Quota').open = true;
-  ui.renderQuota({ ...quota, incomplete: true, remaining: 0, reserved: 8300 });
+  ui.renderQuota({ ...quota, incomplete: true });
+  assert.equal(el('QuotaNotice').hidden, true);
+  assert.equal(el('QuotaRemaining').textContent, '7,500');
+  assert.doesNotMatch(snippet('<details id="wbQuota"', '<div class="side-note">'), /未完整上报|wbQuotaMissing|预留|wbQuotaReserved/);
+  assert.equal(elements.QuotaMissing, undefined);
+  ui.renderQuota({ ...quota, incomplete: true, remaining: 0, used: 10000 });
   assert.equal(el('Quota').open, true);
   assert.equal(el('QuotaNotice').hidden, false);
-  assert.equal(el('QuotaMissing').hidden, false);
   ui.renderQuota(quota);
   assert.equal(el('QuotaNotice').hidden, true);
-  assert.equal(el('QuotaMissing').hidden, true);
   assert.equal(el('QuotaBar').style.strokeDashoffset, '25');
   assert.equal(el('QuotaPercent').textContent, '剩余 75%');
   assert.equal(el('QuotaButton')['aria-label'], '本周额度，剩余 75%');
   assert.equal(el('QuotaTitle').textContent, '额度来源：学校分配 · 中档');
   assert.equal(el('QuotaRemaining').textContent, '7,500');
-  assert.equal(el('QuotaUsed').textContent, '1,700');
+  assert.equal(el('QuotaUsed').textContent, '2,500');
   el('QuotaDetails').open = true;
   ui.renderQuota({ ...quota, limit: 0, remaining: 0 });
   assert.equal(el('QuotaPercent').textContent, '已暂停');

@@ -179,9 +179,8 @@ async function renew(db, body, demo) {
   // Reuse the pre-execution and periodic lease checks. Never expose the
   // teacher's identity or quota details to the model.
   const active = await one(db, `SELECT max(0,p.weekly_tokens-COALESCE(w.used,0)-COALESCE((
-      SELECT sum(max(r.amount,r.tokens)) FROM workbench_token_holds r
-      JOIN workbench_jobs j ON j.id=r.job_id
-      WHERE r.user_id=h.user_id AND r.week=h.week AND r.job_id<>h.job_id AND j.status='running'
+      SELECT sum(r.tokens) FROM workbench_token_holds r
+      WHERE r.user_id=h.user_id AND r.week=h.week AND r.job_id<>h.job_id
     ),0)) AS token_budget FROM workbench_token_holds h
     JOIN workbench_token_plans p ON p.user_id=h.user_id
     LEFT JOIN workbench_token_weeks w ON w.user_id=h.user_id AND w.week=h.week

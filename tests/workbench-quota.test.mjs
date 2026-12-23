@@ -13,7 +13,8 @@ const form = fields => {
   return result;
 };
 const usage = (tokens, complete = true) => ({ tokens, complete, images: 0 });
-const presets = { low: 2000000, medium: 7000000, high: 20000000 };
+const previous = { low: 2000000, medium: 7000000, high: 20000000 };
+const presets = { low: 10000000, medium: 35000000, high: 100000000 };
 const dir = new URL('../migrations/', import.meta.url);
 
 async function setup(t, through = '9999') {
@@ -86,12 +87,15 @@ test('admin session and key are both required, default and custom amounts use on
   assert.equal((await balance()).limit,presets.medium);
   assert.equal((await balance(2)).limit,presets.low);
   await send();
-  assert.equal((await balance()).reserved,36400);
+  assert.equal((await balance()).remaining,presets.medium);
+  assert.equal((await balance()).reserved,0);
 });
 
-test('0021 migrates only exact old tiers and preserves settled usage, running and queued holds', async t => {
-  const { adjust, list, balance, send, claim, finish, request, sql } = await setup(t, '0020');
-  const old = { low:1820000, medium:7280000, high:18200000 };
+for (const [from, migration, old, nextTiers] of [
+  ['0020', '0021_workbench_fixed_quotas.sql', { low:1820000, medium:7280000, high:18200000 }, previous],
+  ['0021', '0022_workbench_weekly_limits.sql', previous, presets]
+]) test(migration + ' updates only old tiers and preserves usage and active jobs', async t => {
+  const { adjust, list, balance, send, claim, finish, request, sql } = await setup(t, from);
   assert.deepEqual((await list()).presets,old);
   assert.equal((await balance()).limit,old.low);
   for (const [id, limit] of Object.entries({u1:old.low,u2:old.medium,u3:old.high,u4:0,u5:7280001})) {
@@ -103,25 +107,27 @@ test('0021 migrates only exact old tiers and preserves settled usage, running an
   const { id, lease } = await claim();
   await request('worker/renew',{id,lease,usage:usage(41000)});
   await send({},202,2);
-  const snapshot = () => ['weeks','holds'].map(table =>
-    sql.prepare('SELECT * FROM workbench_token_' + table + ' ORDER BY user_id').all());
+  const snapshot = () => [
+    sql.prepare('SELECT * FROM workbench_token_weeks ORDER BY user_id').all(),
+    sql.prepare('SELECT job_id,user_id,week,tokens,images,incomplete FROM workbench_token_holds ORDER BY user_id').all()
+  ];
   const before = snapshot();
-  sql.exec(readFileSync(new URL('0021_workbench_fixed_quotas.sql',dir),'utf8'));
+  sql.exec(readFileSync(new URL(migration,dir),'utf8'));
   assert.deepEqual(snapshot(),before);
-  assert.deepEqual((await list()).presets,presets);
-  for (const [user, limit] of [presets.low,presets.low,presets.medium,presets.high,0,7280001].entries()) {
+  assert.deepEqual((await list()).presets,nextTiers);
+  for (const [user, limit] of [nextTiers.low,nextTiers.low,nextTiers.medium,nextTiers.high,0,7280001].entries()) {
     const q = await balance(user);
-    assert.deepEqual(q.presets,presets);
+    assert.deepEqual(q.presets,nextTiers);
     assert.equal(q.limit,limit);
   }
-  assert.equal((await balance()).remaining,presets.low-555-41000);
-  assert.equal((await balance(2)).reserved,36400);
-  assert.equal((await request('worker/renew',{id,lease})).token_budget,presets.low-555);
+  assert.equal((await balance()).remaining,nextTiers.low-555-41000);
+  assert.equal((await balance(2)).remaining,nextTiers.medium);
+  assert.equal((await request('worker/renew',{id,lease})).token_budget,nextTiers.low-555);
   await finish({id,lease},usage(42000));
   assert.equal((await balance()).used,42555);
   const next = await claim();
   await finish(next,usage(100));
-  assert.equal((await balance(2)).remaining,presets.medium-100);
+  assert.equal((await balance(2)).remaining,nextTiers.medium-100);
   // After the one-time migration even an old tier amount is a valid custom limit.
   await adjust(old.medium);
   assert.equal((await balance()).limit,old.medium);
@@ -132,10 +138,9 @@ test('server admits each request once, fences changes during upload and preserve
   const { adjust, request, balance, send, claim, finish, remove, sql, env } = await setup(t);
   await adjust(1000);
   const a = await send({ usage:'0', user_id:'u2', weekly_tokens:'500000' });
-  assert.equal((await balance()).reserved,1000);
-  assert.equal((await balance()).remaining,0);
+  assert.equal((await balance()).reserved,0);
+  assert.equal((await balance()).remaining,1000);
   assert.equal((await send({ request_id:a.request_id },200)).thread_id,a.thread_id);
-  await send({},429);
   const j = await claim();
   assert.equal(j.thread_id,a.thread_id);
   assert.ok(!('user_id' in j));
@@ -157,25 +162,35 @@ test('server admits each request once, fences changes during upload and preserve
   await request('status',null,{user:null,expected:401});
 });
 
-test('simultaneous chats reserve at most the balance, and excess use prevents further claims', async t => {
+test('parallel chats share the full week without any per-job reserve, and exhaustion blocks admission and claims', async t => {
   const { sql, adjust, balance, send, claim, finish, request } = await setup(t);
   await adjust(72800);
-  const a = await send(), b = await send();
-  await send({},429);
+  const a = await send(), b = await send(), queued = await send();
+  assert.equal((await balance()).remaining,72800);
   const j = await claim();
   assert.equal(j.thread_id,a.thread_id);
-  await finish(j,usage(80000));
-  assert.equal(await claim(),null);
-  assert.equal((await request('requests/'+b.request_id)).status,'failed');
-  assert.equal((await balance()).used,80000);
+  const other = await claim();
+  assert.equal(other.thread_id,b.thread_id);
+  const report = (job,tokens) => request('worker/renew',{id:job.id,lease:job.lease,usage:usage(tokens)});
+  assert.equal((await report(j,54000)).token_budget,72800);
+  assert.equal((await report(other,12000)).token_budget,18800);
+  assert.equal((await report(j,55000)).token_budget,60800);
+  assert.equal((await balance()).remaining,5800);
   assert.equal((await balance()).reserved,0);
+  await report(other,17800);
+  assert.equal((await balance()).remaining,0);
+  assert.equal(await claim(),null);
+  assert.equal((await request('requests/'+queued.request_id)).status,'failed');
   await send({},429);
-  await adjust(80001);
-  const c = await send();
+  await finish(j,usage(62000));
+  await finish(other,usage(18000));
+  assert.equal((await balance()).used,80000);
   // Direct insert exercises the same atomic check used for competing submissions.
   assert.throws(()=>sql.prepare(`INSERT INTO workbench_jobs(id,thread_id,user_id,request_id,content,
     created_ms,updated_ms,status) VALUES(?,?,'u1',?,'test',?,?,'queued')`)
     .run(uuid(),a.thread_id,uuid(),Date.now(),Date.now()), /weekly quota exhausted/);
+  await adjust(80001);
+  const c = await send();
   await adjust(0);
   assert.equal((await balance()).reserved,0);
   assert.equal(await claim(),null);
@@ -214,7 +229,8 @@ test('worker validates cumulative receipts, ignores stale or duplicate updates a
   await request('worker/renew',{id, lease, usage:usage(40000)},{key:false,expected:401});
   assert.equal((await request('worker/renew',{id, lease, usage:usage(40000)})).token_budget,presets.low);
   await request('worker/renew',{id, lease, usage:usage(12000)});
-  assert.equal((await balance()).reserved,40000);
+  assert.equal((await balance()).reserved,0);
+  assert.equal((await balance()).used,40000);
   await finish({id,lease}, usage(45000,false),200,'failed');
   await finish({id,lease}, usage(76543));
   await request('worker/renew',{id, lease, usage:usage(88000)},{expected:409});
