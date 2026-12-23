@@ -18,7 +18,7 @@ from .workbench_bridge import bridge
 from .workbench_container import container
 from .workbench_desktop import WORKBENCH_DEFAULT, MODEL_ERROR, cli_environment, installed_cli
 from .workbench_execution import (
-    Cancelled, ExecutorOffline, TaskError, TIMEOUT,
+    Cancelled, ExecutorOffline, TaskError,
     contain_windows_process, helper, resolve_options,
 )
 from .workbench_models import discover, exchange
@@ -27,6 +27,9 @@ from .workbench_native_inputs import inputs
 from .workbench_native_images import image_access, remove_images, store_images
 from .workbench_official_skills import register
 from .workbench_workspace import restore, save_workspace, safe_info
+
+
+UNRESPONSIVE = "原生处理程序未能及时响应，本次处理已中断。"
 
 
 def dedicated_home():
@@ -176,11 +179,28 @@ class Native:
         env["CODEX_HOME"] = str(self.home)
         return command(self.cli, task, self.provider), env
 
-    def rpc(self, task, cancelled, fn, timeout=28*60):
+    def rpc(self, task, cancelled, fn, timeout=None):
         args, env = self.launch(task)
+        server = None
+        startup = time.monotonic() + 60
+
+        def stop():
+            if cancelled():
+                return True
+            if timeout is not None:
+                return False
+            current = server
+            if current is None:
+                return time.monotonic() >= startup
+            if current.failure or not current.healthy():
+                current.finished.set()
+                return True
+            return False
 
         def handle(child):
+            nonlocal server
             rpc = Rpc(child, cancelled)
+            server = rpc
             try:
                 return fn(rpc)
             except (TaskError, Cancelled, MissingThread) as error:
@@ -188,7 +208,12 @@ class Native:
             finally:
                 rpc.finished.set()
 
-        reply = exchange(args, task, env, cancelled, timeout, handle, contain=contain_windows_process)
+        try:
+            reply = exchange(args, task, env, stop, timeout, handle, contain=contain_windows_process)
+        except TimeoutError:
+            if server and server.failure and not cancelled():
+                raise server.failure from None
+            raise
         if isinstance(reply, Exception):
             raise reply
         return reply
@@ -302,7 +327,7 @@ class Native:
         except (KeyError, TypeError, ValueError, OSError, TimeoutError) as error:
             if cancelled():
                 raise Cancelled from None
-            raise TaskError(TIMEOUT if isinstance(error, TimeoutError) else MODEL_ERROR) from None
+            raise TaskError(UNRESPONSIVE if isinstance(error, TimeoutError) else MODEL_ERROR) from None
 
     def _execute(self, path, task, messages, cancelled, model, effort, history, progress, usage, job, verify, check, poll_question):
         root = Path(tempfile.mkdtemp(dir=task, prefix="work-"))

@@ -198,6 +198,91 @@ class WorkbenchTransport(unittest.TestCase):
             self.assertNotIn("result", events)
             self.assertEqual(events[-1], "offline")
 
+    def test_renewal_loop_survives_one_hour_and_retries_only_the_failed_renewal(self):
+        job, _ = job_with_image()
+        site, finished = Mock(), Mock()
+        with patch.object(worker, "time") as clock:
+            clock.monotonic.return_value = 0
+            lease = worker.Lease(job, threading.Event())
+            meter = lease.usage.begin()
+            lease.usage.record(meter, 123)
+
+            def advance(delay):
+                self.assertLessEqual(finished.wait.call_count, 3600 // worker.RENEW + 2)
+                if clock.monotonic.return_value >= 3600:
+                    return True
+                clock.monotonic.return_value += delay
+                return False
+
+            def renew(action, body):
+                if clock.monotonic.return_value == 1800:
+                    raise worker.Unavailable
+                return {"token_budget": 124 if clock.monotonic.return_value >= 3600 else 500}
+
+            finished.wait.side_effect = advance
+            site.post.side_effect = renew
+            worker.renew_lease(site, lease, finished)
+            self.assertGreaterEqual(lease.renewed, 3600)
+            self.assertFalse(lease.cancelled())
+            self.assertFalse(lease.usage.exhausted())
+            self.assertIn((worker.HEARTBEAT,), [c.args for c in finished.wait.call_args_list])
+            for call in site.post.call_args_list:
+                self.assertEqual(call.args, ("renew", {**lease.ticket, "usage": lease.usage.snapshot()}))
+            lease.usage.record(meter, 124)
+            self.assertTrue(lease.usage.exhausted())
+
+    def test_late_heartbeat_cannot_overwrite_a_newer_teacher_answer_budget(self):
+        job, _ = job_with_image()
+        lease = worker.Lease(job, threading.Event())
+        pending, release = threading.Event(), threading.Event()
+
+        def delayed(action, body):
+            pending.set()
+            release.wait(3)
+            return {"token_budget": 100}
+
+        site = Mock()
+        site.post.side_effect = delayed
+        old = threading.Thread(target=lease.renew, args=(site,))
+        old.start()
+        try:
+            self.assertTrue(pending.wait(2))
+            check = Mock()
+            check.post.return_value = {"token_budget": 0}
+            lease.renew(check)
+            self.assertTrue(lease.usage.exhausted())
+            recent = lease.renewed
+        finally:
+            release.set()
+            old.join(3)
+        self.assertFalse(old.is_alive())
+        self.assertEqual(lease.renewed, recent)
+        self.assertTrue(lease.usage.exhausted())
+
+    def test_late_renew_reply_cannot_revive_stopped_revoked_or_stale_worker(self):
+        job, _ = job_with_image()
+        for reason in ("stop", "lost", "stale"):
+            with self.subTest(reason=reason), patch.object(worker, "time") as clock:
+                clock.monotonic.return_value = 7200
+                lease = worker.Lease(job, threading.Event())
+                lease.started = 0
+                site = Mock()
+
+                def revoke(action, body):
+                    if reason == "stale":
+                        clock.monotonic.return_value += worker.LEASE_MARGIN
+                    else:
+                        getattr(lease, reason).set()
+                    return {"ok": True}
+
+                site.post.side_effect = revoke
+                with self.assertRaises(worker.Cancelled):
+                    lease.renew(site)
+                site.post.assert_called_once_with("renew", lease.ticket)
+                self.assertTrue(lease.cancelled())
+                with self.assertRaises(worker.Cancelled):
+                    lease.retry(lambda: self.fail("cancelled task attempted delivery"))
+
     def test_executor_losing_readiness_stops_claims_and_goes_offline(self):
         job, data = job_with_image()
         with endpoint(job, data) as (site, events, uploads):

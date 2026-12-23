@@ -112,6 +112,32 @@ def _environment(cli, home):
                 POWERSHELL_TELEMETRY_OPTOUT="1", POWERSHELL_UPDATECHECK="Off")
 
 
+def _network(env, home, endpoint):
+    from .workbench_egress import curl
+
+    # Only untrusted LPAC processes load this compatibility module. Preserve
+    # the Office tempfile fix when its verified kit is present.
+    bootstrap = Path(__file__).with_name("workbench_egress_client.py").read_bytes()
+    if env.get("PYTHONPATH"):
+        bootstrap += b"\n" + Path(__file__).with_name("workbench_office_temp.py").read_bytes()
+    (home / "sitecustomize.py").write_bytes(bootstrap)
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(home), env.get("PYTHONPATH")]))
+    env["LEDU_HTTPS_SOCKET"] = str(endpoint)
+    # Keep urllib off Windows' registry proxy path.
+    env["NO_PROXY"] = "*"
+    tools = home / "bin"
+    tools.mkdir()
+    (tools / "curl.exe").write_bytes(curl())
+    ca = Path(env["RUNTIME_BIN_DIR"]).parents[1] / "native/git/ucrt64/etc/ssl/certs/ca-bundle.crt"
+    if not ca.is_file():
+        raise ValueError("missing TLS trust store")
+    (tools / ".curlrc").write_text(
+        'proto = "=https"\nproto-redir = "=https"\n'
+        f'unix-socket = "{endpoint.as_posix()}"\ncacert = "{ca.as_posix()}"\n', encoding="utf8")
+    env["CURL_HOME"] = str(tools)
+    env["PATH"] = str(tools) + os.pathsep + env["PATH"]
+
+
 # PowerShell initializes its provider by enumerating the ancestors of cwd.
 # The LPAC cannot list C:\Users, so without this process-local drive native
 # executables use the right cwd but PowerShell file cmdlets default to C:\.
@@ -282,6 +308,8 @@ def container(cli: Path, root: Path):
         # Windows resolves the effective temp directory below LOCALAPPDATA.
         (home / "Packages" / name / "AC/Temp").mkdir(parents=True)
         pool, job = _job(lifetime)
+        from .workbench_egress import endpoint
+        _network(env, home, lifetime.enter_context(endpoint(principal, job)))
 
         with ExitStack() as setup:
             def pipe(reader, writer):

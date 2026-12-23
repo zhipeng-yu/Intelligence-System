@@ -8,7 +8,6 @@ import {
 } from './_store.js';
 
 const LEASE = 90000;
-const DEADLINE = 1800000;
 const CONTEXT_TURNS = 12;
 const CAPACITIES = [1, 2, 4, 8];
 const lost = () => bad('任务已失效。', 409);
@@ -200,8 +199,8 @@ async function renew(db, body, demo) {
   const now = Date.now();
   // The download and heartbeat threads may renew concurrently. A delayed
   // earlier request must not shorten a lease already extended by a newer one.
-  const extend = statement(db, `UPDATE workbench_jobs SET lease_until=MIN(MAX(lease_until,?4),started_ms+?5)
-    WHERE ${current} AND started_ms+?5>?3`, id, hash, now, now + LEASE, DEADLINE);
+  const extend = statement(db, `UPDATE workbench_jobs SET lease_until=MAX(lease_until,?4)
+    WHERE ${current}`, id, hash, now, now + LEASE);
   const r = body.usage === undefined ? await extend.run()
     : (await db.batch([extend, recordUsage(db, id, hash, now, current, body.usage, false)]))[0];
   if (!r.meta.changes) return lost();

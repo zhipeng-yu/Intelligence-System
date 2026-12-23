@@ -514,17 +514,22 @@ class Site:
     def download(self, lease, item, target):
         if not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", item["id"]):
             raise TaskError(TRANSFER_ERROR)
-        # Reserve time to report an explicit transfer failure on a valid lease.
-        # Larger objects can take longer, but never renew indefinitely.
+        # Check actual progress per file, even when history is requested
+        # late in a turn. A healthy large download can span many windows.
         duration = max(DOWNLOAD_SECONDS, min(1200, item["size"] / DOWNLOAD_MIN_RATE))
-        deadline = min(time.monotonic() + duration, lease.started + 28 * 60)
-        offset = high_water = stalls = 0
+        deadline = time.monotonic() + duration
+        offset = high_water = stalls = checkpoint = 0
 
         def cancelled():
+            nonlocal deadline, checkpoint
             if lease.cancelled() or lease.batch_failed.is_set():
                 return True
-            if time.monotonic() >= deadline:
-                raise TaskError(TRANSFER_ERROR)
+            now = time.monotonic()
+            if now >= deadline:
+                received = target.tell()
+                if received - checkpoint < duration * DOWNLOAD_MIN_RATE:
+                    raise TaskError(TRANSFER_ERROR)
+                deadline, checkpoint = now + duration, received
             return False
 
         for attempt in range(1, 33):
@@ -572,6 +577,7 @@ class Lease:
         self.headers = {"X-Job-Id": self.ticket["id"], "X-Job-Lease": self.ticket["lease"]}
         self.stop = stop
         self.started = self.renewed = time.monotonic()
+        self.renew_lock = threading.Lock()
         self.progress = None
         self.usage = Usage()
         self.sequence = next(_SEQUENCE)
@@ -593,8 +599,7 @@ class Lease:
 
     def cancelled(self):
         now = time.monotonic()
-        return (self.stop.is_set() or self.lost.is_set()
-                or now - self.renewed >= LEASE_MARGIN or now - self.started >= 29 * 60)
+        return self.stop.is_set() or self.lost.is_set() or now - self.renewed >= LEASE_MARGIN
 
     def retry(self, request):
         delay = 1
@@ -615,11 +620,15 @@ class Lease:
         started = time.monotonic()
         usage = self.usage.snapshot()
         reply = site.post("renew", {**self.ticket, "usage": usage} if usage["tokens"] else self.ticket)
-        if isinstance(reply, dict) and started >= self.renewed:
-            self.usage.budget(reply.get("token_budget"))
-        if self.cancelled():
-            raise Cancelled
-        self.renewed = max(self.renewed, started)
+        # A delayed heartbeat must not overwrite a newer budget obtained
+        # just before answering a question. Never hold the lock across I/O.
+        with self.renew_lock:
+            if self.cancelled():
+                raise Cancelled
+            if started >= self.renewed:
+                if isinstance(reply, dict):
+                    self.usage.budget(reply.get("token_budget"))
+                self.renewed = started
 
 
 class Progress:
@@ -926,7 +935,23 @@ def process(site, executor, root, job, lease):
                 options["history"] = History(job["messages"], job.get("next_cursor"), earlier, load)
             if getattr(executor, "uses_native", False) is True:
                 options["job"] = job
-                options["poll_question"] = lambda fields: site.post("question", {**lease.ticket, **fields})
+
+                def poll_question(fields):
+                    try:
+                        response = site.post("question", {**lease.ticket, **fields})
+                        if fields["questions"] and response.get("answers") is not None:
+                            lease.renew(site)  # recheck revocation and budget before continuing
+                    except Unavailable:
+                        # The RPC relay owns both the question ID and any
+                        # official auto-resolution deadline. Retry there.
+                        return None
+                    except Rejected as exc:
+                        if exc.status in (401, 403, 409):
+                            lease.lost.set()
+                        raise
+                    return response
+
+                options["poll_question"] = poll_question
                 # Recheck the lease after any deferred historical downloads.
                 options["verify"] = lambda: lease.retry(lambda: lease.renew(site))
                 options["check"] = lambda entry: lease.retry(lambda: site.post("native-check", {"entries": [entry]}))

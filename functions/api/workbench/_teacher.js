@@ -113,7 +113,7 @@ async function progress(db, userId, threadId, url) {
   const now = Date.now();
   // A request for teacher input can arrive or close between text revisions.
   // A pending optional prompt must not hide a blocking one.
-  const snapshot = async questions => one(db, `SELECT j.status,j.lease_until,j.created_ms,p.revision,p.stage,
+  const snapshot = async questions => one(db, `SELECT j.status,j.lease_until,p.revision,p.stage,
     CASE WHEN p.revision>?4 THEN p.text END AS text
     ${questions ? ',q.question_id,q.questions,q.blocking' : ''}
     FROM workbench_jobs j LEFT JOIN workbench_progress p ON p.job_id=j.id AND j.status='running'
@@ -129,11 +129,10 @@ async function progress(db, userId, threadId, url) {
     });
   } catch (error) {
     if (!missingProgressTable(error)) throw error;
-    row = await one(db, 'SELECT j.status,j.lease_until,j.created_ms FROM workbench_jobs j' + match, ...keys);
+    row = await one(db, 'SELECT j.status,j.lease_until FROM workbench_jobs j' + match, ...keys);
   }
   // Only issue expiry writes when the observed job is actually overdue.
-  if ((row?.status === 'running' && row.lease_until <= now) ||
-      (row?.status === 'queued' && row.created_ms <= now - 1800000)) {
+  if (row?.status === 'running' && row.lease_until <= now) {
     await expire(db);
     row = await one(db, 'SELECT j.status FROM workbench_jobs j' + match, ...keys);
   }

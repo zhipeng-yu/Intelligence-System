@@ -18,6 +18,9 @@ STAGES = {"commandExecution": "正在计算", "fileChange": "正在制作文件"
           "imageGeneration": "正在生成图片", "contextCompaction": "正在处理"}
 QUOTA = "本周额度不足，处理已停止。已上报的用量会计入本周。"
 ENVIRONMENT = "ledu"
+PROBE_AFTER = 60
+PROBE_GRACE = 60
+PROBE_ID = "ledu-executor-health"
 
 
 def identifier(value):
@@ -43,9 +46,37 @@ class Rpc:
         self.turn = None
         self.finished = threading.Event()
         self.writing = threading.Lock()
+        self.last_event = time.monotonic()
+        self.probing = False
+        self.usage = None
+        self.failure = None
         self.call("initialize", clientInfo={"name": "ledu_workbench", "version": "2.0.0"},
                   capabilities={"experimentalApi": True})
         self.send({"method": "initialized"})
+
+    def healthy(self):
+        """Allow a quiet turn to run while the official server still responds.
+
+        Called by the process monitor, never by the possibly blocked reader.
+        A probe must not block lease cancellation on a full stdin pipe.
+        """
+        if self.finished.is_set():
+            return True
+        if self.child.poll() is not None:
+            return False
+        silence = time.monotonic() - self.last_event
+        if silence < PROBE_AFTER:
+            return True
+        if self.turn and not self.probing:
+            def check():
+                try:
+                    self.send({"id": PROBE_ID, "method": "environment/status",
+                               "params": {"environmentId": ENVIRONMENT}})
+                except (OSError, ValueError, Cancelled):
+                    pass
+            self.probing = True
+            threading.Thread(target=check, daemon=True).start()
+        return silence < PROBE_AFTER + PROBE_GRACE
 
     def send(self, message):
         if self.cancelled():
@@ -72,11 +103,32 @@ class Rpc:
 
         def relay():
             answers = {}
+            unavailable = None
+
+            def exhausted():
+                if self.usage and self.usage.exhausted():
+                    self.failure = TaskError(QUOTA)
+                    return True
+                return False
+
             try:
                 while not self.finished.is_set() and not self.cancelled():
+                    if exhausted():
+                        return
                     if deadline and time.monotonic() >= deadline:
                         break
                     response = self.poll_question(query)
+                    if response is None:
+                        # A brief website outage must not discard a pending
+                        # question. Reuse its id, never restart the turn.
+                        now = time.monotonic()
+                        if unavailable is None:
+                            unavailable = now
+                        elif now - unavailable >= 30:
+                            raise OSError
+                        self.finished.wait(0.8)
+                        continue
+                    unavailable = None
                     values = response.get("answers")
                     if values is not None:
                         if (len(values) != len(questions)
@@ -87,27 +139,23 @@ class Rpc:
                     self.finished.wait(0.8)
             except Exception:
                 if blocking:
-                    raise TaskError("未能收到补充信息，请在下一条消息里补充。") from None
+                    self.failure = TaskError("未能收到补充信息，请在下一条消息里补充。")
+                    return
             finally:
                 if not self.finished.is_set() and not self.cancelled():
                     try:
                         self.poll_question(dict(query, questions=[]))
                     except Exception:
                         pass
-            if not self.finished.is_set() and not self.cancelled():
-                self.send({"id": event["id"], "result": {"answers": answers}})
-
-        if blocking:
-            relay()
-        else:
-            # Other server events keep flowing while the teacher considers
-            # an optional question. A turn ending closes its polling loop.
-            def optional():
+            if not self.finished.is_set() and not self.cancelled() and not exhausted():
                 try:
-                    relay()
+                    self.send({"id": event["id"], "result": {"answers": answers}})
                 except (OSError, ValueError, Cancelled):
-                    pass
-            threading.Thread(target=optional, daemon=True).start()
+                    self.failure = TaskError("未能发送补充信息，请在下一条消息里补充。")
+
+        # Blocking is enforced by the official server. Keep reading usage,
+        # disconnection events and probe replies while it waits for a teacher.
+        threading.Thread(target=relay, daemon=True).start()
 
     def read(self):
         line = self.child.stdout.readline(min(self.remaining, 96 * 1024 * 1024))
@@ -115,6 +163,12 @@ class Rpc:
         if not line.endswith(b"\n"):
             raise ValueError
         event = json.loads(line)
+        self.last_event = time.monotonic()
+        if event.get("id") == PROBE_ID and "method" not in event:
+            if not self.probing or (event.get("result") or {}).get("status") != "ready":
+                raise ValueError
+            self.probing = False
+            return {}
         method = event.get("method")
         if method == "account/updated" and event["params"].get("authMode") is None:
             raise ExecutorOffline
@@ -210,7 +264,7 @@ class Rpc:
         tid = identifier(thread["id"])
         # On resume this build also lists its inactive local environment.
         # No tool may run until turn/start replaces the whole selection with
-        # the single, authenticated, networkless exec-server.
+        # the single authenticated, externally isolated exec-server.
         if (thread["ephemeral"] is not False or result.get("isolatedDynamicTools")
                 or not Path(thread["path"].removeprefix("\\\\?\\")).is_relative_to(home / "sessions")
                 or thread["parentThreadId"] or thread["forkedFromId"]
@@ -252,6 +306,7 @@ class Rpc:
             agents, checkpoint):
         if usage.exhausted():
             raise TaskError(QUOTA)
+        self.usage = usage
         self.active = True
         meters = {tid: usage.begin()}
         before = {tid: baseline, **agents}
@@ -275,7 +330,7 @@ class Rpc:
         # for a local thread, a disconnected executor or an inherited selection.
         turn = self.call("turn/start", threadId=tid, input=inputs, model=model,
                          environments=[env], sandboxPolicy={"type": "externalSandbox",
-                         "networkAccess": "restricted"}, approvalPolicy="never",
+                         "networkAccess": "enabled"}, approvalPolicy="never",
                          **({"effort": effort} if effort != "default" else {}))
         turn_id = identifier(turn["turn"]["id"])
         final, public, draft = None, None, ""

@@ -1,6 +1,6 @@
 """Private, one-connection transport between two official Codex processes.
 
-App Server accepts ws:// for environment/add. Inside the networkless
+App Server accepts ws:// for environment/add. Inside the IP-isolated
 AppContainer, exec-server speaks the same messages over inherited stdio.
 """
 from __future__ import annotations

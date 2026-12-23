@@ -1,0 +1,10 @@
+{"utc":"2026-12-23T14:28:04.007Z","phase":"submitted","fixedResponses":true,"steps":2,"https":true}
+{"utc":"2026-12-23T14:28:04.762Z","phase":"waiting","blocking":false}
+{"utc":"2026-12-23T14:28:04.764Z","phase":"running","elapsed":434,"leaseLeft":89776,"renewals":2,"tokens":0,"commands":0}
+{"utc":"2026-12-23T14:28:07.045Z","phase":"answered","waitedMs":2283,"renewals":2}
+{"utc":"2026-12-23T14:29:01.042Z","phase":"completed","renewals":6,"lastTokens":0}
+{"utc":"2026-12-23T14:29:01.047Z","phase":"download","name":"curl0","bytes":18504,"sha256":"714d11bfcbc001f98cd8a92291a19e3f670c2236ad02771092e0eea826acd13a"}
+{"utc":"2026-12-23T14:29:01.048Z","phase":"download","name":"python1","bytes":18504,"sha256":"714d11bfcbc001f98cd8a92291a19e3f670c2236ad02771092e0eea826acd13a"}
+{"utc":"2026-12-23T14:29:01.049Z","phase":"download","name":"curl2","bytes":18504,"sha256":"714d11bfcbc001f98cd8a92291a19e3f670c2236ad02771092e0eea826acd13a"}
+{"utc":"2026-12-23T14:29:01.050Z","phase":"download","name":"python3","bytes":18504,"sha256":"714d11bfcbc001f98cd8a92291a19e3f670c2236ad02771092e0eea826acd13a"}
+{"utc":"2026-12-23T14:29:01.051Z","phase":"verified","fixedResponses":true,"duration":56433,"monotonicMs":57047,"owners":1,"renewals":6,"maxGap":20012,"questionMs":2283,"commands":6,"commandMs":51856,"waits":1,"tokens":1350,"downloadedRows":2,"crossUser":404}

@@ -109,9 +109,9 @@ def _exchange(child):
 
 
 def exchange(command, cwd, env, cancelled, timeout, handler, *, contain=None):
-    """One bounded stdio conversation. Reap the CLI even on a partial line or cancellation."""
-    deadline = time.monotonic() + timeout
-    if timeout <= 0 or cancelled():
+    """Bound short calls by time and native turns by their live lease and transport."""
+    deadline = time.monotonic() + timeout if timeout is not None else None
+    if (timeout is not None and timeout <= 0) or cancelled():
         raise TimeoutError
     try:
         with subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.PIPE,
@@ -135,11 +135,11 @@ def exchange(command, cwd, env, cancelled, timeout, handler, *, contain=None):
                     job = contain(child)
                 reader.start()
                 while reader.is_alive():
-                    left = deadline - time.monotonic()
+                    left = deadline - time.monotonic() if deadline is not None else 0.1
                     if left <= 0 or cancelled():
                         raise TimeoutError
                     reader.join(min(left, 0.1))
-                if cancelled() or time.monotonic() >= deadline:
+                if cancelled() or (deadline is not None and time.monotonic() >= deadline):
                     raise TimeoutError
                 if result is None:
                     raise ValueError

@@ -192,7 +192,7 @@ test('stage allowlist, length and revision bounds apply before any snapshot writ
   assert.equal(count(), 1);
 });
 
-test('lease and queue expiry, file deletion and account disablement revoke drafts', async t => {
+test('lease expiry, file deletion and account disablement revoke drafts', async t => {
   const { sql, call, send, claim, progress, poll, count } = await setup(t);
   const req = await send();
   const job = await claim();
@@ -201,9 +201,6 @@ test('lease and queue expiry, file deletion and account disablement revoke draft
   await progress(job, { revision: 2 }, 409);
   assert.deepEqual(await poll(req), empty(req, 'failed'));
   assert.equal(count(), 0);
-  const queued = await send();
-  sql.exec("UPDATE workbench_jobs SET created_ms=0 WHERE status='queued'");
-  assert.deepEqual(await poll(queued), empty(queued, 'failed'));
 
   const attachment = await send(0, { files: new File(['hello'], '例子.txt', { type: 'text/plain' }) });
   const active = await claim();
@@ -612,7 +609,7 @@ test('R2 length mismatches are rejected and offsets larger than 32 bits remain i
   assert.equal(await response.text(), 'AB');
 });
 
-test('delayed renewals cannot shrink a lease or exceed the deadline, expired jobs retain retry attachments', async t => {
+test('delayed renewals cannot shrink or revive a lease, expired jobs retain retry attachments', async t => {
   const { env, sql, worker, call, send, claim, progress, poll, download, count } = await setup(t);
   const req = await send(0, { files: new File(['abcd'], '原件.txt', { type: 'text/plain' }) });
   const job = await claim();
@@ -624,13 +621,13 @@ test('delayed renewals cannot shrink a lease or exceed the deadline, expired job
   assert.equal(leaseUntil(), later);
   await progress(job);
   assert.equal(leaseUntil(), later);
-  const start = Date.now() - 1790000;
-  sql.prepare('UPDATE workbench_jobs SET started_ms=?,lease_until=? WHERE id=?').run(start, start + 1795000, job.id);
-  await worker('renew', ticket);
-  assert.equal(leaseUntil(), start + 1800000);
   assert.equal(count(), 1);
   sql.exec('UPDATE workbench_jobs SET lease_until=0');
+  await worker('renew', ticket, 409);
+  assert.equal(leaseUntil(), 0);
   assert.deepEqual(await poll(req), empty(req, 'failed'));
+  await worker('renew', ticket, 409);
+  assert.equal(await claim(), null);
   const reply = (await call('threads/' + req.thread_id)).messages.at(-1).content;
   assert.match(reply, /失去联系.*附件已保留.*重新发送/);
   assert.equal(count(), 0);
@@ -642,9 +639,8 @@ test('delayed renewals cannot shrink a lease or exceed the deadline, expired job
   const queued = await send(1);
   sql.exec(`UPDATE workbench_jobs SET started_ms=0,lease_until=1800000 WHERE status='running';
     UPDATE workbench_jobs SET created_ms=0 WHERE status='queued'`);
+  assert.deepEqual(await poll(queued, 0, 1), empty(queued));
   const timeout = (await call('threads/' + req.thread_id)).messages.at(-1).content;
-  const waiting = (await call('threads/' + queued.thread_id, { user: 1 })).messages.at(-1).content;
-  assert.match(timeout, /处理已达到 30 分钟时限/);
-  assert.match(waiting, /排队已满 30 分钟.*未开始/);
-  assert.doesNotMatch(waiting, /附件已保留/);
+  assert.match(timeout, /失去联系/);
+  assert.equal((await claim()).thread_id, queued.thread_id);
 });

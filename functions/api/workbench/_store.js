@@ -30,18 +30,14 @@ export async function service(env, { worker = false } = {}) {
 // A lost execution may already have consumed model time. Never enqueue it again automatically.
 export async function expire(db) {
   const now = Date.now();
-  // Match the partial workbench_pending index so frequent claims never
-  // need to walk the full archive to find expired jobs.
+  // Match the partial workbench_pending index. Only running turns have
+  // leases. An occupied worker is not grounds for dropping queued work.
   await statement(db, `UPDATE workbench_jobs SET status='failed',updated_ms=?1,
-    reply=CASE WHEN status='queued' THEN '排队已满 30 分钟，任务未开始。'
-      WHEN lease_until>=started_ms+1800000 THEN '本次处理已达到 30 分钟时限。'
-      ELSE '与处理程序失去联系，本次处理已中断。' END ||
+    reply='与处理程序失去联系，本次处理已中断。' ||
       CASE WHEN EXISTS(SELECT 1 FROM workbench_files f WHERE f.job_id=workbench_jobs.id AND f.role='user')
         THEN '本次附件已保留。' ELSE '' END || '服务在线后，可点击“重新发送”。',
     lease_hash=NULL,lease_until=NULL
-    WHERE status IN ('queued','running') AND
-      ((status='running' AND lease_until<=?1) OR (status='queued' AND created_ms<=?2))`,
-    now, now - 1800000).run();
+    WHERE status IN ('queued','running') AND status='running' AND lease_until<=?1`, now).run();
 }
 
 export async function readBody(request, multipart, jsonLimit = 4096) {

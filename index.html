@@ -4298,6 +4298,8 @@
         el('Demo').hidden = !status?.demo;
         el('Demo').textContent = status?.native_paid ? '本机实测 · 真实计费' : '本地模拟';
         el('Offline').hidden = !status || status.online;
+        el('Offline').textContent = !status?.disconnected && detail?.thread.status === 'processing'
+          ? '暂时不能发送新消息，仍可查看进度和回答问题。' : '当前服务离线';
         el('ModelNotice').hidden = !status?.online || !el('ModelNotice').textContent;
         el('Send').disabled = !workbenchCanSend(state, draft());
         form.setAttribute('aria-busy', String(Boolean(posting || (state.sentId && state.loading))));
@@ -5191,9 +5193,12 @@
         stage.setAttribute('role', 'status');
         entry.append(body, stage);
         const reply = liveReply = { id: thread.id, requestId: thread.request_id, entry, body, text: '', offset: 0, fixed: 0 };
+        // A worker draining existing leases stops accepting new messages.
+        // The authenticated site can still relay questions for those leases.
         const current = () => state === owner && liveReply === reply && owner.id === reply.id &&
           owner.detail?.thread.request_id === reply.requestId && owner.detail.thread.status === 'processing' &&
-          visible() && !owner.checking && !owner.deleting && !owner.posting && owner.status?.online && entry.isConnected;
+          visible() && !owner.checking && !owner.deleting && !owner.posting &&
+          owner.status && !owner.status.disconnected && entry.isConnected;
         reply.watch = watchWorkbenchProgress(thread, request, current, (text, label, first) => {
           const top = stream.scrollTop, height = stream.scrollHeight;
           const follow = height - stream.clientHeight - top < 16;
@@ -5462,7 +5467,7 @@
             return;
           }
           if (!error.status || error.status === 503) {
-            owner.status = { ...owner.status, online: false };
+            owner.status = { ...owner.status, online: false, disconnected: !error.status };
             poll();
           }
           if (error.status === 409) loadDetail();
@@ -5598,7 +5603,7 @@
           el('Limit').textContent = '最多 ' + status.max_files + ' 个文件，合计 ' + status.max_bytes / (1024 * 1024) + ' MiB';
         } catch {
           if (!current()) return;
-          owner.status = { ...owner.status, online: false };
+          owner.status = { ...owner.status, online: false, disconnected: true };
         }
         if (!current()) return;
         updateControls();
@@ -5810,7 +5815,7 @@
       window.addEventListener('offline', () => {
         if (!state) return;
         state.pollRevision++;
-        state.status = { ...state.status, online: false };
+        state.status = { ...state.status, online: false, disconnected: true };
         updateControls();
       });
       return { signIn, display, reset };

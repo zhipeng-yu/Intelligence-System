@@ -340,10 +340,32 @@ test('opening history, reduced motion, interruption and abnormally large bursts 
   assert.equal(leaving.frames.size, 0);
 });
 
+test('draining stops new submissions but an existing lease can still ask and receive an answer', async () => {
+  const { ui, calls, transcript, state } = page();
+  state.status = { online: false };
+  ui.updateControls();
+  assert.equal(calls[0].signal.aborted, false);
+  calls[0].resolve({ ...packet(1, ''), question: { id: 'date', blocking: true,
+    questions: [{ title: '哪天？', options: [] }] } });
+  await flush();
+  const form = transcript.lastChild.lastChild;
+  assert.equal(form.localName, 'form');
+  form.childNodes[2].lastChild.value = '周二';
+  ui.jsonRequest = (method, data) => ({ method, data });
+  let posted;
+  ui.request = async (path, options) => { posted = { path, ...options }; };
+  await form.onsubmit({ preventDefault() {} });
+  assert.equal(posted.path, 'questions/turn');
+  assert.equal(posted.method, 'POST');
+  assert.equal(posted.data.question_id, 'date');
+  assert.deepEqual([...posted.data.answers], ['周二']);
+  assert.equal(form.parent, null);
+});
+
 test('switching chats, rechecking ownership, hiding the page or losing connectivity suspends live rendering', async () => {
   for (const pause of [
     ui => { ui.state.id = 'another'; }, ui => { ui.state = null; },
-    ui => { ui.state.status.online = false; }, ui => { ui.state.checking = true; },
+    ui => { ui.state.status = { online: false, disconnected: true }; }, ui => { ui.state.checking = true; },
     ui => { ui.visible = () => false; }, ui => { ui.releaseLiveReply(); }
   ]) {
     const { ui, calls, transcript, timers } = page();

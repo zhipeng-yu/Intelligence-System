@@ -162,6 +162,46 @@ const answer = (q, answers = ['其他版式', '补充日期']) => ({ question_id
 const visible = q => ({ id: q.question_id, questions: q.questions, blocking: q.blocking });
 const waiting = { ok: true, answers: null };
 
+test('rolling leases keep a blocking question and queued work across an hour and a quota reset', async t => {
+  const start = Date.parse('2026-12-27T15:30:00Z');
+  let now = start;
+  t.mock.method(Date, 'now', () => now);
+  const { db, call, send, claim, finish } = await setup(t);
+  const req = await send(), job = await claim(), q = ask(job), queued = await send();
+  const ticket = { id: job.id, lease: job.lease };
+  assert.deepEqual(await call('worker/question', q), waiting);
+  await call('worker/heartbeat', { ready: false, demo: false, metered: true, parallel: 4, max_parallel: 8 });
+  assert.equal((await call('status')).online, false);
+  const lease = db.sql.prepare('SELECT started_ms,lease_until FROM workbench_jobs WHERE id=?');
+  for (let minute = 1; minute <= 61; minute++) {
+    now += 60000;
+    const usage = { tokens: Math.min(minute, 15), images: 0, complete: true };
+    const renewal = await call('worker/renew', { ...ticket, usage });
+    assert.equal(renewal.token_budget, 10000000);
+    const row = lease.get(job.id);
+    assert.equal(row.started_ms, start);
+    assert.equal(row.lease_until, now + 90000);
+    if (minute === 29) assert.equal((await call('status')).quota.used, 15);
+    if (minute === 30) assert.equal((await call('status')).quota.used, 0);
+  }
+  assert.equal((await call(poll(queued))).status, 'processing');
+  assert.deepEqual((await call(poll(req))).question, visible(q));
+  await call(answerPath(req), answer(q));
+  assert.deepEqual(await call('worker/question', q), { ok: true, answers: answer(q).answers });
+  await finish(job);
+  await finish(job); // a lost acknowledgement must not double-charge the prior week
+  await call('worker/renew', ticket, { status: 409 });
+  assert.equal((await call(poll(req))).status, 'completed');
+  await call('worker/heartbeat', { ready: true, demo: false, metered: true, parallel: 4, max_parallel: 8 });
+  const next = await claim();
+  assert.equal(next.thread_id, queued.thread_id);
+  await finish(next);
+  assert.equal(await claim(), null);
+  assert.equal((await call('status')).quota.used, 0);
+  assert.deepEqual(db.sql.prepare('SELECT used FROM workbench_token_weeks').all().map(r => r.used), [34]);
+  assert.equal(db.sql.prepare('SELECT count(*) n FROM workbench_token_holds').get().n, 0);
+});
+
 test('questions survive repeated polls without text revisions, and only the first answer is accepted', async t => {
   const { db, call, send, claim, finish } = await setup(t);
   const req = await send(), job = await claim(), first = ask(job), second = { ...ask(job), blocking: false };

@@ -31,7 +31,23 @@ Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\ca5819e"
 - 登录自启模式应为 `NativeCurrentLogin`。唯一工作进程应含 `--native-current-login`，只读确认 `workbench_service.seen_ms` 持续更新、心跳字段符合上表。
 - 上述脚本加 `-NativeCurrentLogin` 手动启动，用 `-Install -NativeCurrentLogin` 安装登录自启。临时停止用 `-Stop`。当前版本无参数会进入旧模式。
 - 停机或换版前，确认 `workbench_jobs` 中 `queued` 和 `running` 均为零。切换目录时，在原目录用 `-Uninstall` 移除启动项并停止，确认退出后才从新目录安装和启动。核对唯一进程、启动项和连续心跳。
-- 回退只用 `%LOCALAPPDATA%\LeduWorkbench\releases\17484b8` 的计量版。按上述流程停旧进程，在回退目录用 `-Install` 安装，再无参数启动该版脚本。保留 0024、聊天、文件和用量。
+- 从当前正式版 `ca5819e` 回退时，只用 `%LOCALAPPDATA%\LeduWorkbench\releases\17484b8` 的计量版。按上述流程停旧进程，在回退目录用 `-Install` 安装，再无参数启动该版脚本。保留 0024、聊天、文件和用量。
+
+## 原生联网和长任务（本机已实现，未上线）
+
+新版无需迁移。另行获准发布后，从同一干净提交准备首页、Functions 和处理器。先验证运行时，等排队和运行均为零再成套切换。只换一端仍会遇到旧时限。从新版回退时也要等任务结束，再恢复表中网页和 `ca5819e` 原生处理器。
+
+在新版干净目录、Conda base 中准备 [curl 官方 Windows 归档](https://curl.se/windows/dl-8.24.0_4/curl-8.24.0_4-win64-mingw.zip)。从已下载的 ZIP 安装，程序会核验归档与可执行文件的 SHA-256。
+
+```powershell
+python -B -X utf8 -m automation.workbench_egress .\curl-8.24.0_4-win64-mingw.zip
+python -B -X utf8 -m unittest tests.test_workbench_egress
+node tests/workbench_bench/native_wallclock.mjs --https
+```
+
+仅安装到当前用户的 `%LOCALAPPDATA%\LeduWorkbench\runtime`。本机已准备好。缺少核准的 curl、Primary Runtime 的 Git CA 包或任务专属套接字时，新处理器不得上线。公网 443 连接由客户端发起 TLS，命令和 Python 保留在隔离区内。更新依赖后按[验收报告](artifacts/workbench-egress/report.md)重测。
+
+网页停止接新单时仍可回答已领取任务的有效追问。等待期间占用一个并发名额。只要租约、额度和官方执行环境有效，正常任务不受固定总时长限制。连续静默约 60 秒后查询官方环境状态，继续约 60 秒无响应则中断。工作器失去续租确认满 75 秒自行停止，站点在租约过期后回收，不自动重跑。
 
 ## 安全边界
 

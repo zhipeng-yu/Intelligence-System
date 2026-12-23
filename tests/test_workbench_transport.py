@@ -156,7 +156,35 @@ class Transport(unittest.TestCase):
             worker._deliver(self.site, self.lease, "uploads/test?part=1", data, self.lease.headers, method="PUT")
         self.assertEqual(attempts, [data[:worker.UPLOAD_BUFFER]] * 2)
 
-    def test_healthy_slow_download_can_exceed_five_minutes_but_not_job_limit(self):
+    def test_historical_download_started_two_hours_into_a_live_turn(self):
+        self.lease.started -= 2 * 60 * 60
+        data = b"historical file"
+        item = {"id": "synthetic", "size": len(data), "mime": "text/plain"}
+        self.tls.makefile.return_value = io.BytesIO(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\n\r\n" % len(data) + data)
+        target = io.BytesIO()
+        self.site.download(self.lease, item, target)
+        self.assertEqual(target.getvalue(), data)
+        self.assertEqual(sent(self.tls).count(b"GET "), 1)
+
+    def test_download_can_cross_multiple_windows_with_progress_but_stalls_are_bounded(self):
+        item = {"id": "synthetic", "size": 100 * 1024 * 1024}
+        start = self.lease.started
+        with patch.object(worker.time, "monotonic", return_value=start) as clock:
+            def receive(*args, transfer, **kwargs):
+                _, sink, _, check = transfer
+                for n in (1, 2, 3):
+                    clock.return_value = self.lease.renewed = start + n * 1200
+                    sink.seek(n * 16 * 1024 * 1024)
+                    self.assertFalse(check())
+                clock.return_value = self.lease.renewed = start + 4800
+                check()
+
+            self.site.request = receive
+            with self.assertRaisesRegex(worker.TaskError, worker.TRANSFER_ERROR):
+                self.site.download(self.lease, item, io.BytesIO())
+
+    def test_slow_download_still_expires_without_progress(self):
         item = {"id": "synthetic", "size": 11 * 1024 * 1024}
         start = self.lease.started
         with patch.object(worker.time, "monotonic", return_value=start) as clock:
@@ -164,7 +192,7 @@ class Transport(unittest.TestCase):
                 check = transfer[-1]
                 clock.return_value = self.lease.renewed = start + 720
                 self.assertFalse(check())
-                clock.return_value = self.lease.renewed = start + 28 * 60
+                clock.return_value = self.lease.renewed = start + 20 * 60
                 check()
 
             self.site.request = receive

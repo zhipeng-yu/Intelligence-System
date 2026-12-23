@@ -11,8 +11,8 @@ import unittest
 from unittest.mock import Mock, patch
 import uuid
 
-from automation.workbench_appserver import Rpc
-from automation.workbench_execution import TaskError
+from automation.workbench_appserver import PROBE_AFTER, PROBE_GRACE, PROBE_ID, QUOTA, Rpc
+from automation.workbench_execution import Cancelled, TaskError
 from automation.workbench_native_session import command
 from automation.workbench_tools import History
 from automation.workbench_usage import Usage
@@ -37,6 +37,13 @@ class Protocol(unittest.TestCase):
     def response(self):
         return json.loads(self.host.stdin.getvalue().splitlines()[-1])
 
+    def wait_for_relay(self):
+        for _ in range(200):
+            if self.rpc.failure or "result" in self.response():
+                return
+            time.sleep(.01)
+        self.fail("teacher response did not finish")
+
     def test_unchanged_catalog_and_native_tools(self):
         args = str(command("codex", "logs"))
         for key in ("model_catalog_json", "multi_agent", "use_responses_lite", "baseInstructions",
@@ -47,11 +54,113 @@ class Protocol(unittest.TestCase):
     def test_teacher_not_default_answers_a_blocking_question(self):
         self.rpc.poll_question = Mock(side_effect=[{"answers": None}, {"answers": ["A3"]}, {}])
         self.rpc.respond(self.request)
+        self.wait_for_relay()
         self.assertEqual(self.response(), {"id": 19, "result": {"answers": {"size": {"answers": ["A3"]}}}})
         first, second, close = [call.args[0] for call in self.rpc.poll_question.call_args_list]
         self.assertEqual(first, second)
         self.assertEqual(first["questions"], [{"title": "选择尺寸", "options": ["A4"]}])
         self.assertEqual(close, dict(first, questions=[]))
+
+    def test_healthy_quiet_turn_and_unresponsive_transport(self):
+        self.host.poll.return_value = None
+        sent = threading.Event()
+        original = self.rpc.send
+
+        def observe(message):
+            original(message)
+            sent.set()
+
+        self.rpc.send = observe
+        self.rpc.last_event -= PROBE_AFTER + 1
+        self.assertTrue(self.rpc.healthy())
+        self.assertTrue(sent.wait(2))
+        self.assertEqual(self.response(), dict(method="environment/status", id=PROBE_ID,
+                                               params=dict(environmentId="ledu")))
+        self.rpc.last_event -= PROBE_GRACE
+        self.assertFalse(self.rpc.healthy())
+        self.host.stdout = io.BytesIO(json.dumps(dict(id=PROBE_ID, result=dict(status="ready"))).encode() + b"\n")
+        self.assertEqual(self.rpc.read(), {})
+        self.assertTrue(self.rpc.healthy())
+        self.assertFalse(self.rpc.probing)
+        self.host.poll.return_value = 1
+        self.assertFalse(self.rpc.healthy())
+
+    def test_same_question_survives_transient_failure_in_both_modes(self):
+        sent = threading.Event()
+        original = self.rpc.send
+
+        def observe(message):
+            original(message)
+            sent.set()
+
+        self.rpc.send = observe
+        for blocking in (True, False):
+            sent.clear()
+            self.request["params"]["isBlocking"] = blocking
+            self.rpc.poll_question = Mock(side_effect=[None, {"answers": ["A5"]}, {}])
+            with patch.object(self.rpc.finished, "wait", return_value=False):
+                self.rpc.respond(self.request)
+                self.assertTrue(sent.wait(2))
+            one, two, closed = self.rpc.poll_question.call_args_list
+            self.assertEqual(one, two)
+            self.assertEqual(closed.args[0], dict(one.args[0], questions=[]))
+            self.assertEqual(self.response()["result"]["answers"]["size"]["answers"], ["A5"])
+
+    def test_blocking_question_spans_an_hour_and_checks_quota_again_before_answer(self):
+        self.rpc.usage = usage = Usage()
+        usage.budget(200)
+        usage.record(usage.begin(), 120)
+        with patch("automation.workbench_appserver.time") as clock:
+            clock.monotonic.return_value = 0
+
+            def poll(fields):
+                if not fields["questions"]:
+                    return {}
+                if clock.monotonic.return_value == 0:
+                    clock.monotonic.return_value = 3600
+                    return {"answers": None}
+                usage.budget(0)
+                return {"answers": ["A5"]}
+
+            self.request["params"]["autoResolutionMs"] = 100
+            self.rpc.poll_question = poll
+            with patch.object(self.rpc.finished, "wait", return_value=False):
+                self.rpc.respond(self.request)
+                self.wait_for_relay()
+        self.assertEqual(str(self.rpc.failure), QUOTA)
+        self.assertNotIn("result", self.response())
+        self.assertEqual(usage.snapshot()["tokens"], 120)
+
+    def test_blocking_question_keeps_reader_free_for_probes_and_disconnects(self):
+        opened, release = threading.Event(), threading.Event()
+
+        def poll(data):
+            opened.set()
+            release.wait(3)
+            return {"answers": None}
+
+        self.rpc.poll_question = poll
+        self.rpc.respond(self.request)
+        try:
+            self.assertTrue(opened.wait(2))
+            self.host.poll.return_value = None
+            self.rpc.last_event -= PROBE_AFTER + 1
+            self.assertTrue(self.rpc.healthy())
+            self.assertTrue(self.rpc.probing)
+            self.host.stdout = io.BytesIO(
+                b'{"method":"thread/environment/disconnected","params":{"environmentId":"ledu"}}\n')
+            with self.assertRaises(ValueError):
+                self.rpc.read()
+        finally:
+            self.rpc.finished.set()
+            release.set()
+
+    def test_unrecoverable_blocking_question_error_fails_instead_of_waiting_forever(self):
+        self.rpc.poll_question = Mock(side_effect=OSError)
+        self.rpc.respond(self.request)
+        self.wait_for_relay()
+        self.assertIsInstance(self.rpc.failure, TaskError)
+        self.assertNotIn("result", self.response())
 
     def test_optional_question_does_not_stall_receipts(self):
         opened, release = threading.Event(), threading.Event()
@@ -67,10 +176,7 @@ class Protocol(unittest.TestCase):
         self.assertTrue(opened.wait(2))
         self.assertNotIn("result", self.response())
         release.set()
-        for _ in range(100):
-            if "result" in self.response():
-                break
-            time.sleep(.01)
+        self.wait_for_relay()
         self.assertEqual(self.response()["result"]["answers"]["size"]["answers"], ["A5"])
 
     def test_no_secret_foreign_or_host_request_forwarded(self):
@@ -153,7 +259,7 @@ class Chat:
     def binding(self):
         return json.loads((self.executor.states / (self.scope + ".json")).read_bytes())
 
-    def submit(self, text, **kwargs):
+    def submit(self, text, *, cancelled=lambda: False, **kwargs):
         job_id = uid()
         self.rows.append(dict(id=job_id + "-user", role="user", content=text, files=[]))
         latest = self.rows[-24:]
@@ -167,7 +273,7 @@ class Chat:
             task = Path(folder)
             (task / "out").mkdir()
             result = self.executor.execute(
-                task, [dict(m, files=[]) for m in latest], lambda: False,
+                task, [dict(m, files=[]) for m in latest], cancelled,
                 model="gpt-6.2-sol", effort="medium", history=history, usage=self.usage,
                 progress=lambda text, stage: self.stream.append(text),
                 job=job, verify=lambda: None, check=lambda entry: dict(keep=[entry["job_id"]]), **kwargs)
@@ -182,6 +288,45 @@ class Chat:
 
 @unittest.skipUnless(os.name == "nt", "requires Windows Codex and its primary runtime")
 class SignedServers(unittest.TestCase):
+    def test_lease_cancellation_while_waiting_prevents_followup(self):
+        from tests.workbench_native_fixture import question
+        calls, lost = [], threading.Event()
+
+        def provider(req):
+            calls.append(1)
+            return question(req)
+
+        def poll(fields):
+            lost.set()
+            return {"answers": ["周二"]}
+
+        with fixture(provider) as executor:
+            chat = Chat(executor)
+            with self.assertRaises(Cancelled):
+                chat.submit("test", cancelled=lost.is_set, poll_question=poll)
+            self.assertTrue(lost.is_set())
+            self.assertEqual(calls, [1])
+            self.assertEqual(chat.binding()["total"], 0)
+
+    def test_question_aborts_on_budget_change_without_another_provider_request(self):
+        from tests.workbench_native_fixture import question
+        calls = []
+
+        def provider(req):
+            calls.append(1)
+            return question(req)
+
+        with fixture(provider) as executor:
+            chat = Chat(executor)
+
+            def poll(fields):
+                chat.usage.budget(0)
+                return {"answers": ["周二"]}
+
+            with self.assertRaisesRegex(TaskError, QUOTA):
+                chat.submit("test", poll_question=poll)
+            self.assertEqual(calls, [1])
+
     def test_parent_child_isolation_and_metering(self):
         seen = []
         child_done = threading.Event()

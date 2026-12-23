@@ -135,6 +135,9 @@ class ModelDiscoveryTests(unittest.TestCase):
             self.run_pages("partial", cancelled=(self.root / "started").exists)
         with self.assertRaises(TimeoutError):
             self.run_pages("partial", timeout=0.25)
+        (self.root / "started").unlink()
+        with self.assertRaises(TimeoutError):
+            self.run_pages("partial", timeout=None, cancelled=(self.root / "started").exists)
         self.assertLess(time.monotonic() - start, 6)
 
     def test_cancelled_before_launch(self):
