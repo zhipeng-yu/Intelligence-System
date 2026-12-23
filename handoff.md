@@ -6,9 +6,9 @@
 
 | 组件 | 已验证状态 |
 | --- | --- |
-| Pages Production/main | 部署 `4cd3437a`，源码 `1774bed`，已启用管理员批量开通 |
+| Pages Production/main | 部署 `2e7750e5`，源码 `2b2818d`，原生联网与长任务已上线 |
 | D1 | 已登记 0001～0022 及 0024，共 23 项。0023 属于暂停任务，未应用 |
-| Windows 处理器 | `ca5819e`，当前 Codex 登录，原生模式，登录自启 |
+| Windows 处理器 | `2b2818d`，当前 Codex 登录，原生模式，登录自启 |
 | 正式心跳 | `ready=1`、`demo=0`、`parallel=8`，9 个模型，默认 GPT-6.2 Sol · 中 |
 
 心跳每 5 秒一次，20 秒未更新即停收。租约 90 秒，每 20 秒续租。交付状态不明时先查站内结果，禁止重派已开始推理的请求。
@@ -24,20 +24,18 @@
 依赖 Conda base、pywin32、aiohttp、已签名的官方 Codex CLI 和 Primary Runtime。只从以下干净发布目录启动。
 
 ```powershell
-Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\ca5819e"
+Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\2b2818d"
 .\automation\start-workbench.ps1 -Status
 ```
 
 - 登录自启模式应为 `NativeCurrentLogin`。唯一工作进程应含 `--native-current-login`，只读确认 `workbench_service.seen_ms` 持续更新、心跳字段符合上表。
 - 上述脚本加 `-NativeCurrentLogin` 手动启动，用 `-Install -NativeCurrentLogin` 安装登录自启。临时停止用 `-Stop`。当前版本无参数会进入旧模式。
 - 停机或换版前，确认 `workbench_jobs` 中 `queued` 和 `running` 均为零。切换目录时，在原目录用 `-Uninstall` 移除启动项并停止，确认退出后才从新目录安装和启动。核对唯一进程、启动项和连续心跳。
-- 从当前正式版 `ca5819e` 回退时，只用 `%LOCALAPPDATA%\LeduWorkbench\releases\17484b8` 的计量版。按上述流程停旧进程，在回退目录用 `-Install` 安装，再无参数启动该版脚本。保留 0024、聊天、文件和用量。
+- 回退时按上述空队列流程恢复 Pages 部署 `4cd3437a`（源码 `1774bed`）和 `%LOCALAPPDATA%\LeduWorkbench\releases\ca5819e`。安装和启动都带 `-NativeCurrentLogin`。保留 0024、聊天、文件和用量。回退会恢复旧时限并关闭命令联网。
 
-## 原生联网和长任务（本机已实现，未上线）
+## 原生联网和长任务
 
-新版无需迁移。另行获准发布后，从同一干净提交准备首页、Functions 和处理器。先验证运行时，等排队和运行均为零再成套切换。只换一端仍会遇到旧时限。从新版回退时也要等任务结束，再恢复表中网页和 `ca5819e` 原生处理器。
-
-在新版干净目录、Conda base 中准备 [curl 官方 Windows 归档](https://curl.se/windows/dl-8.24.0_4/curl-8.24.0_4-win64-mingw.zip)。从已下载的 ZIP 安装，程序会核验归档与可执行文件的 SHA-256。
+本机已安装隔离区专用 curl。换机时下载 [curl 官方 Windows 归档](https://curl.se/windows/dl-8.24.0_4/curl-8.24.0_4-win64-mingw.zip)，在含测试的干净源码目录用 Conda base 安装并验证。程序核验归档与可执行文件的 SHA-256。
 
 ```powershell
 python -B -X utf8 -m automation.workbench_egress .\curl-8.24.0_4-win64-mingw.zip
@@ -45,7 +43,7 @@ python -B -X utf8 -m unittest tests.test_workbench_egress
 node tests/workbench_bench/native_wallclock.mjs --https
 ```
 
-仅安装到当前用户的 `%LOCALAPPDATA%\LeduWorkbench\runtime`。本机已准备好。缺少核准的 curl、Primary Runtime 的 Git CA 包或任务专属套接字时，新处理器不得上线。公网 443 连接由客户端发起 TLS，命令和 Python 保留在隔离区内。更新依赖后按[验收报告](artifacts/workbench-egress/report.md)重测。
+运行时位于 `%LOCALAPPDATA%\LeduWorkbench\runtime`。缺少核准的 curl、Primary Runtime 的 Git CA 包或任务专属套接字时不得上线。公网 443 连接由客户端发起 TLS，命令和 Python 保留在隔离区内。更新依赖后按[验收报告](artifacts/workbench-egress/report.md)重测。
 
 网页停止接新单时仍可回答已领取任务的有效追问。等待期间占用一个并发名额。只要租约、额度和官方执行环境有效，正常任务不受固定总时长限制。连续静默约 60 秒后查询官方环境状态，继续约 60 秒无响应则中断。工作器失去续租确认满 75 秒自行停止，站点在租约过期后回收，不自动重跑。
 
