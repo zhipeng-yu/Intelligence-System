@@ -248,7 +248,7 @@ def _quantities(text):
 def _read_pages(source, pages):
     # In the isolated helper only. Reuse the same path checks and PDF reader as
     # pdf_text. Do not infer boundaries from possibly forged page headings.
-    from automation.workbench_materials import open_pdf, pdf_page, task_file, PDF_BATCH_CHARS
+    from automation.workbench_materials import open_pdf, task_file, PDF_BATCH_CHARS
     path, ext = task_file(source)
     if ext != "pdf" or not source.startswith("in/"):
         raise ValueError
@@ -256,7 +256,7 @@ def _read_pages(source, pages):
     with open_pdf(path) as doc:
         for page in pages:
             if page <= doc.page_count:
-                text = pdf_page(doc, page).get_text(sort=True)
+                text = doc.page(page).get_text(sort=True)
                 result[page] = _compact(text) if len(text) <= PDF_BATCH_CHARS else None
     return result
 

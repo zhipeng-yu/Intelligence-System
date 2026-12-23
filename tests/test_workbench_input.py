@@ -13,6 +13,7 @@ from PIL import Image
 
 from automation import workbench_desktop as desktop
 from automation import workbench_execution as execution
+from automation import workbench_materials as materials
 from automation.workbench_materials import MAX_CHARS, requested_pages
 
 
@@ -99,6 +100,62 @@ class WorkbenchInputTests(unittest.TestCase):
         for item in result["messages"][0]["files"]:
             self.assertIn("ROW-001", item["material"])
             self.assertIn("至104页尚未读取", item["material"])
+
+    def test_font_resources_are_released_between_batches_and_before_preview(self):
+        # A small synthetic book exercises the same close/reopen boundaries
+        # without requiring a large book or exhausting the test machine.
+        path = self.root / "in/user-1.pdf"
+        path.write_bytes(handout())
+        original = pdf.open
+        for source in (path, io.BytesIO(path.read_bytes())):
+            handles = []
+
+            def tracked_open(**options):
+                self.assertTrue(all(d.is_closed for d in handles))
+                handles.append(original(**options))
+                return handles[-1]
+
+            with patch.object(pdf, "open", side_effect=tracked_open), materials.open_pdf(source) as reader:
+                for n in range(1, 51):
+                    self.assertIn(f"ROW-{n:03d}", reader.page(n).get_text())
+                self.assertEqual(len(handles), 3)
+                self.assertTrue(materials.pdf_preview(reader.page(1)))
+            self.assertTrue(all(d.is_closed for d in handles))
+
+    def test_retry_keeps_book_scope_and_page_hints_without_rewriting_history(self):
+        with pdf.open() as doc:
+            for n in range(1, 66):
+                doc.new_page().insert_text((20, 40), f"ROW-{n:03d}")
+            doc.set_toc([[1, "山林", 11], [2, "第一章", 12], [2, "第二章", 36], [1, "田野", 55]])
+            source = doc.tobytes()
+        for prompt, pages in (("精读《山林》", range(11, 55)), ("查看第49页", [49])):
+            messages = self.messages(prompt, ("合订本.pdf", source))
+            for _ in range(2):
+                messages.extend([{"role": "assistant", "content": "第9页", "files": []},
+                                 {"role": "user", "content": "请按上一条要求重新处理，沿用当时的附件。", "files": []}])
+            result = desktop.material(self.root, "prepare", lambda: False, messages=messages)
+            self.assertEqual(result["messages"][-1], messages[-1])
+            text = result["messages"][0]["files"][0]["material"]
+            self.assertEqual(re.findall(r"ROW-(\d+)", text), [f"{n:03d}" for n in pages])
+            messages.append({"role": "user", "content": "另查第60页", "files": []})
+            changed = desktop.material(self.root, "prepare", lambda: False, messages=messages)
+            self.assertEqual(re.findall(r"ROW-(\d+)", changed["messages"][0]["files"][0]["material"]), ["060"])
+
+    def test_memory_failures_never_skip_validation_or_start_inference(self):
+        for error in (MemoryError(), RuntimeError("code=2: realloc (1024 bytes) failed")):
+            with patch.object(materials.Materials, "extract", side_effect=error):
+                self.assertEqual(materials.prepare_materials([]), {"memory_error": True})
+        with patch.object(materials.Materials, "extract", side_effect=RuntimeError("invalid PDF")):
+            with self.assertRaises(RuntimeError):
+                materials.prepare_materials([])
+        messages = self.messages("读附件", ("说明.txt", b"abc"))
+        with patch.object(desktop, "installed_cli", return_value=Path(__file__)):
+            app = desktop.Desktop()
+        app.catalog = [dict(id="fake", is_default=True, default_effort="medium", efforts=["medium"])]
+        with patch.object(desktop, "communicate", return_value=b'{"memory_error":true}'), \
+             patch.object(app, "invoke", side_effect=AssertionError), \
+             self.assertRaisesRegex(execution.TaskError, "内存不足"):
+            app.execute(self.root, messages, lambda: False)
 
     def test_scans_with_page_numbers_are_not_hidden_by_a_separate_figure_request(self):
         with pdf.open() as doc:

@@ -31,6 +31,10 @@ MAX_REPLY = 32 * 1024 * 1024
 PDF_BATCH_CHARS = 30_000
 PDF_BATCH_PAGES = 50
 PDF_CONTEXT_PAGES = 2_000
+# Some books embed dozens of font subsets per page. MuPDF keeps resources
+# alive for the life of the document, even after shrinking its shared store.
+PDF_PAGES_PER_OPEN = 20
+RETRY_REQUEST = "请按上一条要求重新处理，沿用当时的附件。"
 IMAGE_TYPES = {"jpg": "JPEG", "jpeg": "JPEG", "png": "PNG", "webp": "WEBP"}
 OFFICE = {"docx": "word/document.xml", "pptx": "ppt/presentation.xml", "xlsx": "xl/workbook.xml"}
 
@@ -59,24 +63,53 @@ def task_file(relative):
     return path, ext
 
 
-@contextmanager
-def open_pdf(source):
-    import pymupdf as pdf
+class PdfReader:
+    """Keep just one batch of document resources, including for ZIP streams."""
 
-    options = {"filename": source} if isinstance(source, Path) else {"stream": source}
-    with pdf.open(filetype="pdf", **options) as doc:
+    def __init__(self, source):
+        self.options = {"filename": source} if isinstance(source, Path) else {"stream": source}
+        self._doc = None
+
+    def close(self):
+        import pymupdf as pdf
+        if self._doc is not None:
+            self._doc.close()
+            self._doc = None
+            pdf.TOOLS.store_shrink(100)
+
+    def open(self):
+        import pymupdf as pdf
+        doc = self._doc = pdf.open(filetype="pdf", **self.options)
         if not doc.is_pdf or not doc.page_count or doc.needs_pass or doc.is_repaired:
             raise ValueError
-        yield doc
+        self.page_count = doc.page_count
+        self.loaded = 0
+
+    def get_toc(self):
+        return self._doc.get_toc()
+
+    def page(self, number):
+        # Finish reading each page before asking for the next one.
+        if self.loaded >= PDF_PAGES_PER_OPEN:
+            self.close()
+            self.open()
+        if not 1 <= number <= self.page_count:
+            raise ValueError
+        self.loaded += 1
+        page = self._doc[number - 1]
+        if page.rect.is_empty or page.rect.is_infinite:
+            raise ValueError
+        return page
 
 
-def pdf_page(doc, number):
-    if not 1 <= number <= doc.page_count:
-        raise ValueError
-    page = doc[number - 1]
-    if page.rect.is_empty or page.rect.is_infinite:
-        raise ValueError
-    return page
+@contextmanager
+def open_pdf(source):
+    reader = PdfReader(source)
+    try:
+        reader.open()
+        yield reader
+    finally:
+        reader.close()
 
 
 def pdf_preview(page, *, annots=True):
@@ -95,7 +128,7 @@ def pdf_figure(payload):
     if ext != "pdf" or path.parent.name != "in" or type(number) is not int:
         raise ValueError
     with open_pdf(path) as doc:
-        page = pdf_page(doc, number)
+        page = doc.page(number)
         rect = page.rect
         if "box" in payload:
             box = payload["box"]
@@ -152,7 +185,7 @@ def pdf_text(payload):
         chunks, empty = [], []
         remaining, next_offset = PDF_BATCH_CHARS, 0
         for number in range(start, min(start + count, doc.page_count + 1)):
-            text = pdf_page(doc, number).get_text(sort=True)
+            text = doc.page(number).get_text(sort=True)
             position = offset if number == start else 0
             if position and position >= len(text):
                 raise ValueError
@@ -273,7 +306,7 @@ class Materials:
             available -= len(note) + 700
         numbers = targets or range(1, min(count, PDF_CONTEXT_PAGES) + 1)
         for number in numbers:
-            page = pdf_page(doc, number)
+            page = doc.page(number)
             text = page.get_text(sort=True)
             blank = not text.strip()
             if blank:
@@ -316,7 +349,7 @@ class Materials:
         for number, text in pages.items():
             label = f"第{number}页"
             if number in selected:
-                data = pdf_preview(pdf_page(doc, number))
+                data = pdf_preview(doc.page(number))
                 # Reserve space for the UTF-8 text, filenames and JSON.
                 if self.image_bytes + 4 * ((len(data) + 2) // 3) <= MAX_REPLY - 2 * 1024 * 1024:
                     label += " " + self.image(data)
@@ -469,7 +502,14 @@ class Materials:
             self.count(message["content"])
             for attachment in message["files"]:
                 self.count(attachment["name"])
-        request = messages[-1]["content"] if sum(item[3] == "pdf" for item in pending) == 1 else ""
+        request = ""
+        if sum(item[3] == "pdf" for item in pending) == 1:
+            # A retry has no new attachments. Recover the teacher's page or
+            # book hint without changing the conversation or the file list.
+            for message in reversed(messages):
+                if message["role"] == "user" and (message["files"] or message["content"] != RETRY_REQUEST):
+                    request = message["content"]
+                    break
         # Standalone images and other files retain their original limits.
         # Share remaining capacity across long PDFs regardless of upload order.
         deferred = []
@@ -689,7 +729,7 @@ def inspect_material(payload):
     reader = Materials()
     if ext == "pdf":
         with open_pdf(path) as doc:
-            p = pdf_page(doc, page)
+            p = doc.page(page)
             reader.image(pdf_preview(p, annots=False))
             text = f"第 {page}/{doc.page_count} 页\n" + p.get_text(sort=True)
     elif ext in IMAGE_TYPES:
@@ -708,6 +748,23 @@ def inspect_material(payload):
     return {"text": text[:30000], "more": len(text) > 30000, "images": reader.images[:4]}
 
 
+def prepare_materials(messages):
+    import pymupdf as pdf
+
+    try:
+        return Materials().extract(messages, validate=True)
+    except TooLarge:
+        return {"capacity": True}
+    except MemoryError:
+        return {"memory_error": True}
+    except (RuntimeError, pdf.mupdf.FzErrorSystem) as error:
+        # MuPDF may wrap an allocation failure as a native system error.
+        # Never forward its text or allow an unchecked file via the fallback.
+        if re.search(r"\b(?:malloc|calloc|realloc) \(\d+ bytes\) failed\b", str(error)):
+            return {"memory_error": True}
+        raise
+
+
 def main():
     import pymupdf as pdf
 
@@ -720,10 +777,7 @@ def main():
         import xlsxwriter
         result = {"ok": all((docx.Document, pptx.Presentation, xlsxwriter.Workbook))}
     elif payload["action"] == "prepare":
-        try:
-            result = Materials().extract(payload["messages"], validate=True)
-        except TooLarge:
-            result = {"capacity": True}
+        result = prepare_materials(payload["messages"])
     elif payload["action"] == "extract":
         result = Materials().extract(payload["messages"])
     elif payload["action"] == "inspect":

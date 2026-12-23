@@ -29,6 +29,7 @@ ORIGIN = "https://ledu-school-archive.pages.dev"
 WORKBENCH_DEFAULT = ("gpt-6.2-sol", "medium")
 MATERIALS = Path(__file__).with_name("workbench_materials.py").resolve()
 CAPACITY_ERROR = "这次需要阅读的内容超过单次处理容量，请拆分材料或在新聊天中发送。"
+MEMORY_ERROR = "读取附件时内存不足。长 PDF 可指定要读的页码，也可以把材料分段发送。"
 MODEL_ERROR = "本次未收到完整回复，请稍后重试，或选择其他可用的模型和推理强度。"
 
 
@@ -85,6 +86,8 @@ def material(root, action, cancelled, **fields):
                       OUTPUT_ERROR if action == "render" else INPUT_ERROR,
                       max_bytes=32 * 1024 * 1024, capacity_error=None if action == "prepare" else CAPACITY_ERROR)
     result = json.loads(raw)
+    if action == "prepare" and result == {"memory_error": True}:
+        raise TaskError(MEMORY_ERROR)
     # A crashed validator (including a native exit code 3) must fail closed.
     if action == "prepare" and result == {"capacity": True}:
         raise TaskError(CAPACITY_ERROR)
