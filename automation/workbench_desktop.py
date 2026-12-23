@@ -81,8 +81,12 @@ def material(root, action, cancelled, **fields):
     raw = communicate(root, [sys.executable, "-I", "-B", "-X", "utf8", str(MATERIALS)],
                       clean_environment(root), data, cancelled, 240,
                       OUTPUT_ERROR if action == "render" else INPUT_ERROR,
-                      max_bytes=32 * 1024 * 1024, capacity_error=CAPACITY_ERROR)
-    return json.loads(raw)
+                      max_bytes=32 * 1024 * 1024, capacity_error=None if action == "prepare" else CAPACITY_ERROR)
+    result = json.loads(raw)
+    # A crashed validator (including a native exit code 3) must fail closed.
+    if action == "prepare" and result == {"capacity": True}:
+        raise TaskError(CAPACITY_ERROR)
+    return result
 
 
 TOOL_STAGE = {
@@ -357,17 +361,17 @@ class Desktop:
         if not self.available():
             raise ExecutorOffline
         model, effort = resolve_options(self.catalog, model, effort)
-        paths = [f["path"] for msg in messages for f in msg["files"]]
-        if paths:
-            helper(root, {"action": "inspect", "paths": paths}, cancelled)
+        has_files = any(msg["files"] for msg in messages)
         try:
-            if not paths:
+            if not has_files:
                 from .workbench_materials import MAX_CHARS
                 if sum(len(m["content"]) for m in messages) > MAX_CHARS:
                     raise TaskError(CAPACITY_ERROR)
                 data = {"messages": messages, "images": []}
             else:
-                data = material(root, "extract", cancelled, messages=messages)
+                # A single isolated reader validates every original before it
+                # builds context, including when the context has to fall back.
+                data = material(root, "prepare", cancelled, messages=messages)
                 for event, original in zip(data["messages"], messages):
                     for attachment, source in zip(event["files"], original["files"]):
                         attachment["path"] = source["path"]
@@ -410,7 +414,7 @@ class Desktop:
                 with reserve_slot(self._subcalls, cancelled):
                     return workbench_native.run(root, model, effort, kind, prompt, images, cancelled)
 
-        if paths and progress and not cancelled():
+        if has_files and progress and not cancelled():
             progress("", "正在处理")
         tools = Tools(root, cancelled, history=history, consult=consult, native=native)
         try:
