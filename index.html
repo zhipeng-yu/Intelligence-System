@@ -787,10 +787,6 @@
     .wb-map > div:first-child::after { content: ""; position: absolute; top: 100%; left: 50%; height: 21px; border-left: 2px solid #aabdb7; }
     .wb-bars > div { display: grid; grid-template-columns: minmax(55px,24%) 1fr; align-items: center; gap: 10px; margin-block: 8px; }
     .wb-bars span { display: block; padding-left: 7px; background: linear-gradient(to right,#c6e7df var(--amount),transparent var(--amount)); }
-    #wbChoices .wb-prefs { display: flex; gap: 3px; flex-wrap: wrap; }
-    #workbenchView #wbChoices .wb-prefs button { gap: 4px; font-size: 13px; padding: 7px 8px; }
-    #workbenchView #wbChoices .wb-prefs [aria-pressed=true] { color: #125747; background: #e4f2ef; }
-    #wbPrefsNote { font-size: 12px; margin: 0 0 7px; color: #315e58; }
     .wb-entry:not(.wb-user) .wb-file { width: min(528px,100%); border-radius: 17px; padding: 12px; border-color: #e6e8eb; }
     .wb-entry:not(.wb-user) .wb-file-name { font-size: 14px; }
     .wb-entry:not(.wb-user) .wb-file img { object-fit: contain; }
@@ -1350,7 +1346,6 @@
           <div id="wbOffline" role="status" hidden>当前服务离线</div>
           <div id="wbQuotaNotice" role="status" hidden></div>
           <div id="wbModelNotice" role="status" hidden></div>
-          <div id="wbPrefsNote" role="status" hidden></div>
           <div id="wbNotice" role="status"></div>
           <div class="wb-upload" id="wbTransfer" hidden><span id="wbProgressText" role="status"></span><progress id="wbProgress" aria-label="上传进度"></progress><button id="wbStop" type="button">取消上传</button></div>
           <form id="wbForm">
@@ -3720,7 +3715,6 @@
       if (!threadId && transfer?.projectId) body.set('project_id', transfer.projectId);
       body.set('model', transfer?.model || 'default');
       body.set('effort', transfer?.effort || 'default');
-      if (transfer?.options && Object.keys(transfer.options).length) body.set('options', JSON.stringify(transfer.options));
       if (draft.files.length > 5 || draft.files.reduce((n, f) => n + f.size, 0) > 32 * 1024 * 1024) {
         body.set('upload_ids', JSON.stringify(await uploadWorkbenchFiles(draft, request, transfer)));
       } else draft.files.forEach(file => body.append('files', file));
@@ -3993,7 +3987,6 @@
 
       function signIn(userId) {
         state = {
-          options: {},
           userId, controller: new AbortController(), status: null, id: '', detail: null,
           initialized: false, checking: false, receiptIndex: 0, deletedFiles: new Set(),
           projectId: '', projectDrafts: new Map(), projects: [], folded: new Set(), recentIds: new Set(),
@@ -4095,41 +4088,6 @@
           });
           group.append(button);
         }
-        function presets(title, key, items) {
-          const group = section(title);
-          group.classList.add('wb-prefs');
-          for (const [value, label] of items) {
-            const button = node('button', label);
-            button.type = 'button';
-            button.dataset.choice = key + '-' + value;
-            button.setAttribute('aria-pressed', String((state.options[key] || '') === value));
-            button.addEventListener('click', () => {
-              if (!state || state.posting) return;
-              if (value) state.options[key] = value;
-              else delete state.options[key];
-              syncComposer();
-            });
-            group.append(button);
-          }
-        }
-        presets('工具与用量', 'budget', [['','按需'],['local','仅本地工具'],['review','本轮独立复核']]);
-        panel.append(node('small', state.options.budget === 'local'
-          ? '主模型仍需联网。关闭额外搜索、生图和助手。'
-          : state.options.budget === 'review'
-            ? '同型号同档位加一次独立复核，必要时再改一次。会增加用量和等待时间，发送后关闭。'
-            : '可按需搜索、生图或请助手协作，会增加用量。'));
-        presets('默认年级', 'grade', [['','不限'], ...[...'一二三四五六'].map(n => [n,n])]);
-        presets('表达偏好', 'style', [['','自动'], ...['简洁','讲解','图文'].map(v => [v,v])]);
-        panel.append(node('small', '以本轮要求为准。偏好仅本页有效，刷新或退出后清除。'));
-        const clear = node('button', '清除偏好和工具设置');
-        clear.type = 'button';
-        clear.dataset.choice = 'reset';
-        clear.addEventListener('click', () => {
-          if (!state || state.posting) return;
-          state.options = {};
-          syncComposer();
-        });
-        panel.append(clear);
         const modelGroup = section('模型');
         for (const model of models) {
           option(modelGroup, 'model', model.id, model.name, model.is_default, () => {
@@ -4174,15 +4132,10 @@
           if (input.value) resizeInput();
         }
         el('Options').title = strength ? label + ' · 推理强度 ' + strength : label;
-        const { grade, style, budget } = state.options;
-        const summary = [grade && grade + '年级', style,
-          budget === 'review' ? '本轮独立复核 · 额外用量' : budget === 'local' ? '仅本地工具' : ''].filter(Boolean).join(' · ');
-        el('PrefsNote').hidden = !summary;
-        if (el('PrefsNote').textContent !== summary) el('PrefsNote').textContent = summary;
         if (el('ModelNotice').textContent !== error) el('ModelNotice').textContent = error;
         if (el('Choices').hidden) return;
         if (!models.length) return closePopups(true);
-        const signature = JSON.stringify([models, state.model, state.effort, state.status.demo, state.options]);
+        const signature = JSON.stringify([models, state.model, state.effort, state.status.demo]);
         if (focusGroup || state.choiceSignature !== signature) {
           renderChoices(choice, focusGroup);
           state.choiceSignature = signature;
@@ -4195,8 +4148,6 @@
         el('Transfer').hidden = true;
         el('Choices').replaceChildren();
         el('ModelNotice').hidden = true;
-        el('PrefsNote').hidden = true;
-        el('PrefsNote').textContent = '';
         el('ModelNotice').textContent = el('Options').title = '';
         el('ModelLabel').textContent = 'Codex';
         el('EffortLabel').textContent = '默认';
@@ -5290,7 +5241,7 @@
             if (state !== owner) throw new Error('会话已退出。');
             return request(path, path.startsWith('uploads') ? { ...options, signal: transfer.signal } : options);
           }, {
-            projectId: owner.projectId, model: owner.model, effort: owner.effort, options: owner.options,
+            projectId: owner.projectId, model: owner.model, effort: owner.effort,
             progress(bytes, total, nth, count) {
               if (state !== owner) return;
               el('Transfer').hidden = false;
@@ -5302,7 +5253,6 @@
           });
           if (owner !== state) return;
           owner.drafts.delete(owner.id);
-          if (owner.options.budget === 'review') delete owner.options.budget;
           owner.posting = false;
           select(result.thread_id, false, '', result.request_id);
           loadHistory();

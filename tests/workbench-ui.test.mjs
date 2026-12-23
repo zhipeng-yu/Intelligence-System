@@ -48,6 +48,21 @@ test('the model picker uses advertised defaults, sends actual IDs and only offer
   assert.equal(workbenchCanSend(state, fileOnly), true);
 });
 
+test('the composer omits preference controls and sends new turns and follow-ups with default tools, grade and style', async () => {
+  assert.doesNotMatch(html, /wbPrefsNote|工具与用量|默认年级|表达偏好|清除偏好和工具设置/);
+  const transfer = { model: 'full', effort: 'high', options: { budget: 'review', grade: '三', style: '图文' } };
+  for (const thread of ['', 'existing']) {
+    let posted;
+    await deliverWorkbenchDraft(message(), thread, async (_, { body }) => {
+      posted = body;
+      return { request_id: body.get('request_id'), thread_id: thread || 'created' };
+    }, transfer);
+    assert.equal(posted.has('options'), false);
+    assert.equal(posted.get('model'), 'full');
+    assert.equal(posted.get('effort'), 'high');
+  }
+});
+
 test('catalog refresh cannot silently change a model or reasoning level and an empty list blocks sending', () => {
   const state = { status: modelStatus(), model: 'full', effort: 'ultra' };
   const [brief, full] = state.status.catalog;
