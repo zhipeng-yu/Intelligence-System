@@ -1,10 +1,10 @@
 import {
   MACHINE_XHS_SCOPE,
-  clearSessionCookie,
   getUserSession,
   isAdmin,
   isIngest,
   json,
+  moduleAccessError,
   networkHash,
   readUpload,
   validateTurnstile,
@@ -29,6 +29,11 @@ export const onRequestGet = withUser(async ({ request, env }) => {
 }, true);
 
 export const onRequestPost = withPublic(async ({ request, env }) => {
+  const ingest = await isIngest(request, env);
+  if (!ingest) {
+    const error = await moduleAccessError(await getUserSession(request, env), env);
+    if (error) return error;
+  }
   let form;
   try {
     form = await request.formData();
@@ -37,10 +42,6 @@ export const onRequestPost = withPublic(async ({ request, env }) => {
   }
 
   const admin = await isAdmin(request, env);
-  const ingest = await isIngest(request, env);
-  if (!ingest && !await getUserSession(request, env)) {
-    return json({ error: '请先登录。' }, 401, { 'Set-Cookie': clearSessionCookie() });
-  }
   let addressHash = null;
   if (!admin) {
     const address = request.headers.get('CF-Connecting-IP') || '';

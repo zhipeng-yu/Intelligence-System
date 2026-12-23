@@ -144,6 +144,25 @@ export async function getUserSession(request, env, now = new Date()) {
   `).bind(tokenHash, now.toISOString()).first();
 }
 
+// Pin the four preview modules to the owner's immutable user ID, never a display name.
+const MODULE_ADMIN_ID_HASH = '277e1bec2471d18c341932ad3cf1ab8951cb149086964b33f84136d920274371';
+
+async function canAccessModules(user, env) {
+  return await sha256Hex(user.id) === (env.MODULE_ADMIN_ID_HASH ?? MODULE_ADMIN_ID_HASH);
+}
+
+export async function sessionUser(user, env) {
+  if (!user) return null;
+  const { id, phone_last4, note } = user;
+  return { id, phone_last4, note, can_access_modules: await canAccessModules(user, env) };
+}
+
+export async function moduleAccessError(user, env) {
+  if (!user) return json({ error: '请先登录。' }, 401, { 'Set-Cookie': clearSessionCookie() });
+  if (!await canAccessModules(user, env)) return json({ error: '正在开发 敬请期待' }, 403);
+  return null;
+}
+
 function storageError(env) {
   return !env.DB || !env.BUCKET ? json({ error: '服务存储尚未配置完成。' }, 503) : null;
 }
@@ -190,11 +209,14 @@ export function withAuth(handler) {
   });
 }
 
+// Only the four restricted modules and their management routes use this wrapper.
+// Auth and the AI workbench use getUserSession directly.
 export function withUser(handler, requireStorage = false) {
   const wrapper = requireStorage ? withPublic : withDatabase;
   return wrapper(async context => {
     const user = await getUserSession(context.request, context.env);
-    if (!user) return json({ error: '请先登录。' }, 401, { 'Set-Cookie': clearSessionCookie() });
+    const error = await moduleAccessError(user, context.env);
+    if (error) return error;
     return handler({ ...context, user });
   });
 }

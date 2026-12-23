@@ -5,12 +5,14 @@ import {
   MACHINE_XHS_SCOPE,
   MAX_SECTION_CONTENT,
   OTHER_PRODUCTS_SECTION_KEY,
-  PROFILE_SECTIONS
+  PROFILE_SECTIONS,
+  sha256Hex
 } from '../functions/_shared.js';
 import { onRequestGet } from '../functions/api/profile/index.js';
 import { onRequestPost as onRequestUndo } from '../functions/api/profile/undo.js';
 import { onRequestPost as onRequestAnalyze, parseProfileUpdates } from '../functions/api/documents/[id]/analyze.js';
 
+const MODULE_ADMIN_ID_HASH = await sha256Hex('user-a');
 const ADMIN_KEY = '0123456789abcdef0123456789abcdef';
 
 class ProfileDB {
@@ -212,6 +214,7 @@ function arkResponse(value) {
 
 function env() {
   return {
+    MODULE_ADMIN_ID_HASH,
     ADMIN_KEY,
     ARK_API_KEY: 'test-api-key',
     TURNSTILE_SITE_KEY: 'test-site-key',
@@ -256,7 +259,7 @@ function addAnalyzable(bindings, id, response, values = {}) {
   bindings.ARK_FETCH = async () => arkResponse(response);
 }
 
-test('profile is login-only, exposes active school-card sources, and only advertises undo to admins', async () => {
+test('the owner sees active school-card sources and needs the admin key for undo', async () => {
   const bindings = env();
   const anonymous = await onRequestGet({
     request: request('/api/profile', { headers: { Cookie: '' } }), env: bindings

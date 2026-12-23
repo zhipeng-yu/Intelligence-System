@@ -43,6 +43,12 @@
     .brand span { color: var(--ink-soft); font-size: 11px; }
     .side-label { margin: 0 14px 12px; color: var(--ink-soft); font-size: 11px; }
     .side-nav { display: grid; gap: 8px; }
+    #moduleNotice:not(:empty) {
+      position: fixed; z-index: 100; top: max(76px, 12vh); left: 50%; transform: translateX(-50%);
+      width: max-content; max-width: calc(100% - 32px); padding: 10px 18px; border-radius: 12px;
+      background: var(--ink); color: white; box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+      font-size: 15px; text-align: center; pointer-events: none;
+    }
     .side-nav button { display: flex; align-items: center; gap: 12px; min-height: 48px; width: 100%; padding: 12px 14px; border: 1px solid transparent; border-radius: 11px; text-align: left; background: transparent; color: var(--ink-soft); }
     .side-nav button:hover { background: #e7e7eb; color: var(--ink); }
     .side-nav button.active { color: var(--red-dark); background: var(--white); border-color: var(--line); box-shadow: 0 2px 5px rgb(0 0 0 / 3%); font-weight: 600; }
@@ -808,6 +814,7 @@
   </section>
 
   <div class="app-shell" id="appShell" hidden>
+    <div id="moduleNotice" role="status" aria-atomic="true"></div>
     <aside class="sidebar" aria-label="主导航">
       <div class="brand">
         <div class="brand-mark">乐</div>
@@ -1328,6 +1335,9 @@
     let documents = [];
     let profile = null;
     let isAdmin = false;
+    let canAccessModules = false;
+    let moduleNoticeTimer;
+    const moduleNotice = document.getElementById('moduleNotice');
     let canUndo = false;
     let turnstileId = null;
     let loginTurnstileId = null;
@@ -2656,11 +2666,13 @@
       } catch (error) { showMessage(loginMessage, error.message, 'error'); }
     }
 
-    async function enterApp(siteKey, userId) {
-      workbench.signIn(userId);
+    async function enterApp(siteKey, user) {
+      canAccessModules = user?.can_access_modules === true;
+      workbench.signIn(user?.id);
       loginScreen.hidden = true;
       appShell.hidden = false;
       activateView(document.getElementById('workbenchNav'));
+      if (!canAccessModules) return;
       const returnedSiteKey = await refreshData();
       await refreshNetwork();
       setupUpload(returnedSiteKey || siteKey);
@@ -3045,6 +3057,9 @@
       diagnosisWorkspace.hidden = !item;
       document.querySelector('#diagnosisEmpty').hidden = Boolean(item);
       if (!item) {
+        for (const id of ['diagnosisCaseTitle', 'diagnosisOriginalFact', 'diagnosisProblem', 'diagnosisEvidence', 'diagnosisSolution', 'diagnosisVerification']) {
+          document.getElementById(id).replaceChildren();
+        }
         document.querySelector('#diagnosisOriginalImages').replaceChildren();
         document.querySelector('#diagnosisInterview').replaceChildren();
         return;
@@ -3103,6 +3118,7 @@
 
     async function refreshDiagnoses() {
       const data = await (await apiFetch('/api/diagnoses')).json();
+      if (!canAccessModules) return;
       diagnoses = Array.isArray(data.diagnoses) ? data.diagnoses : [];
       if (!diagnoses.some(item => item.id === selectedDiagnosisId)) {
         selectedDiagnosisId = diagnoses[0]?.id || '';
@@ -3207,6 +3223,7 @@
         apiFetch('/api/network/accounts'), apiFetch('/api/network/searches')
       ]);
       const [accountData, searchData] = await Promise.all([accountResponse.json(), searchResponse.json()]);
+      if (!canAccessModules) return;
       accounts = accountData.accounts || [];
       searches = searchData.searches || [];
       networkBudget = searchData.budget || networkBudget;
@@ -3217,6 +3234,7 @@
 
     async function refreshAdminUsers() {
       const data = await (await apiFetch('/api/admin/users')).json();
+      if (!canAccessModules) return;
       renderAdminUsers(data.users || []);
     }
 
@@ -3333,6 +3351,7 @@
       const [profileData, documentsData] = await Promise.all([
         profileResponse.json(), documentsResponse.json()
       ]);
+      if (!canAccessModules) return;
       profile = profileData.profile;
       documents = Array.isArray(documentsData.documents) ? documentsData.documents : [];
       isAdmin = Boolean(profileData.is_admin && documentsData.is_admin);
@@ -3778,7 +3797,7 @@
         for (const id of ['Threads','ListNote','Title','Notice','Transcript','ConfirmTitle','ConfirmBody']) el(id).replaceChildren();
         el('Send').disabled = true;
         el('Offline').hidden = el('Demo').hidden = el('DeleteThread').hidden = el('Earlier').hidden = el('More').hidden = true;
-        if (!view.hidden) document.getElementById('schoolNav').click();
+        display(false);
       }
 
       function signIn(userId) {
@@ -5179,7 +5198,7 @@
         }));
         phoneInput.value = '';
         showMessage(loginMessage);
-        await enterApp('', (await signedIn.json()).user?.id);
+        await enterApp('', (await signedIn.json()).user);
         document.querySelector('.side-nav [aria-current="page"]').focus({ preventScroll: true });
       } catch (error) {
         showMessage(loginMessage, error.message || '登录失败。', 'error');
@@ -5190,6 +5209,10 @@
 
     document.querySelector('#logoutButton').addEventListener('click', async () => {
       if (diagnosisBusy) return;
+      appShell.hidden = true;
+      canAccessModules = false;
+      clearTimeout(moduleNoticeTimer);
+      moduleNotice.textContent = '';
       workbench.reset();
       resetGrading(true);
       bindingRevision++; clearTimeout(bindingTimer); clearBindingImage(); bindingKey = null; bindingRequest = null;
@@ -5213,6 +5236,9 @@
       renderDiagnoses();
       networkBudget = { limit: 180, actual: 0, reserved: 0, remaining: 180 };
       isAdmin = false;
+      adminUsers.hidden = true;
+      for (const list of [profileGrid, updatesList, adminUserList, accountList, searchList]) list.replaceChildren();
+      for (const form of document.querySelectorAll('#uploadForm, #adminUserForm, #accountForm, #searchForm')) form.reset();
       await showLogin();
     });
 
@@ -5344,6 +5370,12 @@
 
     function activateView(button) {
       const view = button.dataset.view;
+      if (view !== 'workbench' && !canAccessModules) {
+        clearTimeout(moduleNoticeTimer);
+        moduleNotice.textContent = '正在开发 敬请期待';
+        moduleNoticeTimer = setTimeout(() => { moduleNotice.textContent = ''; }, 2500);
+        return false;
+      }
       schoolView.hidden = view !== 'school';
       networkView.hidden = view !== 'network';
       diagnosisView.hidden = view !== 'diagnosis';
@@ -5361,11 +5393,12 @@
         if (item === button) item.setAttribute('aria-current', 'page');
         else item.removeAttribute('aria-current');
       });
+      return true;
     }
 
     document.querySelectorAll('.side-nav button').forEach(button => button.addEventListener('click', async () => {
       if (diagnosisBusy || button.getAttribute('aria-current') === 'page') return;
-      activateView(button);
+      if (!activateView(button)) return;
       const view = button.dataset.view;
       if (view === 'network') {
         try { await refreshNetwork(); } catch (error) { showMessage(searchMessage, error.message, 'error'); }
@@ -5395,7 +5428,7 @@
 
     apiFetch('/api/auth/me')
       .then(response => response.json())
-      .then(data => data.authenticated ? enterApp(data.turnstile_site_key || '', data.user?.id) : showLogin())
+      .then(data => data.authenticated ? enterApp(data.turnstile_site_key || '', data.user) : showLogin())
       .catch(error => showMessage(appShell.hidden ? loginMessage : profileMessage, error.message || '无法连接资料库，请刷新页面重试。', 'error'));
   </script>
 </body>

@@ -6,8 +6,10 @@ import { onRequestPatch } from '../functions/api/diagnoses/[id].js';
 import { parseDiagnosisTurn } from '../functions/api/diagnoses/_shared.js';
 import { onRequestGet as getImage } from '../functions/api/diagnoses/[id]/images/[imageId].js';
 import { readDiagnosisRequest } from '../functions/api/diagnoses/_images.js';
+import { sha256Hex } from '../functions/_shared.js';
 import { fixture } from './network-fixture.mjs';
 
+const otherOwner = async env => ({ ...env, MODULE_ADMIN_ID_HASH: await sha256Hex('u1') });
 const question = text => ({ status: 'question', question: text, problem: '', evidence: [], solution: '', verification: '' });
 const complete = {
   status: 'complete', question: '', problem: '作业提醒只发群消息，未触达固定未交学生',
@@ -60,7 +62,7 @@ async function create(call, user = 0, overrides = {}) {
     name: '王老师作业异常',
     phenomenon: '连续三周未提交人数由 2 人增加到 8 人，我想弄清主讲老师的跟进是否有效。',
     ...overrides
-  }, { user });
+  }, { user, asAdmin: true });
 }
 
 test('diagnoses use the cookie user and never accept client ownership', async t => {
@@ -72,7 +74,7 @@ test('diagnoses use the cookie user and never accept client ownership', async t 
   assert.equal(theirs.status, 201);
 
   const userZero = await call(onRequestGet, undefined, { user: 0, method: 'GET' });
-  const userOne = await call(onRequestGet, undefined, { user: 1, method: 'GET' });
+  const userOne = await call(onRequestGet, undefined, { user: 1, asAdmin: true, method: 'GET' });
   assert.deepEqual(userZero.data.diagnoses.map(item => item.name), ['王老师作业异常']);
   assert.deepEqual(userOne.data.diagnoses.map(item => item.name), ['李老师出勤异常']);
   assert.equal('user_id' in userZero.data.diagnoses[0], false);
@@ -98,7 +100,7 @@ test('AI follows a reported phenomenon to a teacher action and a verifiable solu
   assert.equal(response.data.diagnosis.turn_count, 1);
   assert.equal(response.data.diagnosis.messages.at(-1).content, '老师对这些未交学生采取了哪些提醒方式？');
 
-  const hidden = await call(onRequestPatch, { answer: '只发了班级群提醒。' }, { user: 1, method: 'PATCH', id });
+  const hidden = await call(onRequestPatch, { answer: '只发了班级群提醒。' }, { user: 1, asAdmin: true, method: 'PATCH', id });
   assert.equal(hidden.status, 404);
   response = await call(onRequestPatch, { answer: '只发了班级群提醒，没有逐一联系。' }, { user: 0, method: 'PATCH', id });
   assert.equal(response.data.diagnosis.status, 'completed');
@@ -228,12 +230,13 @@ test('case and answer images go to Ark, persist privately, and keep their turn o
   assert.equal(image.headers.get('Content-Type'), 'image/png');
   assert.equal(image.headers.get('X-Content-Type-Options'), 'nosniff');
   assert.match((await imageDownload(env, first.id, first.images[0].id, 0, true)).headers.get('Content-Disposition'), /^attachment;/);
-  assert.equal((await imageDownload(env, first.id, first.images[0].id, 1)).status, 404);
+  assert.equal((await imageDownload(env, first.id, first.images[0].id, 1)).status, 403);
+  assert.equal((await imageDownload(await otherOwner(env), first.id, first.images[0].id, 1)).status, 404);
   assert.equal((await imageDownload(env, first.id, first.images[0].id, null)).status, 401);
   assert.equal((await imageDownload(env, first.id, 'missing')).status, 404);
   assert.equal((await imageRequest(env, { user: null })).status, 401);
-  assert.equal((await imageRequest(env, { id: first.id, user: 1 })).status, 404);
-  assert.equal((await call(onRequestGet, undefined, { user: 1, method: 'GET' })).data.diagnoses.length, 0);
+  assert.equal((await imageRequest(await otherOwner(env), { id: first.id, user: 1 })).status, 404);
+  assert.equal((await call(onRequestGet, undefined, { user: 1, asAdmin: true, method: 'GET' })).data.diagnoses.length, 0);
   objects.clear();
   assert.equal((await imageDownload(env, first.id, first.images[0].id)).status, 404);
 });
@@ -331,7 +334,7 @@ test('completed follow-ups at the interview limit update only on success and kee
   const oldKeys = [...objects.keys()];
   const requests = [];
   useAI(env, [question('新问题？')], requests);
-  assert.equal((await imageRequest(env, { id: first.id, user: 1 })).status, 404);
+  assert.equal((await imageRequest(await otherOwner(env), { id: first.id, user: 1 })).status, 404);
   assert.equal(requests.length, 0);
   assert.equal((await imageRequest(env, { id: first.id })).status, 502);
   assert.deepEqual([...objects.keys()], oldKeys);

@@ -10,7 +10,7 @@ async function requestBinding(call, user = 0) {
   const keys = await crypto.subtle.generateKey({ name: 'RSA-OAEP', modulusLength: 2048,
     publicExponent: new Uint8Array([1,0,1]), hash: 'SHA-256' }, false, ['encrypt','decrypt']);
   const public_key = Buffer.from(await crypto.subtle.exportKey('spki', keys.publicKey)).toString('base64');
-  const result = await call(bind, { action: 'bind', public_key }, { user });
+  const result = await call(bind, { action: 'bind', public_key }, { user, asAdmin: true });
   assert.equal(result.status, 202);
   return { keys, public_key, result };
 }
@@ -30,7 +30,7 @@ test('two users have separate profiles and encrypted, owner-only, expiring QR ch
   const png = Buffer.from([137,80,78,71,13,10,26,10,1,2,3,4]);
   assert.equal((await update(call, job, { status: 'waiting', png: png.toString('base64') })).status, 200);
   const own = (await call(status, undefined, { method: 'GET' })).data.binding;
-  assert.equal((await call(status, undefined, { user: 1, method: 'GET' })).data.binding.challenge, null);
+  assert.equal((await call(status, undefined, { user: 1, asAdmin: true, method: 'GET' })).data.binding.challenge, null);
   assert.equal((await call(status, undefined, { user: null, method: 'GET' })).status, 401);
   const keyBytes = await crypto.subtle.decrypt('RSA-OAEP', first.keys.privateKey, Buffer.from(own.challenge.key, 'base64'));
   const key = await crypto.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['decrypt']);
@@ -43,7 +43,7 @@ test('two users have separate profiles and encrypted, owner-only, expiring QR ch
   assert.equal(next.user_id, 'u1'); assert.notEqual(next.profile_id, job.profile_id);
   assert.equal((await update(call, next, { status: 'waiting', png: png.toString('base64') })).status, 200);
   db.sql.prepare("UPDATE network_bindings SET expires_at='2000-01-01' WHERE user_id='u1'").run();
-  assert.equal((await call(status, undefined, { user: 1, method: 'GET' })).data.binding.status, 'expired');
+  assert.equal((await call(status, undefined, { user: 1, asAdmin: true, method: 'GET' })).data.binding.status, 'expired');
   assert.equal(db.sql.prepare("SELECT challenge_json FROM network_bindings WHERE user_id='u1'").get().challenge_json, null);
 });
 
@@ -69,7 +69,7 @@ test('refresh invalidates old callbacks, unbind retains history, disabled users 
   await requestBinding(call, 1);
   db.sql.prepare("UPDATE users SET enabled=0 WHERE id='u1'").run();
   assert.equal((await take(call)).data.job, null);
-  assert.equal((await call(status, undefined, { user: 1, method: 'GET' })).status, 401);
+  assert.equal((await call(status, undefined, { user: 1, asAdmin: true, method: 'GET' })).status, 401);
   assert.deepEqual(db.sql.prepare('PRAGMA foreign_key_check').all(), []);
 });
 
@@ -113,7 +113,7 @@ test('a late successful login cannot bind after QR expiry even without a user po
 test('queued account work waits for rebinding and never uses a disabled user profile', async t => {
   const { db, call } = await fixture(t);
   await call(add, { red_id: 'first' });
-  await call(add, { red_id: 'second' }, { user: 1 });
+  await call(add, { red_id: 'second' }, { user: 1, asAdmin: true });
   const original = db.sql.prepare("SELECT profile_id FROM network_bindings WHERE user_id='u0'").get().profile_id;
   await requestBinding(call);
   const binding = (await take(call)).data.job;

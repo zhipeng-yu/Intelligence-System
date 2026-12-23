@@ -53,13 +53,15 @@ export async function fixture(t, legacy = false, bound = true) {
   if (bound) for (let index = 0; index < 8; index++) db.sql.prepare(`INSERT INTO network_bindings
     (user_id,profile_id,request_id,status,created_at) VALUES (?,?,?,'ready','2026-01-01')`)
     .run(`u${index}`, `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`, `request-${index}`);
-  const env = { DB: db, NETWORK_WORKER_KEY: key };
-  async function call(handler, body, { user = 0, worker = false, id = '', method = 'POST' } = {}) {
+  const env = { DB: db, NETWORK_WORKER_KEY: key, MODULE_ADMIN_ID_HASH: await sha256Hex('u0') };
+  async function call(handler, body, { user = 0, asAdmin = false, worker = false, id = '', method = 'POST' } = {}) {
     if (worker && body && (body.resolve_accounts || body.resume)) body = { ...body, user_sessions: true, profile_id: body.profile_id || '00000000-0000-4000-8000-000000000001' };
     const headers = { 'Content-Type': 'application/json' };
     if (user !== null) headers.Cookie = `ledu_session=session-${user}`;
     if (worker) headers['X-Network-Worker-Key'] = worker === true ? key : worker;
-    const response = await handler({ env, params: { id }, request: new Request('https://test.invalid/api', {
+    // Cross-user isolation tests simulate a change of owner without sharing access.
+    const bindings = asAdmin ? { ...env, MODULE_ADMIN_ID_HASH: await sha256Hex(`u${user}`) } : env;
+    const response = await handler({ env: bindings, params: { id }, request: new Request('https://test.invalid/api', {
       method, headers, body: body === undefined ? undefined : JSON.stringify(body)
     }) });
     return { status: response.status, data: await response.json() };

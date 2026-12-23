@@ -6,7 +6,8 @@ import { previewBucket } from './workbench-preview-bucket.mjs';
 import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { randomToken } from '../functions/_shared.js';
+import { randomToken, sessionUser, sha256Hex } from '../functions/_shared.js';
+import { onRequestGet as documents } from '../functions/api/documents/index.js';
 import { onRequest as workbench } from '../functions/api/workbench/[[path]].js';
 import { fixture } from './network-fixture.mjs';
 import { onRequestGet as profile } from '../functions/api/profile/index.js';
@@ -130,8 +131,13 @@ const longCase = (await call(createDiagnosis, { name: '合成长案例（12轮�
 for (let index = 0; index < 12; index++) await call(updateDiagnosis, { answer: `第${index + 1}次补充的合成记录：` + '记录当时的任务、提示条件和独立表现，不涉及真实学生。'.repeat(12) }, { method: 'PATCH', id: longCase.id });
 let errors = 0;
 let authenticated = true;
+if (process.argv.includes('--ordinary-user')) {
+  env.MODULE_ADMIN_ID_HASH = gradingFixtureEnv.MODULE_ADMIN_ID_HASH = await sha256Hex('u1');
+}
+const previewUser = await sessionUser({ id: 'u0', phone_last4: '1234', note: '测试用户' }, env);
 let bindingMode = 'ready';
 const routes = { '/api/profile': { GET: profile }, '/api/network/binding': { GET: bindingGet, POST: bindingPost },
+  '/api/documents': { GET: documents },
   '/api/network/accounts': { GET: accounts, POST: add }, '/api/network/searches': { GET: searches, POST: search },
   '/api/diagnoses': { GET: diagnoses, POST: createDiagnosis }, '/api/grading': { GET: gradingStatus, POST: grade },
   '/test/grading': { GET: gradingStatus, POST: grade } };
@@ -146,7 +152,7 @@ async function handleArkGrading(incoming) {
   if (!['GET', 'POST'].includes(incoming.method)) return new Response(null, { status: 405 });
   const url = 'http://' + host + '/api/grading';
   const headers = { Cookie: authenticated ? 'ledu_session=session-0' : '' };
-  const arkEnv = { DB: db, GRADING_PROVIDER: 'ark', ARK_API_KEY: process.env.ARK_API_KEY,
+  const arkEnv = { DB: db, MODULE_ADMIN_ID_HASH: env.MODULE_ADMIN_ID_HASH, GRADING_PROVIDER: 'ark', ARK_API_KEY: process.env.ARK_API_KEY,
     ARK_GRADING_MODEL: process.env.ARK_GRADING_MODEL };
   if (!post) return gradingStatus({ env: arkEnv, request: new Request(url, { headers }) });
   if (!authenticated) return Response.json({ error: '请先登录。' }, { status: 401 });
@@ -412,9 +418,8 @@ const server = createServer(async (incoming, outgoing) => {
   else if (url.pathname === '/test-ai-repeat') { repeatNextAI = true; response = new Response('ok'); }
   else if (url.pathname === '/test-grading-failure') { failNextGrading = true; response = new Response('ok'); }
   else if (url.pathname === '/diagnostics') response = Response.json({ errors });
-  else if (url.pathname === '/api/auth/me') response = Response.json({ authenticated, user: { id: 'u0', phone_last4: '1234', note: '测试用户' }, turnstile_site_key: 'local-preview' });
-  else if (url.pathname === '/api/auth/login' || url.pathname === '/api/auth/logout') { authenticated = url.pathname.endsWith('/login'); response = Response.json({ ok: true, user: authenticated ? { id: 'u0', phone_last4:'1234', note:'测试用户' } : null }); }
-  else if (url.pathname === '/api/documents') response = Response.json({ documents: [], is_admin: false });
+  else if (url.pathname === '/api/auth/me') response = Response.json({ authenticated, user: authenticated ? previewUser : null, turnstile_site_key: 'local-preview' });
+  else if (url.pathname === '/api/auth/login' || url.pathname === '/api/auth/logout') { authenticated = url.pathname.endsWith('/login'); response = Response.json({ ok: true, user: authenticated ? previewUser : null }); }
   else if (routes[url.pathname]?.[incoming.method] || (incoming.method === 'PATCH' && /^\/api\/diagnoses\/[^/]+$/.test(url.pathname)) || /^\/api\/diagnoses\/[^/]+\/images\/[^/]+$/.test(url.pathname)) {
     const chunks = []; for await (const chunk of incoming) chunks.push(chunk);
     const body = Buffer.concat(chunks);
@@ -424,7 +429,7 @@ const server = createServer(async (incoming, outgoing) => {
     const handler = imageId ? diagnosisImage : diagnosisId ? updateDiagnosis : routes[url.pathname][incoming.method];
     const gradingFixture = url.pathname === '/test/grading';
     response = await handler({ env: gradingFixture ? gradingFixtureEnv : env, params: { id: diagnosisId, imageId }, request: new Request(url, {
-      method: incoming.method, headers: { Cookie: 'ledu_session=session-0', 'Content-Type': incoming.headers['content-type'] || 'application/json' },
+      method: incoming.method, headers: { Cookie: authenticated ? 'ledu_session=session-0' : '', 'Content-Type': incoming.headers['content-type'] || 'application/json' },
       body: body.length ? body : undefined
     }) });
     if (gradingFixture && incoming.method === 'POST' && response.ok) {

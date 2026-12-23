@@ -13,14 +13,17 @@ function uiFunction(name, context) {
   return context[name];
 }
 
-test('each authenticated entry opens the AI workbench before other sections finish loading', async () => {
+test('only the module owner preloads and opens restricted sections, even after switching accounts', async () => {
   const shell = { hidden: true, classList: { toggle() {} } };
   const buttons = ['school', 'network', 'diagnosis', 'grading', 'workbench'].map(view => ({
     dataset: { view }, classList: { toggle() {} },
     setAttribute(name, value) { this[name] = value; }, removeAttribute(name) { delete this[name]; }
   }));
   const title = {}, mobile = {}, workbenchView = {};
+  const loads = [];
   const context = {
+    canAccessModules: false, moduleNotice: {}, moduleNoticeTimer: null,
+    setTimeout(callback) { context.dismiss = callback; }, clearTimeout() {},
     appShell: shell, loginScreen: {}, schoolView: {}, networkView: {}, diagnosisView: {}, gradingView: {},
     document: {
       getElementById: id => ({ workbenchNav: buttons[4], workbenchView })[id],
@@ -31,8 +34,11 @@ test('each authenticated entry opens the AI workbench before other sections fini
       signIn(id) { this.id = id; },
       display(active) { workbenchView.hidden = !active; }
     },
-    renderGradingVoice() {}, reveal() {}, refreshNetwork() {}, setupUpload() {}, isAdmin: false,
+    renderGradingVoice() {}, reveal() {}, refreshNetwork() { loads.push('network'); },
+    setupUpload() { loads.push('upload'); }, isAdmin: false,
+    currentGradingPage() {}, checkGradingConnection() {}, scheduleGradingDraw() {},
     refreshData() {
+      loads.push('school');
       assert.equal(shell.hidden, false);
       assert.equal(workbenchView.hidden, false);
       assert.ok([context.schoolView, context.networkView, context.diagnosisView, context.gradingView].every(v => v.hidden));
@@ -43,11 +49,24 @@ test('each authenticated entry opens the AI workbench before other sections fini
   };
   const activate = uiFunction('activateView', context);
   const enter = uiFunction('enterApp', context);
-  await enter('site', 'first');
-  activate(buttons[0]);
-  assert.equal(context.schoolView.hidden, false);
-  await enter('', 'second');
+  await enter('site', { id: 'first', can_access_modules: true });
+  assert.deepEqual(loads, ['school', 'network', 'upload']);
+  for (const button of buttons.slice(0, 4)) assert.equal(activate(button), true);
+  loads.length = 0;
+  await enter('', { id: 'second', note: 'initial-admin', can_access_modules: false });
   assert.equal(context.workbench.id, 'second');
+  assert.deepEqual(loads, []);
+  for (const button of buttons.slice(0, 4)) {
+    assert.equal(activate(button), false);
+    assert.equal(context.moduleNotice.textContent, '正在开发 敬请期待');
+    assert.equal(workbenchView.hidden, false);
+    assert.deepEqual(buttons.filter(item => item['aria-current'] === 'page'), [buttons[4]]);
+    context.dismiss();
+    assert.equal(context.moduleNotice.textContent, '');
+  }
+  await enter('site', { id: 'unknown' });
+  assert.equal(activate(buttons[0]), false);
+  assert.deepEqual(loads, []);
 });
 
 test('case changes restore each in-memory text and image draft and move focus to the case heading', () => {

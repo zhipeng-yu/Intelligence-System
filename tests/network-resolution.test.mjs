@@ -27,8 +27,8 @@ test('0007 preserves legacy accounts, history and foreign keys; exact inputs nev
   const row = db.sql.prepare('SELECT * FROM watched_accounts WHERE id = ?').get(added.data.account.id);
   assert.equal(row.account_id, null); assert.equal(row.user_id, 'u0'); assert.equal(row.status, 'queued');
   assert.equal((await call(search, { keywords: ['课程'], days: 7 })).status, 409);
-  assert.equal((await call(list, undefined, { user: 1, method: 'GET' })).data.accounts.length, 0);
-  assert.equal((await call(remove, undefined, { user: 1, method: 'DELETE', id: row.id })).status, 404);
+  assert.equal((await call(list, undefined, { user: 1, asAdmin: true, method: 'GET' })).data.accounts.length, 0);
+  assert.equal((await call(remove, undefined, { user: 1, asAdmin: true, method: 'DELETE', id: row.id })).status, 404);
 });
 
 test('resolution uses the shared serial claim; validates lease, exact number, idempotency and stable ownership', async t => {
@@ -55,7 +55,7 @@ test('resolution uses the shared serial claim; validates lease, exact number, id
   assert.equal('claim_token_hash' in listed, false);
   const created = await call(search, { keywords: ['课程'], days: 7 });
   assert.equal(created.status, 201); assert.deepEqual(created.data.search.accounts, ['b'.repeat(24)]);
-  await call(add, { red_id: 'second_user' }, { user: 1 });
+  await call(add, { red_id: 'second_user' }, { user: 1, asAdmin: true });
   const searchJob = (await call(claim, { resolve_accounts: true }, { worker: true })).data.job;
   assert.equal(searchJob.id, created.data.search.id);
   assert.equal((await call(claim, { resolve_accounts: true }, { worker: true })).data.job, null);
@@ -85,11 +85,11 @@ test('account site cap is atomic and independent of detail budget; rejected inse
   const { db, call } = await fixture(t);
   for (let attempt = 0; attempt < 20; attempt++) {
     const user = Math.floor(attempt / 3);
-    const result = await call(add, { red_id: `user_${attempt}` }, { user });
+    const result = await call(add, { red_id: `user_${attempt}` }, { user, asAdmin: true });
     assert.equal(result.status, 202);
-    await call(remove, undefined, { id: result.data.account.id, user, method: 'DELETE' });
+    await call(remove, undefined, { id: result.data.account.id, user, asAdmin: true, method: 'DELETE' });
   }
-  assert.equal((await call(add, { red_id: 'over_site' }, { user: 7 })).status, 429);
+  assert.equal((await call(add, { red_id: 'over_site' }, { user: 7, asAdmin: true })).status, 429);
   assert.equal(db.sql.prepare('SELECT SUM(attempts) n FROM network_account_daily_usage').get().n, 20);
   assert.equal(db.sql.prepare('SELECT COUNT(*) n FROM network_search_jobs').get().n, 0);
 });
@@ -102,11 +102,11 @@ test('expired resolution never replays; blocked halts all work until explicit re
   assert.equal((await call(finish, ready(job), { worker: true, id: job.id })).status, 409);
   assert.equal((await call(claim, { resolve_accounts: true }, { worker: true })).data.job, null);
   assert.equal(db.sql.prepare('SELECT error_code FROM watched_accounts WHERE id=?').get(job.id).error_code, 'lease_expired');
-  await call(add, { red_id: 'blocked' }, { user: 1 });
+  await call(add, { red_id: 'blocked' }, { user: 1, asAdmin: true });
   const next = (await call(claim, { resolve_accounts: true }, { worker: true })).data.job;
   assert.equal((await call(finish, { status: 'blocked', error_code: 'security_blocked', claim_token: next.claim_token }, { worker: true, id: next.id })).status, 200);
   assert.equal(db.sql.prepare('SELECT halted FROM network_worker_control').get().halted, 1);
-  await call(add, { red_id: 'waiting' }, { user: 2 });
+  await call(add, { red_id: 'waiting' }, { user: 2, asAdmin: true });
   assert.equal((await call(claim, { resolve_accounts: true }, { worker: true })).data.halted, true);
   await call(claim, { resume: true }, { worker: true });
   assert.equal((await call(claim, { resolve_accounts: true }, { worker: true })).data.job.red_id, 'waiting');

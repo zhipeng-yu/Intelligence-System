@@ -5,6 +5,7 @@ import {
   phoneHmac,
   randomToken,
   sessionCookie,
+  sessionUser,
   sha256Hex,
   validateTurnstile,
   withDatabase
@@ -46,7 +47,7 @@ export const onRequestPost = withDatabase(async ({ request, env }) => {
       VALUES (?1, ?2, ?3, ?4)
     `).bind(sessionHash, user.id, createdAt.toISOString(), expiresAt.toISOString())
   ]);
-  return json({ user: { id: user.id, phone_last4: user.phone_last4, note: user.note } }, 200, {
+  return json({ user: await sessionUser(user, env) }, 200, {
     'Set-Cookie': sessionCookie(session)
   });
 });

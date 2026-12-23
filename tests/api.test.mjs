@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { MACHINE_XHS_SCOPE } from '../functions/_shared.js';
+import { MACHINE_XHS_SCOPE, sha256Hex } from '../functions/_shared.js';
 import { onRequestGet, onRequestPost } from '../functions/api/documents/index.js';
 import { onRequestDelete } from '../functions/api/documents/[id].js';
 import { onRequestGet as onRequestFile } from '../functions/api/documents/[id]/file.js';
 
+const MODULE_ADMIN_ID_HASH = await sha256Hex('user-a');
 const ADMIN_KEY = '0123456789abcdef0123456789abcdef';
 const INGEST_KEY = 'fedcba9876543210fedcba9876543210';
 const PDF_MIME = 'application/pdf';
@@ -111,6 +112,7 @@ class FakeBucket {
 
 function env() {
   return {
+    MODULE_ADMIN_ID_HASH,
     ADMIN_KEY,
     INGEST_KEY,
     TURNSTILE_SECRET: 'test-secret',
@@ -145,7 +147,7 @@ function uploadRequest(file, fields = {}, authorized = false) {
   }, authorized);
 }
 
-test('logged-in users can list documents while download and delete also require the admin key', async () => {
+test('the module owner can list documents while download and delete also require the admin key', async () => {
   const bindings = env();
   const list = await onRequestGet({ request: request('/api/documents'), env: bindings });
   assert.equal(list.status, 200);
@@ -178,7 +180,7 @@ test('logged-in users can list documents while download and delete also require 
   assert.deepEqual(ingestResponses.map(response => response.status), [401, 401]);
 });
 
-test('public upload, list, private download and permanent delete form a persistent lifecycle', async () => {
+test('owner upload, list, private download and permanent delete form a persistent lifecycle', async () => {
   const bindings = env();
   const createdResponse = await onRequestPost({
     request: uploadRequest(pdf(), { note: '八年级物理' }),
@@ -249,7 +251,7 @@ test('an effective profile document must be undone before permanent delete', asy
   assert.equal(bindings.DB.history[0].source_document_id, null);
 });
 
-test('Turnstile and five uploads per network per hour protect public upload', async () => {
+test('Turnstile and five uploads per network per hour protect uploads without an admin key', async () => {
   const bindings = env();
   bindings.TURNSTILE_FETCH = async () => Response.json({ success: false });
   const rejected = await onRequestPost({ request: uploadRequest(pdf()), env: bindings });
@@ -265,7 +267,7 @@ test('Turnstile and five uploads per network per hour protect public upload', as
   assert.equal(limited.status, 429);
 });
 
-test('INGEST_KEY only bypasses Turnstile while public upload still requires it', async () => {
+test('INGEST_KEY allows machine uploads without a session while owner uploads still require Turnstile', async () => {
   const bindings = env();
   let turnstileCalls = 0;
   bindings.TURNSTILE_FETCH = async () => {
@@ -273,10 +275,9 @@ test('INGEST_KEY only bypasses Turnstile while public upload still requires it',
     return Response.json({ success: false });
   };
 
-  const accepted = await onRequestPost({
-    request: uploadRequest(pdf('machine.pdf'), { ingestKey: INGEST_KEY, omitToken: true }),
-    env: bindings
-  });
+  const machineRequest = uploadRequest(pdf('machine.pdf'), { ingestKey: INGEST_KEY, omitToken: true });
+  machineRequest.headers.delete('Cookie');
+  const accepted = await onRequestPost({ request: machineRequest, env: bindings });
   assert.equal(accepted.status, 201);
   const machineDocument = (await accepted.json()).document;
   assert.equal(machineDocument.scope, MACHINE_XHS_SCOPE);

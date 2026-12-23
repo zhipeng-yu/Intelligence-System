@@ -15,6 +15,7 @@ import { onRequestPost as claimJob } from '../functions/api/network/worker/claim
 import { onRequestPost as finishJob } from '../functions/api/network/worker/jobs/[id].js';
 import { phoneHmac, sha256Hex } from '../functions/_shared.js';
 
+const MODULE_ADMIN_ID_HASH = await sha256Hex('user-a');
 const ADMIN_KEY = '0123456789abcdef0123456789abcdef';
 const INGEST_KEY = 'fedcba9876543210fedcba9876543210';
 const WORKER_KEY = 'abcdef0123456789abcdef0123456789';
@@ -265,6 +266,7 @@ class FakeDB {
 function bindings(db, turnstile = true) {
   return {
     DB: db,
+    MODULE_ADMIN_ID_HASH,
     ADMIN_KEY,
     INGEST_KEY,
     NETWORK_WORKER_KEY: WORKER_KEY,
@@ -347,6 +349,22 @@ test('phone login is non-enumerating, Turnstile-protected, hashed, and uses a se
   assert.equal(new Set(failures.map(value => JSON.stringify(value[1]))).size, 1);
 });
 
+test('login and restored sessions grant module access by user ID, regardless of display name or admin key', async () => {
+  const db = new FakeDB();
+  const env = bindings(db);
+  for (const [id, phone, allowed] of [['user-a', PHONE, true], ['user-b', '13900139000', false]]) {
+    await seedUser(db, phone, id);
+    db.users.get(id).note = allowed ? '改过的备注' : 'initial-admin';
+    const response = await login({ env, request: request('/api/auth/login', {
+      method: 'POST', admin: !allowed, body: { phone, turnstile_token: 'valid', can_access_modules: true }
+    }) });
+    assert.equal((await response.json()).user.can_access_modules, allowed);
+    const cookie = response.headers.get('Set-Cookie').match(/^ledu_session=([^;]+)/)[1];
+    const restored = await me({ env, request: request('/api/auth/me', { cookie, admin: !allowed }) });
+    assert.equal((await restored.json()).user.can_access_modules, allowed);
+  }
+});
+
 test('admin whitelist requires both a session and ADMIN_KEY; logout and disable invalidate sessions', async () => {
   const db = new FakeDB();
   await seedUser(db);
@@ -384,6 +402,7 @@ test('accounts and searches enforce ownership, shapes, active work and daily lim
   await seedSession(db, 'user-a', 'session-a');
   await seedSession(db, 'user-b', 'session-b');
   const env = bindings(db);
+  const otherEnv = { ...env, MODULE_ADMIN_ID_HASH: await sha256Hex('user-b') };
   const ids = ['aaaaaaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb', 'cccccccccccccccccccccccc'];
   for (const [index, id] of ids.entries()) db.accounts.set(`legacy-${index}`, {
     id: `legacy-${index}`, user_id: 'user-a', account_id: id, status: 'ready', created_at: new Date().toISOString()
@@ -393,11 +412,11 @@ test('accounts and searches enforce ownership, shapes, active work and daily lim
   }), env })).status, 409);
   assert.equal((await addAccount({ request: request('/api/network/accounts', {
     method: 'POST', cookie: 'session-b', body: { account_id: 'https://example.com/user' }
-  }), env })).status, 400);
+  }), env: otherEnv })).status, 400);
   const own = (await (await listAccounts({ request: request('/api/network/accounts', { cookie: 'session-a' }), env })).json()).accounts;
   assert.equal(own.length, 3);
   assert.equal((await deleteAccount({ request: request(`/api/network/accounts/${own[0].id}`, {
-    method: 'DELETE', cookie: 'session-b' }), env, params: { id: own[0].id } })).status, 404);
+    method: 'DELETE', cookie: 'session-b' }), env: otherEnv, params: { id: own[0].id } })).status, 404);
 
   for (const body of [
     { keywords: [], days: 7 }, { keywords: ['a', 'b', 'c'], days: 7 }, { keywords: ['a'], days: 2 }
@@ -414,10 +433,10 @@ test('accounts and searches enforce ownership, shapes, active work and daily lim
     method: 'POST', cookie: 'session-a', body: { keywords: ['数学'], days: 1 }
   }), env })).status, 429);
   assert.equal((await getSearch({ request: request(`/api/network/searches/${job.id}`, { cookie: 'session-b' }),
-    env, params: { id: job.id } })).status, 404);
+    env: otherEnv, params: { id: job.id } })).status, 404);
   assert.equal((await deleteSearch({ request: request(`/api/network/searches/${job.id}`, {
     method: 'DELETE', cookie: 'session-b'
-  }), env, params: { id: job.id } })).status, 404);
+  }), env: otherEnv, params: { id: job.id } })).status, 404);
   assert.equal((await deleteSearch({ request: request(`/api/network/searches/${job.id}`, { method: 'DELETE', cookie: 'session-a' }),
     env, params: { id: job.id } })).status, 409);
 
