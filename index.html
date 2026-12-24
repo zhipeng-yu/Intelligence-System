@@ -728,6 +728,40 @@
     #wbViewer section .wb-preview-tools button { min-width:36px; font-size:20px; line-height:1.2; background:var(--wb-surface,#fff); }
     #wbViewer .wb-reuse { margin-left:auto; background:var(--wb-ink,#202123); color:var(--wb-surface,#fff); border-radius:24px; padding:6px 14px; }
     #wbViewer .wb-reuse:hover { opacity:.85; }
+    #wbViewer .wb-modes, #wbLibrary .wb-batch { display:flex; align-items:center; flex-wrap:wrap; gap:4px; padding:6px 10px; font-size:13px; }
+    #wbViewer .wb-modes { border-top:1px solid var(--wb-line,#e5e5e5); background:var(--wb-surface,#fff); }
+    #wbViewer .wb-modes button { font-size:13px; background:none; }
+    #wbViewer .wb-modes button[aria-pressed=true], #wbLibrary .wb-batch button[aria-pressed=true] { background:var(--wb-ink,#202123); color:var(--wb-surface,#fff); }
+    #wbViewer .wb-modes small { flex:1; min-width:100px; padding-left:6px; line-height:1.4; }
+    #wbViewer .wb-content { display:contents; }
+    #wbViewer .wb-content > p { padding:10px 16px; }
+    #wbViewer .wb-html { display:block; min-height:150px; background:white; color-scheme:light; }
+    #wbViewer .wb-original { flex:1; min-height:0; display:flex; flex-direction:column; }
+    #wbViewer .wb-page { flex:1; min-height:0; overflow:auto; display:flex; overscroll-behavior:contain; }
+    #wbViewer .wb-page img { flex:none; margin:auto; width:100%; height:auto; box-shadow:0 2px 8px #0002; }
+    #wbViewer .wb-page[data-large] img { width:180%; }
+    #wbViewer .wb-original[data-slides] img { height:100%; object-fit:contain; }
+    #wbViewer .wb-pages { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:5px; padding:7px; font-size:13px; font-variant-numeric:tabular-nums; }
+    #wbViewer .wb-pages :is(button,select) { background:var(--wb-surface,#fff); color:var(--wb-ink,#202123); min-height:36px; padding:4px 10px; }
+    #wbViewer .wb-pages select { max-width:120px; }
+    #wbViewer[data-show] { background:#101010; color:white; }
+    #wbViewer[data-show] :is(header,.wb-preview-tools,.wb-modes,.wb-reference) { display:none; }
+    #wbViewer[data-show] section { background:#101010; }
+    #wbViewer[data-show] .wb-pages { color:white; background:#101010; }
+    #wbViewer[data-show] .wb-pages :is(button,select) { color:white; background:#303030; }
+    #wbViewer[data-show] .wb-slide { width:min(100%,calc((100dvh - 64px) * var(--aspect))); }
+    #wbViewer[data-show] :is(.wb-slide,.wb-page) { touch-action:pan-y pinch-zoom; }
+    #wbViewer .wb-reference { display:flex; gap:6px; align-items:center; justify-content:center; padding:6px; }
+    #wbViewer .wb-reference button { font-size:13px; }
+    #wbViewer .wb-reference button[aria-pressed=true] { background:var(--wb-ink,#202123); color:var(--wb-surface,#fff); }
+    #wbViewer[data-crop] :is(.wb-picture,.wb-page) { cursor:crosshair; touch-action:none; user-select:none; }
+    #wbViewer[data-crop] :is(.wb-picture,.wb-page) img { cursor:crosshair !important; }
+    #wbViewer .wb-crop { position:fixed; pointer-events:none; border:2px solid #2288f9; background:#2288f92b; }
+    #wbLibrary .wb-batch { position:sticky; top:-18px; z-index:1; background:var(--wb-surface,#fff); padding:8px 0; border-bottom:1px solid var(--wb-line,#e5e5e5); }
+    #wbLibrary .wb-batch button { padding:6px 10px; font-size:13px; }
+    #wbLibrary article:has(:checked) { border-color:var(--wb-ink,#202123); background:var(--wb-soft,#f4f4f4); }
+    #wbLibrary input[type=checkbox] { width:18px; height:18px; vertical-align:middle; margin:0 9px 0 0; accent-color:var(--wb-ink,#202123); }
+    #wbLibrary .wb-batch small { margin-left:auto; }
     #wbViewer .wb-picture { display:flex; flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
     #wbViewer .wb-picture img { margin:auto; flex:none; object-fit:contain; cursor:zoom-in; }
     #wbViewer .wb-picture-steps { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:6px; padding:10px; font-variant-numeric:tabular-nums; }
@@ -4820,18 +4854,162 @@
         return body;
       }
 
+      // A single browser download avoids the multiple-download prompt. Keep
+      // bytes intact, including identical filenames from different revisions.
+      async function downloadBundle(files, signal) {
+        const little = (size, magic) => {
+          const d = new DataView(new ArrayBuffer(size));
+          d.setUint32(0,magic,true);
+          return d;
+        };
+        const crc = Uint32Array.from({length:256},(_,n) => {
+          for (let i=0;i<8;i++) n = n&1 ? 0xedb88320 ^ (n>>>1) : n>>>1;
+          return n;
+        });
+        const data = [], entries = [], names = new Set();
+        let offset = 0;
+        for (const file of files) {
+          let name = file.name, n = 1;
+          while (names.has(name.toLowerCase())) name = file.name.replace(/(\.[^.]+)?$/, ' ('+(++n)+')$1');
+          names.add(name.toLowerCase());
+          const bytes = new TextEncoder().encode(name), reader = file.stream().getReader();
+          let sum = -1;
+          for (;;) {
+            signal.throwIfAborted();
+            const {value,done} = await reader.read();
+            if (done) break;
+            for (let i=0;i<value.length;i++) sum = crc[(sum ^ value[i])&255] ^ (sum>>>8);
+          }
+          const large = file.size >= 0xffffffff, far = offset >= 0xffffffff;
+          const head = little(30,0x04034b50), entry = little(46,0x02014b50);
+          head.setUint16(4,large ? 45 : 20,true);
+          head.setUint16(6,0x800,true);
+          head.setUint16(12,33,true);
+          head.setUint32(14,~sum,true);
+          for (const pos of [18,22]) head.setUint32(pos,large ? 0xffffffff : file.size,true);
+          head.setUint16(26,bytes.length,true);
+          head.setUint16(28,large ? 20 : 0,true);
+          entry.setUint16(4,45,true);
+          new Uint8Array(entry.buffer,6,26).set(new Uint8Array(head.buffer,4));
+          entry.setUint32(42,far ? 0xffffffff : offset,true);
+          const extra = fields => {
+            if (!fields.length) return new Uint8Array();
+            const d = little(4+fields.length*8,1);
+            d.setUint16(2,fields.length*8,true);
+            fields.forEach((v,i)=>d.setBigUint64(4+i*8,BigInt(v),true));
+            return d;
+          };
+          const sizes = large ? [file.size,file.size] : [];
+          const directory = extra(far ? [...sizes,offset] : sizes);
+          entry.setUint16(30,directory.byteLength,true);
+          data.push(head,bytes,extra(sizes),file);
+          entries.push(entry,bytes,directory);
+          offset += 30+bytes.length+head.getUint16(28,true)+file.size;
+        }
+        const index = new Blob(entries), end = little(22,0x06054b50);
+        data.push(index);
+        if (offset >= 0xffffffff || index.size >= 0xffffffff || files.length >= 65535) {
+          const tail = little(56,0x06064b50), pointer = little(20,0x07064b50);
+          tail.setBigUint64(4,44n,true);
+          tail.setUint16(12,45,true);
+          tail.setUint16(14,45,true);
+          [files.length,files.length,index.size,offset].forEach((v,i)=>tail.setBigUint64(24+8*i,BigInt(v),true));
+          pointer.setBigUint64(8,BigInt(index.size+offset),true);
+          pointer.setUint32(16,1,true);
+          data.push(tail,pointer);
+        }
+        for (const pos of [8,10]) end.setUint16(pos,Math.min(files.length,65535),true);
+        end.setUint32(12,Math.min(index.size,0xffffffff),true);
+        end.setUint32(16,Math.min(offset,0xffffffff),true);
+        const link = node('a');
+        link.href = URL.createObjectURL(new Blob([...data,end],{type:'application/zip'}));
+        link.download = '乐读文件.zip';
+        link.click();
+        setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+      }
       async function openLibrary(key, id, title) {
         const body = sheet(library, title + ' · 文件与版本');
         const files = [];
         const more = node('button', '加载更多');
         const list = node('div'), hint = node('p', '正在读取…');
-        let cursor = '';
+        const bar = node('div','','wb-batch'), current = node('button','当前版本'), all = node('button','全选已加载');
+        const pack = node('button','下载 ZIP'), use = node('button','批量加入草稿'), count = node('small');
+        const selected = new Set(), owner = state, chat = owner.id, controller = new AbortController();
+        const cancel = () => controller.abort();
+        library.addEventListener('close',cancel,{once:true});
+        owner.controller.signal.addEventListener('abort',cancel,{signal:controller.signal});
+        count.setAttribute('role','status');
+        bar.append(current,all,pack,use,count);
+        let cursor = '', latestOnly = false, notesShown = false, busy = false;
+        function syncBatch() {
+          current.disabled = busy || more.disabled;
+          current.setAttribute('aria-pressed',String(latestOnly));
+          all.disabled = busy || !files.length;
+          all.textContent = selected.size && selected.size === files.length ? '取消全选' : '全选已加载';
+          pack.disabled = use.disabled = busy || more.disabled || !selected.size;
+          list.inert = busy;
+          count.textContent = selected.size ? '已选 '+selected.size+' 份' : '';
+        }
+        all.onclick = () => {
+          const check = selected.size !== files.length;
+          for (const box of list.querySelectorAll('input')) box.checked = check;
+          selected.clear();
+          if (check) for (const file of files) selected.add(file);
+          syncBatch();
+        };
+        current.onclick = () => {
+          latestOnly = !latestOnly;
+          selected.clear();
+          files.length = 0;
+          cursor = '';
+          list.replaceChildren();
+          load();
+        };
+        async function batch(zip) {
+          const target = draft(), items = [...selected], collected = [];
+          const error = !zip && workbenchAttachmentError([...target.files,...items],owner.status);
+          if (error) { count.textContent = error; return; }
+          busy = true;
+          syncBatch();
+          more.disabled = true;
+          let failed = false;
+          try {
+            for (const file of items) {
+              count.textContent = '正在读取 '+(collected.length+1)+' / '+items.length;
+              const res = await fetch(fileUrl(file.id),{signal:controller.signal,cache:'no-store'});
+              if (!res.ok) throw new Error();
+              const blob = await res.blob();
+              if (blob.size !== file.size) throw new Error();
+              collected.push(new File([blob],file.name,{type:file.mime}));
+            }
+            if (state !== owner || !body.isConnected || !library.open) return;
+            if (zip) {
+              count.textContent = '正在打包…';
+              await downloadBundle(collected,controller.signal);
+            } else {
+              if (chat !== owner.id || draft() !== target || owner.posting) throw new Error();
+              library.close();
+              drawer.close();
+              addFiles(collected);
+            }
+          } catch { failed = true; }
+          finally {
+            busy = more.disabled = false;
+            syncBatch();
+            if (failed) count.textContent = '未完成，请重试';
+          }
+        }
+        pack.onclick = () => batch(true);
+        use.onclick = () => batch(false);
         async function load() {
           more.disabled = true;
+          syncBatch();
           try {
-            const data = await request('library?' + key + '=' + id + (cursor ? '&cursor=' + cursor : ''));
+            const data = await request('library?' + key + '=' + id + (cursor ? '&cursor=' + cursor : '') + (latestOnly ? '&current=1' : ''),
+              {signal:controller.signal});
             if (!body.isConnected || !library.open) return;
-            if (!cursor && key === 'project') {
+            if (!notesShown && key === 'project') {
+              notesShown = true;
               const notes = node('textarea'), save = node('button', '保存项目说明');
               notes.setAttribute('aria-label', '项目说明');
               notes.placeholder = '项目说明会随项目内的每次新请求提供给 Codex。';
@@ -4850,8 +5028,11 @@
             }
             files.push(...data.files);
             for (const file of data.files) {
-              const row = node('article');
-              row.append(node('small', (file.role === 'user' ? '上传' : '成品') + ' · ' + file.title + ' · ' + formatDate(new Date(file.updated_ms).toISOString())));
+              const row = node('article'), check = node('input');
+              check.type = 'checkbox';
+              check.setAttribute('aria-label','选择 '+file.name);
+              check.onchange = () => { check.checked ? selected.add(file) : selected.delete(file); syncBatch(); };
+              row.append(check,node('small', (file.role === 'user' ? '上传' : '成品') + ' · ' + file.title + ' · ' + formatDate(new Date(file.updated_ms).toISOString())));
               const card = fileCard(file, -1, '', files);
               card.querySelector('.wb-file-delete').remove();
               const open = node('button', '原聊天');
@@ -4859,14 +5040,15 @@
               row.append(card,open,reuseButton(file));
               list.append(row);
             }
-            hint.textContent = files.length ? '已加载 ' + files.length + ' 份文件，按时间从新到旧排列。预览中可切换同一聊天的同名版本。' : '还没有附件。';
+            hint.textContent = !files.length ? '还没有附件。' : latestOnly ? '每个聊天的同名文件只显示当前版本。' :
+              '已加载 ' + files.length + ' 份文件。打开预览可查看同名版本或恢复旧版。';
             cursor = data.next_cursor;
             more.hidden = !cursor;
           } catch { hint.textContent = '暂时无法读取，请重试。'; }
-          finally { more.disabled = false; }
+          finally { more.disabled = false; syncBatch(); }
         }
         more.onclick = load;
-        body.append(hint,list,more);
+        body.append(bar,hint,list,more);
         await load();
       }
 
@@ -5132,6 +5314,7 @@
           }
           paper.classList.add('wb-slide');
           paper.style.aspectRatio = width+'/'+height;
+          paper.style.setProperty('--aspect',width/height);
           paper.style.backgroundColor = fill(first(doc,'bg'));
           paper.replaceChildren(...children);
         }
@@ -5152,6 +5335,201 @@
         await render();
       }
 
+      function previewModes(body, labels) {
+        const bar = node('div','','wb-modes'), status = node('small');
+        status.setAttribute('role','status');
+        const panels = labels.map(() => node('div','','wb-content'));
+        const buttons = labels.map(label => node('button',label));
+        bar.append(...buttons,status);
+        body.replaceChildren(bar,...panels);
+        function select(index) {
+          buttons.forEach((button,i) => {
+            button.setAttribute('aria-pressed',String(i === index));
+            panels[i].hidden = i !== index;
+          });
+        }
+        select(0);
+        return {bar,status,panels,buttons,select};
+      }
+
+      function htmlPreview(file, source, body, signal) {
+        const {panels,buttons,select} = previewModes(body,['运行','源码']);
+        const code = node('pre',source);
+        panels[1].replaceWith(code);
+        panels[1] = code;
+        function run() {
+          const frame = node('iframe','','wb-html');
+          frame.title = file.name;
+          // A unique opaque origin, including on engines without credentialless
+          // support. Do not grant allow-same-origin to executable attachments.
+          frame.setAttribute('sandbox','allow-scripts allow-forms allow-modals allow-downloads allow-pointer-lock allow-popups');
+          frame.setAttribute('credentialless','');
+          frame.referrerPolicy = 'no-referrer';
+          frame.srcdoc = source;
+          panels[0].replaceChildren(frame);
+          select(0);
+        }
+        buttons[0].onclick = run;
+        buttons[1].onclick = () => { panels[0].replaceChildren(); select(1); };
+        signal.addEventListener('abort', () => panels[0].replaceChildren(), {once:true});
+        run();
+      }
+
+      // Slide show works with both native pages and the local content renderer.
+      function slideshow(pane, bar, move, pinMode, signal) {
+        const play = node('button','放映');
+        function toggle(show) {
+          if (show) pinMode();
+          viewer.toggleAttribute('data-show',show);
+          play.textContent = show ? '退出放映' : '放映';
+          arrangePreview();
+          play.focus({preventScroll:true});
+        }
+        const active = () => !pane.hidden && viewer.hasAttribute('data-show');
+        play.onclick = () => toggle(!active());
+        bar.append(play);
+        viewer.addEventListener('cancel',e => { if (active()) { e.preventDefault(); toggle(false); } },{signal});
+        viewer.addEventListener('keydown',e => {
+          if (pane.hidden || e.target.localName === 'select' || e.ctrlKey || e.metaKey || e.altKey) return;
+          if (!active() && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+          const step = {ArrowLeft:-1,ArrowUp:-1,PageUp:-1,ArrowRight:1,ArrowDown:1,PageDown:1,' ':1,Home:-Infinity,End:Infinity}[e.key];
+          if (step) { e.preventDefault(); move(step); }
+        },{signal});
+        let start;
+        pane.addEventListener('touchstart',e => {
+          start = active() && e.touches.length === 1 && e.target.closest('.wb-slide,.wb-page') ? e.touches[0] : null;
+        },{passive:true});
+        pane.addEventListener('touchend',e => {
+          if (!start || !active()) return;
+          const end = e.changedTouches[0], dx = end.clientX-start.clientX;
+          if (Math.abs(dx) > Math.max(40,Math.abs(end.clientY-start.clientY))) {
+            e.preventDefault();
+            move(dx < 0 ? 1 : -1);
+          }
+          start = null;
+        },{passive:false});
+        pane.addEventListener('click',e => {
+          if (active() && e.target.closest('.wb-slide,.wb-page')) move(e.clientX < innerWidth/3 ? -1 : 1);
+        });
+        return () => { if (active()) toggle(false); };
+      }
+
+      async function officeViewer(file,ext,body,urlFor,signal) {
+        const slides = ext === 'pptx';
+        const {panels,buttons,status,select} = previewModes(body,['原版式',ext === 'xlsx' ? '工作表与公式' : '内容']);
+        const [original,content] = panels;
+        original.className = 'wb-original';
+        original.toggleAttribute('data-slides',slides);
+        let contentChosen = false, ready = false, polling = false, page = 1, total, imageUrl, revision = 0, stopShow;
+        const path = 'files/'+encodeURIComponent(file.id)+'/preview';
+        const pageBox = node('div','','wb-page'), controls = node('div','','wb-pages');
+        const previous = node('button','上一页'), next = node('button','下一页'), pages = node('select');
+        pages.className = 'wb-page-number';
+        pages.setAttribute('aria-label','原版页码');
+        controls.append(previous,pages,next);
+        original.append(pageBox,controls);
+        function fallback(message) {
+          ready = false;
+          status.textContent = message + ' · 点原版式重试';
+          select(1);
+        }
+        async function show(n) {
+          const ticket = ++revision;
+          page = Math.min(total,Math.max(1,n));
+          pages.selectedIndex = page-1;
+          previous.disabled = page === 1;
+          next.disabled = page === total;
+          pageBox.replaceChildren(node('p','正在读取第 '+page+' 页…'));
+          try {
+            const res = await fetch(base+path+'/'+page,{signal,cache:'no-store',headers:{'X-Workbench-User':state.userId}});
+            if (!res.ok) throw new Error();
+            const blob = await res.blob();
+            if (ticket !== revision || signal.aborted) return;
+            if (imageUrl) URL.revokeObjectURL(imageUrl);
+            const image = node('img');
+            image.alt = file.name+' · 第 '+page+' 页';
+            imageUrl = image.src = URL.createObjectURL(blob);
+            await image.decode();
+            if (ticket !== revision || signal.aborted) return;
+            pageBox.replaceChildren(image);
+            pageBox.scrollTo(0,0);
+          } catch {
+            if (ticket !== revision || signal.aborted) return;
+            stopShow?.();
+            if (imageUrl) URL.revokeObjectURL(imageUrl);
+            imageUrl = null;
+            fallback('第 '+page+' 页暂时无法读取');
+          }
+        }
+        previous.onclick = () => show(page-1);
+        next.onclick = () => show(page+1);
+        pages.onchange = () => show(pages.selectedIndex+1);
+        if (slides) stopShow = slideshow(original,controls,step=>show(page+step),()=>{},signal);
+        else {
+          const zoom = node('button','放大');
+          zoom.onclick = () => {
+            const large = pageBox.toggleAttribute('data-large');
+            zoom.textContent = large ? '适应宽度' : '放大';
+          };
+          controls.append(zoom);
+        }
+        let timer;
+        async function poll() {
+          if (polling || signal.aborted) return;
+          polling = true;
+          status.textContent = '正在准备原版式…';
+          try {
+            const result = await request(path,{...jsonRequest('POST',{}),signal});
+            if (signal.aborted) return;
+            if (result.status === 'queued' || result.status === 'running') {
+              status.textContent = result.status === 'queued' ? '原版式排队中，可先看内容' : '正在生成原版式，可先看内容';
+              timer = setTimeout(poll,1500);
+            } else if (result.status === 'completed' && Number.isInteger(result.pages) && result.pages > 0) {
+              ready = true;
+              total = result.pages;
+              pages.replaceChildren();
+              for (let i=1;i<=total;i++) pages.append(node('option',i+' / '+total));
+              status.textContent = contentChosen ? '原版式已就绪' : '';
+              if (!contentChosen) { select(0); show(page); }
+            } else fallback(result.error || '原版式暂不可用');
+          } catch { if (!signal.aborted) fallback('原版式服务暂不可用'); }
+          finally { polling = false; }
+        }
+        signal.addEventListener('abort',() => {
+          clearTimeout(timer);
+          if (imageUrl) URL.revokeObjectURL(imageUrl);
+        },{once:true});
+        function chooseContent() { contentChosen = true; select(1); }
+        buttons[1].onclick = chooseContent;
+        buttons[0].onclick = () => {
+          contentChosen = false;
+          if (ready) { select(0); status.textContent=''; if (!imageUrl) show(page); }
+          else { clearTimeout(timer); poll(); }
+        };
+        content.addEventListener('pointerdown',() => { contentChosen = true; });
+        select(1);
+        content.append(node('p','正在读取内容…'));
+        buttons[0].hidden = !file.id;
+        if (file.id) poll();
+        try {
+          const response = file.id && await fetch(fileUrl(file.id),{signal,cache:'no-store'});
+          if (response && !response.ok) throw new Error();
+          await officePreview(response ? await response.blob() : file,ext,content,urlFor);
+          if (slides && !signal.aborted) {
+            const tabs = content.querySelector('select'), bar = node('div','','wb-pages');
+            function move(step) {
+              tabs.selectedIndex = Math.min(tabs.length-1,Math.max(0,tabs.selectedIndex+step));
+              tabs.onchange();
+            }
+            const back = node('button','上一页'), forward = node('button','下一页');
+            back.onclick = () => move(-1);
+            forward.onclick = () => move(1);
+            bar.append(back,forward);
+            slideshow(content,bar,move,chooseContent,signal);
+            content.append(bar);
+          }
+        } catch { content.replaceChildren(node('p','内容预览暂不可用，请查看原版式或下载原件。')); }
+      }
       const narrowPreview = matchMedia('(max-width: 1023px)');
       let preview;
       function closePreview() {
@@ -5160,11 +5538,12 @@
         viewer.replaceChildren();
         viewer.removeAttribute('aria-label');
         viewer.removeAttribute('data-full');
+        viewer.removeAttribute('data-show');
         if (visible()) resizeInput();
       }
       viewer.onclose = () => { if (!viewer.open) closePreview(); };
       function arrangePreview() {
-        const full = narrowPreview.matches || library.open || viewer.hasAttribute('data-full');
+        const full = narrowPreview.matches || library.open || viewer.hasAttribute('data-full') || viewer.hasAttribute('data-show');
         if (viewer.open && viewer.matches(':modal') !== full) viewer.close();
         if (!viewer.open) full ? viewer.showModal() : viewer.show();
         resizeInput();
@@ -5232,6 +5611,92 @@
         image.src = src;
       }
 
+      function fileReferences(file,body,versions,signal) {
+        const bar = node('div','','wb-reference'), quote = node('button','引用所选'), crop = node('button','框选引用');
+        const mark = node('div','','wb-crop');
+        bar.append(quote,crop);
+        viewer.append(bar,mark);
+        quote.hidden = crop.hidden = bar.hidden = mark.hidden = true;
+        let selection, drag;
+        function update() {
+          const image = body.querySelector('.wb-picture img,.wb-original:not([hidden]) .wb-page img');
+          crop.hidden = !image;
+          if (image) image.draggable = false;
+          quote.hidden = !selection;
+          bar.hidden = quote.hidden && crop.hidden;
+        }
+        function location(cell = '') {
+          const tab = body.querySelector('.wb-content:not([hidden]) select,.wb-original:not([hidden]) select');
+          const version = !versions.hidden && versions.selectedOptions[0]?.textContent;
+          const page = tab && (tab.classList.contains('wb-page-number') ? '第 '+(tab.selectedIndex+1)+' 页' : tab.selectedOptions[0]?.textContent);
+          return [file.name,version,page,cell].filter(Boolean).join(' · ');
+        }
+        function reference(text,attachment) {
+          if (signal.aborted || state.posting || state.checking) return;
+          if (viewer.matches(':modal')) viewer.close();
+          library.close();
+          drawer.close();
+          if (attachment) {
+            addFiles([attachment]);
+            if (!draft().files.includes(attachment)) return;
+          }
+          quoteReply(text);
+          getSelection()?.removeAllRanges();
+          selection = '';
+          update();
+        }
+        document.addEventListener('selectionchange',() => {
+          const selected = getSelection(), range = selected.rangeCount && selected.getRangeAt(0);
+          selection = '';
+          if (range && body.contains(range.commonAncestorContainer) && selected.toString().trim()) {
+            const cell = n => (n.parentElement?.closest('td') || n.closest?.('td'))?.title;
+            const from = cell(range.startContainer), to = cell(range.endContainer);
+            selection = location(from && to && from !== to ? from+':'+to : from) + '\n' + selected.toString();
+          }
+          update();
+        },{signal});
+        quote.onmousedown = e => e.preventDefault();
+        quote.onclick = () => { if (selection) reference(selection); };
+        function picking(enabled) {
+          drag = null;
+          mark.hidden = true;
+          viewer.toggleAttribute('data-crop',enabled);
+          crop.setAttribute('aria-pressed',String(enabled));
+          crop.textContent = enabled ? '拖动选区加入草稿 · 取消' : '框选引用';
+        }
+        crop.onclick = () => picking(!viewer.hasAttribute('data-crop'));
+        body.onpointerdown = e => {
+          const img = e.target;
+          if (!viewer.hasAttribute('data-crop') || !img.matches('.wb-page img,.wb-picture img') || !img.naturalWidth) return;
+          e.preventDefault();
+          img.setPointerCapture(e.pointerId);
+          const box = img.getBoundingClientRect();
+          const scale = Math.min(box.width/img.naturalWidth,box.height/img.naturalHeight);
+          const x = box.x + (box.width-img.naturalWidth*scale)/2, y = box.y + (box.height-img.naturalHeight*scale)/2;
+          const point = e => [Math.max(0,Math.min(img.naturalWidth,(e.clientX-x)/scale)),
+            Math.max(0,Math.min(img.naturalHeight,(e.clientY-y)/scale))];
+          const [a,b] = point(e);
+          drag = event => {
+            const [c,d] = point(event), left = Math.min(a,c), top = Math.min(b,d), w = Math.abs(a-c), h = Math.abs(b-d);
+            mark.hidden = false;
+            Object.assign(mark.style,{left:x+left*scale+'px',top:y+top*scale+'px',width:w*scale+'px',height:h*scale+'px'});
+            if (event.type !== 'pointerup') return;
+            picking(false);
+            if (!w || !h) return;
+            const canvas = node('canvas');
+            canvas.width = Math.ceil(w);
+            canvas.height = Math.ceil(h);
+            canvas.getContext('2d').drawImage(img,left,top,w,h,0,0,canvas.width,canvas.height);
+            const label = location('选区 '+[left,top,w,h].map(Math.round).join(', '));
+            canvas.toBlob(blob => { if (blob) reference(label,new File([blob],'选区.png',{type:'image/png'})); });
+          };
+        };
+        body.onpointermove = body.onpointerup = e => drag?.(e);
+        body.onpointercancel = () => picking(false);
+        const observer = new MutationObserver(update);
+        observer.observe(body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
+        signal.addEventListener('abort',() => { observer.disconnect(); picking(false); },{once:true});
+      }
       async function previewFile(file, libraryFiles) {
         preview?.abort();
         preview = new AbortController();
@@ -5239,11 +5704,27 @@
         const owner = state, chat = owner.id, pending = !file.id;
         const ext = file.name.toLowerCase().split('.').pop();
         const header = node('header'), title = node('strong',file.name), tools = node('div','','wb-preview-tools');
-        const body = node('section'), versions = node('select');
+        const body = node('section'), versions = node('select'), restore = node('button','恢复此版本');
         const size = node('small', ext.toUpperCase() + ' · ' + formatSize(file.size));
         const open = next => previewFile(next,libraryFiles);
         const picture = f => /\.(png|jpe?g|webp)$/i.test(f.name);
-        let files;
+        let files, versionRead = 0;
+        function markCurrent(id) {
+          restore.disabled = id === file.id;
+          restore.textContent = restore.disabled ? '当前版本' : '恢复此版本';
+          for (const option of versions.options) {
+            option.textContent = option.textContent.replace(/ · 当前$/,'') + (option.value === id ? ' · 当前' : '');
+          }
+        }
+        restore.title = '将这一版设为文件库中的当前版本，保留所有历史文件';
+        restore.onclick = async () => {
+          restore.disabled = true;
+          versionRead++;
+          try {
+            const result = await request('versions/'+file.id,jsonRequest('POST',{}));
+            if (!signal.aborted) markCurrent(result.current_id);
+          } catch { restore.disabled = false; restore.textContent = '未能恢复，重试'; }
+        };
         function refreshVersions() {
           if (pending) { files = draft().files; return; }
           files = libraryFiles ? libraryFiles.filter(f => f.thread_id === file.thread_id).reverse()
@@ -5260,7 +5741,14 @@
           }
           versions.onchange = () => open(same[versions.selectedIndex]);
           versions.hidden = same.length < 2;
+          restore.hidden = versions.hidden;
           size.hidden = !versions.hidden;
+          if (!versions.hidden) {
+            const ticket = ++versionRead;
+            request('versions/'+file.id,{signal}).then(({current_id})=>{
+              if (!signal.aborted && ticket === versionRead) markCurrent(current_id);
+            }).catch(()=>{});
+          }
         }
         refreshVersions();
         const watch = new MutationObserver(() => {
@@ -5287,7 +5775,7 @@
           link.download = file.name;
           header.append(link);
           versions.setAttribute('aria-label','已加载的同名版本');
-          tools.append(versions);
+          tools.append(versions,restore);
           if (!libraryFiles) tools.append(iconButton('删除文件 ' + file.name,'delete',() => {
             if (owner.detail) confirmDeletion(file);
           }));
@@ -5311,6 +5799,7 @@
         header.append(toggle,close);
         tools.prepend(size);
         viewer.replaceChildren(header,tools,body);
+        fileReferences(file,body,versions,signal);
         viewer.setAttribute('aria-label',file.name);
         body.append(node('p','正在打开…'));
         arrangePreview();
@@ -5321,6 +5810,7 @@
         },{signal});
         const fail = () => body.replaceChildren(node('p',pending ? '当前浏览器无法预览，请在本机打开原件。' : '当前浏览器无法预览，请下载原件查看。'));
         try {
+          if (['docx','xlsx','pptx'].includes(ext)) return await officeViewer(file,ext,body,urlFor,signal);
           if (picture(file)) {
             previewPictures(file,files.filter(picture),body,open,pending ? urlFor(file) : fileUrl(file.id)+'?preview=1',signal);
             return;
@@ -5358,7 +5848,8 @@
             tools.insertBefore(tab,tools.lastChild);
             if (navigator.pdfViewerEnabled === false) body.replaceChildren(node('p','当前浏览器不支持内嵌 PDF，可单独打开或下载查看。'));
             else body.replaceChildren(frame);
-          } else if (['docx','xlsx','pptx','zip'].includes(ext)) await officePreview(blob,ext,body,urlFor);
+          } else if (ext === 'zip') await officePreview(blob,ext,body,urlFor);
+          else if (ext === 'html' || ext === 'htm') htmlPreview(file,await blob.text(),body,signal);
           else {
             const text = await blob.slice(0,200000).text();
             body.replaceChildren(node('pre',text));

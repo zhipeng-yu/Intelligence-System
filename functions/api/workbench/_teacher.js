@@ -2,6 +2,7 @@ import { json } from '../../_shared.js';
 import { EXTENSIONS } from './_files.js';
 import { upload } from './_uploads.js';
 import { officePreview } from './_office.js';
+import { currentFiles, version } from './_versions.js';
 import { rates, SCALE } from './_pricing.js';
 import { exhausted, quota } from './_quota.js';
 import { recentSignals, steer } from './_live.js';
@@ -66,7 +67,8 @@ async function library(db, userId, url) {
   if (!!thread === !!project || !uuid(thread || project)) return missing();
   const context = project && await one(db, 'SELECT instructions FROM workbench_projects WHERE id=?1 AND user_id=?2', project, userId);
   if (project && !context) return missing();
-  const {results} = await statement(db, `SELECT f.rowid AS pos,f.id,f.name,f.mime,f.size,f.role,t.id AS thread_id,t.title,
+  const {results} = url.searchParams.get('current') === '1' ? await currentFiles(db,userId,thread,project,cursor(url))
+    : await statement(db, `SELECT f.rowid AS pos,f.id,f.name,f.mime,f.size,f.role,t.id AS thread_id,t.title,
     j.updated_ms FROM workbench_files f JOIN workbench_jobs j ON j.id=f.job_id JOIN workbench_threads t ON t.id=j.thread_id
     WHERE t.user_id=?1 AND t.${thread ? 'id' : 'project_id'}=?2 AND f.rowid<?3 ORDER BY f.rowid DESC LIMIT 51`,
     userId, thread || project, cursor(url)).all();
@@ -323,6 +325,7 @@ export async function teacher(context, user, parts) {
   if (request.headers.get('X-Workbench-User') !== userId) return bad('登录账号已变更，请刷新页面。', 403);
   if (request.method === 'POST' && type === 'signals' && id) return steer(db, userId, id, request);
   if (get && type === 'library' && !id) return library(db, userId, url);
+  if (type === 'versions' && id) return version(db,userId,id,request);
   if (request.method === 'PATCH' && type === 'instructions' && id) {
     const { instructions } = await readBody(request, false, 120100);
     if (!validText(instructions, 20000)) return bad('项目说明无效。');
