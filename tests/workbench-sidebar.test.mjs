@@ -9,15 +9,12 @@ runInNewContext(html.slice(html.indexOf('    function mergeWorkbenchHistory('), 
 const ids = rows => Array.from(rows, item => item.id);
 const fresh = () => ({ threads: [], recentIds: new Set(), projects: [] });
 
-test('recent groups use local calendar boundaries, sort by update and leave server pagination order intact', () => {
-  const now = new Date(2026, 0, 2, 0, 1);
+test('recent conversations sort by update and leave server pagination order intact', () => {
   const rows = [31, 1, 8, 0, 2, 7, 30].map(age => ({
     id: age, updated_at: new Date(2026, 0, 2 - age, age ? 23 : 0).toISOString()
   }));
-  const groups = ui.workbenchDates(rows, now);
-  assert.deepEqual([...groups].map(([label, items]) => [label, ids(items)]), [
-    ['今天', [0]], ['昨天', [1]], ['过去 7 天', [2, 7]], ['过去 30 天', [8, 30]], ['2025 年 12 月', [31]]
-  ]);
+  const state = { ...fresh(), threads: rows, recentIds: new Set(ids(rows)) };
+  assert.deepEqual(ids(ui.workbenchSections(state).recent), [0, 1, 2, 7, 8, 30, 31]);
   assert.deepEqual(ids(rows), [31, 1, 8, 0, 2, 7, 30]);
 });
 

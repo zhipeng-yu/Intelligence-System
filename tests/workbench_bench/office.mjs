@@ -84,6 +84,7 @@ try {
         page.on('pageerror',error=>errors.push(error.message));
         await page.goto(origin);
         if (mobile) await page.locator('#wbDrawerButton').click();
+        await page.locator('#wbRecentToggle').click();
         await page.locator('#wbHistory .wb-thread[data-id="'+thread_id+'"]').first().click();
         const viewer=page.locator('#wbViewer');
         for (const name of sources.keys()) {

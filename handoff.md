@@ -17,7 +17,7 @@ Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\ba51179"
 - 每 5 秒心跳，失联 20 秒停收。租约 90 秒，每 20 秒续租，75 秒未确认自行停止。静默约 60 秒探测，约 60 秒仍无响应则中断。追问占一个名额。按账号和聊天保存工作目录，每轮更新 `in`。可复用的 App Server 卸载线程后空闲保留 180 秒。
 - 追加和停止走 `turn/steer`、`turn/interrupt`。回执不明先查原聊天，勿重派。分支基于官方轮次定位，原聊天保留。工具记录不含原始参数和输出，浏览器快照用 `browser-preview.png`。
 - 原版式预览由心跳唤醒独立队列，需本机 Word、Excel、PowerPoint。按文件版本缓存打印页，删除源文件时清理。失败可切内容模式。分支共享不可变文件，最后一个引用删除才清理原件。
-- 发布与 Git 推送一次授权，默认先发布核验再推送。切换前确认排队、运行和 `workbench_token_holds` 均为零。Pages 只从核准提交提取 `index.html`、`workbench-pdf.js`、`workbench-katex-0.19.1.min.js`、`_routes.json` 和 Functions，保留绑定。
+- 切换按[硬性规则](AGENTS.md)确认排队、运行和 `workbench_token_holds` 均为零。Pages 从核准提交提取 `index.html`、`workbench-pdf.js`、`workbench-katex-0.19.1.min.js`、`_routes.json` 和 Functions，保留绑定。
 - 切换处理器时，旧版停机后、新版启动前均复核三项为零。旧目录 `-Uninstall` 后从新目录安装并启动。核对唯一正式进程、自启、连续心跳、在线、非演示、8 路和 9 模型。保留旧版、数据及工作目录供回退。
 
 ## 积分

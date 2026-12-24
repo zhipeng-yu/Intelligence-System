@@ -556,6 +556,12 @@
     .wb-history-scroll { overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px 2px; margin: 0 -4px 0 -2px; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--wb-line, #dadee3) transparent; }
     .wb-section-label { justify-content: space-between; margin: 12px 0 2px; padding-left: 10px; min-height: 32px; }
     .wb-section-label, .wb-section-label h3 { font-size: 13px; font-weight: 500; color: var(--wb-muted, #676767); }
+    #wbRecentHeader { padding-left: 0; }
+    #wbRecentTitle { flex: 1; }
+    #wbRecentToggle { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px; padding: 0 10px; color: inherit; font: inherit; }
+    #wbRecentToggle svg { width: 12px; height: 12px; }
+    #wbRecentToggle[aria-expanded=true] svg { transform: rotate(90deg); }
+    #wbResultsTitle { padding-left: 10px; }
     .wb-rail-row { position: relative; border-radius: 10px; transition: background-color 140ms; }
     .wb-rail-row > button:first-child { flex: 1; padding-right: 1px; }
     .wb-history button:hover:not(:disabled) { color: inherit; background: color-mix(in srgb, currentColor 6%, transparent); }
@@ -632,7 +638,7 @@
     #wbCloseDrawer { position: absolute; right: 10px; top: calc(max(8px,env(safe-area-inset-top)) + 4px); width: 44px; height: 44px; color: var(--wb-muted, #676767); }
     #wbDrawer #wbCollapse, #wbDrawer kbd { display: none; }
     #wbDrawer .wb-rail-top { padding-right: 43px; }
-    #wbDrawer .wb-rail-row button, #wbDrawer .wb-shortcuts button, #wbDrawer #wbSearch { min-height: 44px; }
+    #wbDrawer .wb-rail-row button, #wbDrawer .wb-shortcuts button, #wbDrawer #wbSearch, #wbDrawer #wbRecentToggle { min-height: 44px; }
     #wbDrawer #wbSearch { font-size: 16px; }
     #wbDrawer .wb-rail-action { width: 40px; }
     #wbSidebarMenu { position: fixed; width: min(206px,calc(100vw - 20px)); inset: auto; margin: 0; padding: 5px; border-radius: 14px; background: var(--wb-surface, #fff); border-color: var(--wb-line, #e5e5e5); box-shadow: 0 5px 25px #101d3021; }
@@ -1200,13 +1206,16 @@
             </div>
             <div id="wbProjects"></div>
           </div>
-          <div class="wb-section-label">
-            <h3 id="wbRecentTitle">最近</h3>
+          <div class="wb-section-label" id="wbRecentHeader">
+            <h3 id="wbRecentTitle"><button type="button" id="wbRecentToggle" aria-expanded="false" aria-controls="wbHistoryList">最近<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></h3>
+            <h3 id="wbResultsTitle" hidden></h3>
             <button type="button" id="wbRefresh" class="wb-icon" aria-label="刷新聊天列表" title="刷新聊天列表"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-.4 5M20 4v6h-6"/></svg></button>
           </div>
-          <div id="wbThreads" aria-label="最近聊天"></div>
-          <button type="button" id="wbMore" hidden>加载更多聊天</button>
-          <p id="wbListNote" role="status"></p>
+          <div id="wbHistoryList" hidden>
+            <div id="wbThreads" aria-labelledby="wbRecentTitle"></div>
+            <button type="button" id="wbMore" hidden>加载更多聊天</button>
+            <p id="wbListNote" role="status"></p>
+          </div>
         </div>
         <div class="wb-footer">
           <button type="button" id="wbAccount" aria-haspopup="dialog" hidden>
@@ -4481,25 +4490,10 @@
         if (projects.has(item.project_id)) projects.get(item.project_id).push(item);
         else if (!item.pinned && item.status !== 'processing' && (owner.recentIds.has(item.id) || item.id === owner.id || item.unread)) recent.push(item);
       }
+      recent.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
       const pinnedProjects = owner.projects.filter(project => project.pinned);
       const otherProjects = owner.projects.filter(project => !project.pinned);
       return { pinned, recent, processing, projects, pinnedProjects, otherProjects };
-    }
-
-    function workbenchDates(threads, now = new Date()) {
-      // Calendar days in the same local time zone as formatDate, including DST changes.
-      const day = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
-      const today = day(now);
-      const groups = new Map();
-      for (const thread of [...threads].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))) {
-        const time = new Date(thread.updated_at);
-        const age = (today - day(time)) / 86400000;
-        const label = age === 0 ? '今天' : age === 1 ? '昨天' : age > 1 && age <= 7 ? '过去 7 天'
-          : age > 7 && age <= 30 ? '过去 30 天' : age > 30 ? time.getFullYear() + ' 年 ' + (time.getMonth() + 1) + ' 月' : '其他日期';
-        if (!groups.has(label)) groups.set(label, []);
-        groups.get(label).push(thread);
-      }
-      return groups;
     }
 
     function workbenchDraftProject(owner, projectId) {
@@ -4714,6 +4708,9 @@
         el('SearchButton').hidden = false;
         renderQuota(null);
         el('SearchButton').setAttribute('aria-expanded', 'false');
+        el('RecentToggle').setAttribute('aria-expanded', 'false');
+        el('HistoryList').hidden = el('ResultsTitle').hidden = true;
+        el('RecentTitle').hidden = false;
         for (const id of ['Processing','Pinned','Projects','MenuItems','EditError','MoveTo','Name','Avatar']) el(id).replaceChildren();
         document.body.classList.remove('wb-checking');
         state?.controller.abort();
@@ -6363,16 +6360,18 @@
         const searching = Boolean(state.query || state.archive);
         const list = searching ? state.matches.threads : sections.recent;
         el('Groups').hidden = searching;
+        el('RecentTitle').hidden = searching;
+        el('ResultsTitle').hidden = !searching;
+        el('HistoryList').hidden = !searching && el('RecentToggle').getAttribute('aria-expanded') === 'false';
+        el('Threads').setAttribute('aria-labelledby', searching ? 'wbResultsTitle' : 'wbRecentTitle');
         const folder = project => projectRow(project, sections.projects.get(project.id));
         const results = document.createDocumentFragment();
-        let title = '最近';
         if (searching) {
-          title = state.archive ? (state.query ? '归档搜索结果' : '归档聊天') : '搜索结果';
+          el('ResultsTitle').textContent = state.archive ? (state.query ? '归档搜索结果' : '归档聊天') : '搜索结果';
           const query = state.query.toLowerCase();
           const projects = state.archive ? [] : state.projects.filter(p => p.name.toLowerCase().includes(query));
           results.append(...projects.map(folder));
           if (projects.length && list.length) results.append(node('h3', '聊天', 'wb-section-label'));
-          results.append(...list.map(threadRow));
         } else {
           el('ProcessingTitle').hidden = !sections.processing.length;
           el('ProcessingTitle').textContent = '进行中 · ' + sections.processing.length;
@@ -6380,13 +6379,8 @@
           el('Pinned').replaceChildren(...sections.pinnedProjects.map(folder), ...sections.pinned.map(threadRow));
           el('PinnedTitle').hidden = !el('Pinned').childElementCount;
           el('Projects').replaceChildren(...sections.otherProjects.map(folder));
-          for (const [date, threads] of workbenchDates(list)) {
-            if (results.childElementCount) results.append(node('h3', date, 'wb-section-label'));
-            else title = date;
-            results.append(...threads.map(threadRow));
-          }
         }
-        el('RecentTitle').textContent = title;
+        results.append(...list.map(threadRow));
         el('Threads').replaceChildren(results);
         if (restore) [...scroll.querySelectorAll('[data-id]')].find(item => item.dataset.id === restore && item.offsetWidth)?.focus({ preventScroll: true });
         el('More').hidden = !(searching ? state.matches.nextHistory : state.nextHistory);
@@ -8296,6 +8290,11 @@
       el('DeleteThread').addEventListener('click', () => {
         el('SidebarMenu').close();
         confirmDeletion();
+      });
+      el('RecentToggle').addEventListener('click', event => {
+        const open = event.currentTarget.getAttribute('aria-expanded') === 'false';
+        event.currentTarget.setAttribute('aria-expanded', String(open));
+        el('HistoryList').hidden = !open;
       });
       el('More').addEventListener('click', () => loadHistory(true));
       el('Earlier').addEventListener('click', () => loadDetail('earlier'));
