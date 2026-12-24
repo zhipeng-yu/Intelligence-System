@@ -13,7 +13,7 @@ test('workbench citations show the source domain and do not send a referrer', ()
     return el;
   };
   const env = {node, URL};
-  const start = html.indexOf('function formattedReply(text)');
+  const start = html.indexOf('function formattedReply(');
   runInNewContext(html.slice(start,html.indexOf('let reading;',start)),env);
   const result = env.formattedReply('见[参考](https://example.org/ref) 和 https://example.org/source。' +
     '\n[笔记](notes.pdf)' +

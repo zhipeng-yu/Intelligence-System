@@ -178,35 +178,70 @@ test('streamed Markdown keeps committed paragraphs, handles code fences and rewr
   assert.equal(draft.body.childNodes.length, 0);
 });
 
-function* descendants(root) {
-  for (const child of root.childNodes) {
-    yield child;
-    if (child.nodeType === 1) yield* descendants(child);
-  }
-}
+test('Markdown tables preserve literal pipes, alignment, inline formatting and escaped punctuation', () => {
+  const ui = { node, URL };
+  runInNewContext(formatter, ui);
+  const body = ui.formattedReply('| 项目 | 内容 | 结果 |\n|:--|:-:|-:|\n' +
+    '| ***重点*** | `x|y`<br>a\\|b | ~~旧~~ **新** |\n| _注_ | a_b_c | \\* |');
+  const table = body.lastChild.lastChild;
+  const [head, rows] = table.childNodes;
+  assert.equal(head.lastChild.childNodes[0].scope, 'col');
+  assert.deepEqual(rows.childNodes.map(row => row.childNodes.length), [3, 3]);
+  const [a, b, c] = rows.childNodes[0].childNodes;
+  assert.equal(a.childNodes[1].childNodes[1].localName, 'em');
+  assert.equal(b.align, 'center');
+  assert.equal(b.textContent, 'x|ya|b');
+  assert.equal(b.childNodes[3].localName, 'br');
+  assert.equal(c.align, 'right');
+  assert.equal(c.childNodes[1].localName, 'del');
+  assert.equal(rows.lastChild.textContent, '注a_b_c*');
+});
+
+test('a blank line in an open equation, nested list or four-backtick fence is not a commit point', () => {
+  const ui = { node, URL, katex: { render(tex, output, options) {
+    assert.equal(options.output, 'mathml');
+    assert.equal(options.displayMode, true);
+    output.append(tex.trim());
+  } } };
+  runInNewContext(progress + formatter, ui);
+  const draft = { body: node('div'), text: '', offset: 0, fixed: 0 };
+  const paint = text => ui.workbenchPartial(draft, text, ui.formattedReply);
+  paint('段落\n\n\\[\na+b\n\n');
+  assert.equal(draft.fixed, 1);
+  paint(draft.text + '=c\n\\]\n\n3. 步骤一\n\n   - 甲\n');
+  const equation = draft.body.childNodes[1];
+  assert.equal(equation.className, 'wb-equation');
+  assert.equal(equation.textContent, 'a+b\n\n=c');
+  paint(draft.text + '   - 乙\n4. 步骤二\n\n````md\n```js\n\n');
+  const list = draft.body.childNodes[2];
+  assert.equal(list.start, 3);
+  assert.equal(list.childNodes.length, 2);
+  assert.equal(list.childNodes[0].lastChild.localName, 'ul');
+  assert.equal(list.childNodes[0].lastChild.textContent, '甲乙');
+  assert.equal(draft.fixed, 3);
+  paint(draft.text + '```\n````');
+  assert.equal(draft.body.lastChild.textContent, '```js\n\n```');
+  assert.equal(draft.body.childNodes[1], equation);
+});
+
+test('unavailable math library preserves source, currency and code without embedding markup', () => {
+  const ui = { node, URL };
+  runInNewContext(formatter, ui);
+  const prose = '$5 和 $10。$x^2$，\\(\\frac{2}{3}\\)，`$y$`，<img src=x>';
+  assert.equal(ui.formattedReply(prose).textContent, prose.replaceAll('`',''));
+  assert.equal(ui.formattedReply('$$\n\\unknown{x}\n$$').textContent, '$$\n\\unknown{x}\n$$');
+});
 
 function page(arrival = '') {
   const test = harness();
   const { ui } = test;
-  const frames = new Map();
-  let serial = 0;
-  function frame(now) {
-    assert.equal(frames.size, 1);
-    const [fn] = frames.values();
-    frames.clear();
-    fn(now);
-  }
+  const frames = [];
   const transcript = node('div'), stream = { scrollHeight: 1000, scrollTop: 0, clientHeight: 380 };
   const question = { role: 'user', id: 'q', content: '提问', request_id: 'turn', files: [] };
   const state = { id: 'chat', detail: { thread, messages: [question] }, threads: [], status: { online: true } };
   Object.assign(ui, { node, state, stream, transcript, el: () => node('div'), visible: () => true,
-    document: { createTreeWalker(root) {
-      const nodes = descendants(root);
-      return { nextNode: () => nodes.next().value };
-    } },
-    requestAnimationFrame(fn) { frames.set(++serial, fn); return serial; },
-    cancelAnimationFrame(id) { frames.delete(id); },
-    reducedMotion: { matches: false, addEventListener(_, cb) { this.change = cb; } },
+    requestAnimationFrame(fn) { return frames.push(fn); },
+    reducedMotion: { matches: false },
     updateLatest() {}, reveal() {}, stopReading() {}, replyActions: () => node('div','复制'),
     fileCard: file => node('div', file.name), actionButton: label => node('button',label), retryMessage() {},
     loadDetail: mode => test.done.push(mode) });
@@ -219,20 +254,15 @@ function page(arrival = '') {
     ui.renderDetail('sync', arrival, previous);
     return transcript.lastChild.childNodes[0];
   }
-  return { ...test, transcript, stream, state, frames, frame, complete };
+  return { ...test, transcript, stream, state, frames, complete };
 }
 
 test('live article updates without taking scroll or focus and is replaced once by verified content with files', async () => {
-  const { ui, calls, tick, done, state, stream, transcript, frame } = page();
+  const { ui, calls, tick, done, state, stream, transcript } = page();
   const [question, article] = transcript.childNodes;
   stream.scrollTop = 180;
   calls[0].resolve(packet(1, '未完成'));
   await flush();
-  assert.equal(article.textContent, '未正在回答');
-  frame(0);
-  frame(36);
-  assert.equal(article.textContent, '未完正在回答');
-  frame(72);
   assert.equal(article.textContent, '未完成正在回答');
   assert.equal(stream.scrollTop, 180);
   tick();
@@ -249,61 +279,46 @@ test('live article updates without taking scroll or focus and is replaced once b
   assert.equal(stream.scrollTop, 180);
 });
 
-test('new snapshots and the verified reply continue at the visible character without replay or a bulk jump', async () => {
-  const { calls, tick, transcript, frame, frames, complete } = page('sent');
+test('snapshots and verified replies are readable immediately, without hiding or replaying the tail', async () => {
+  const { calls, tick, transcript, frames, complete } = page('sent');
   const body = transcript.lastChild.childNodes[0];
   calls[0].resolve(packet(1, '**课堂**\n\n第一步'));
   await flush();
-  assert.equal(body.textContent, '课');
-  assert.equal(body.lastChild.hidden, true);
-  frame(0);
-  frame(36);
-  assert.equal(body.textContent, '课堂');
+  assert.equal(body.textContent, '课堂第一步');
+  assert.ok(!body.lastChild.hidden);
   const heading = body.childNodes[0];
   tick();
   calls[1].resolve(packet(2, '**课堂**\n\n第一步，先看图。'));
   await flush();
-  assert.equal(body.textContent, '课堂第');
+  assert.equal(body.textContent, '课堂第一步，先看图。');
   assert.equal(body.childNodes[0], heading);
   const final = complete('**课堂**\n\n第一步，先看图。再提问。');
-  assert.equal(final.textContent, '课堂第一');
-  frame(100);
-  frame(136);
-  assert.equal(final.textContent, '课堂第一步');
-  frame(2600);
   assert.equal(final.textContent, '课堂第一步，先看图。再提问。');
-  assert.equal(frames.size, 0);
+  assert.equal(frames.length, 0);
 });
 
-test('instant completions type whole graphemes, leave links inert until complete and preserve the final Markdown', () => {
-  const { frame, complete, frames } = page();
+test('instant completions retain whole graphemes, active links and final Markdown', () => {
+  const { complete, frames } = page();
   const body = complete('👩‍🏫e\u0301[参考](https://example.org/doc)\n\n`示例`', 'completed', 'sent');
-  assert.equal(body.textContent, '👩‍🏫');
-  frame(0);
-  frame(36);
-  assert.equal(body.textContent, '👩‍🏫e\u0301');
-  frame(72);
   const link = body.childNodes[0].childNodes[1];
-  assert.equal(link.textContent, '参');
-  assert.equal(link.inert, true);
-  frame(2500);
-  assert.equal(link.inert, false);
+  assert.equal(link.textContent, '参考（example.org）');
+  assert.ok(!link.inert);
   assert.equal(body.textContent, '👩‍🏫e\u0301参考（example.org）示例');
-  assert.equal(frames.size, 0);
+  assert.equal(frames.length, 0);
 });
 
 test('reset, corrected and failed snapshots discard pending characters and never animate a failure', async () => {
   const { calls, tick, transcript, frames, complete } = page();
   const body = transcript.lastChild.childNodes[0];
-  const revisions = [['旧回复', '旧'], ['新内容', '新'], ['', ''], ['👩', '👩'], ['👩‍🏫继续', '👩‍🏫']];
-  for (const [i, [target, shown]] of revisions.entries()) {
+  const revisions = ['旧回复', '新内容', '', '👩', '👩‍🏫继续'];
+  for (const [i, target] of revisions.entries()) {
     if (i) tick();
     calls[i].resolve(packet(i + 1, target));
     await flush();
-    assert.equal(body.textContent, shown);
+    assert.equal(body.textContent, target);
   }
   assert.equal(complete('本次失败', 'failed').textContent, '本次失败');
-  assert.equal(frames.size, 0);
+  assert.equal(frames.length, 0);
 });
 
 test('opening history, reduced motion, interruption and abnormally large bursts leave no stale animation', async () => {
@@ -312,32 +327,23 @@ test('opening history, reduced motion, interruption and abnormally large bursts 
   await flush();
   assert.equal(old.transcript.lastChild.childNodes[0].textContent, '已显示的部分');
   assert.equal(old.complete('历史全文', 'completed', 'thread').textContent, '历史全文');
-  assert.equal(old.frames.size, 0);
+  assert.equal(old.frames.length, 0);
   const { ui, frames, complete } = page();
   const body = complete('一次收齐的答案');
-  assert.equal(body.textContent, '一');
-  assert.equal(body['aria-busy'], 'true');
-  ui.reducedMotion.matches = true;
-  ui.reducedMotion.change();
   assert.equal(body.textContent, '一次收齐的答案');
-  assert.equal(body['aria-busy'], 'false');
+  assert.notEqual(body['aria-busy'], 'true');
+  ui.reducedMotion.matches = true;
   assert.equal(complete('减少动态效果').textContent, '减少动态效果');
-  assert.equal(frames.size, 0);
+  assert.equal(frames.length, 0);
   const big = page();
   const all = '文'.repeat(60000);
   const text = big.complete(all);
-  big.frame(10);
-  big.frame(110);
-  assert.equal(text.textContent.length, 2);
-  big.frame(1500);
-  assert.ok(text.textContent.length > 500 && text.textContent.length < all.length);
-  big.frame(2510);
   assert.equal(text.textContent, all);
-  assert.equal(big.frames.size, 0);
+  assert.equal(big.frames.length, 0);
   const leaving = page();
   leaving.complete('还有一些字');
   leaving.ui.releaseLiveReply();
-  assert.equal(leaving.frames.size, 0);
+  assert.equal(leaving.frames.length, 0);
 });
 
 test('draining stops new submissions but an existing lease can still ask and receive an answer', async () => {

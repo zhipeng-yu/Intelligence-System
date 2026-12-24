@@ -784,22 +784,44 @@
     .wb-upload { display: flex; align-items: center; gap: 8px; padding: 2px 8px 7px; color: var(--ink-soft); font-size: 12px; }
     .wb-upload progress { flex: 1; min-width: 30px; height: 5px; accent-color: var(--ink); }
     #workbenchView #wbStop { padding: 4px 6px; }
-    .wb-prose { margin-block: 2px 12px; }
-    .wb-prose :is(p,ol,ul,blockquote,pre,h3,h4) { margin: 9px 0; white-space: pre-wrap; }
+    .wb-prose { margin-block: 2px 10px; color: var(--wb-ink, #202123); font-size: 16px; line-height: 1.75; }
+    .wb-prose :is(p,ol,ul,blockquote,pre,.wb-table,.wb-equation) { margin: .85em 0; }
+    .wb-prose :is(p,li,blockquote,h3,h4) { white-space: pre-wrap; }
+    .wb-prose :is(h3,h4) { margin: 1.4em 0 .45em; line-height: 1.45; }
     .wb-prose > :first-child { margin-top: 0; }
-    .wb-prose ul, .wb-prose ol { padding-left: 1.75em; }
-    .wb-prose li { padding-left: .25em; }
-    .wb-prose h3 { font-size: 1.16em; }
-    .wb-prose h4 { font-size: 1.04em; }
-    .wb-prose code, .wb-prose pre { border-radius: 6px; background: #f4f5f6; font: 13px/1.65 Consolas,monospace; }
-    .wb-prose code { padding: 2px 5px; }
-    .wb-prose a { color: #145a81; text-underline-offset: 3px; overflow-wrap: anywhere; }
-    .wb-prose pre { padding: 14px; overflow: auto; white-space: pre; }
-    .wb-prose blockquote { padding-left: 14px; border-left: 3px solid #d6dade; color: #555a62; }
-    .wb-table { overflow: auto; max-width: 100%; }
+    .wb-prose > :last-child { margin-bottom: 0; }
+    .wb-prose :is(ul,ol) { padding-inline-start: 1.65em; }
+    .wb-prose li { padding-inline-start: .3em; margin: .35em 0; }
+    .wb-prose li :is(ul,ol) { margin-block: .35em; }
+    .wb-prose h3 { font-size: 1.22em; }
+    .wb-prose h4 { font-size: 1.08em; }
+    .wb-prose hr { margin-block: 1.5em; border: 0; border-top: 1px solid var(--wb-line, #e5e5e5); }
+    .wb-prose :is(code,pre) { border-radius: 5px; background: var(--wb-soft, #f4f4f4); font: .9em/1.6 Consolas,monospace; }
+    .wb-prose code { padding: .12em .3em; }
+    .wb-prose a { color: inherit; text-underline-offset: .2em; overflow-wrap: anywhere; }
+    .wb-prose pre { border-radius: 14px; white-space: pre; overflow-wrap: normal; }
+    .wb-prose pre code { display: block; overflow-x: auto; padding: 6px 16px 15px; font: inherit; tab-size: 4; }
+    .wb-codebar { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 0 16px;
+      color: var(--wb-muted, #676767); font: 500 13px/1.5 var(--body); user-select: none; }
+    .wb-codebar::before { content: attr(title); overflow: hidden; text-overflow: ellipsis; }
+    #workbenchView .wb-codebar button { flex: none; padding: 6px 8px; font-size: 13px; }
+    .wb-codebar button::after { content: attr(aria-label); }
+    .wb-prose blockquote { padding-inline-start: 1em; border-inline-start: 3px solid var(--wb-line, #e5e5e5); }
+    .wb-prose .wb-equation { display: block; text-align: center; padding: .35em 0; }
+    .wb-prose .wb-math { display: inline-block; vertical-align: middle; }
+    .wb-prose :is(.wb-equation,.wb-math) { max-width: 100%; overflow-x: auto; white-space: normal; }
+    .wb-prose .katex { display: inline-block; font-size: 1.12em; }
+    .wb-prose math { font-family: "Cambria Math","STIX Two Math",math; }
+    .wb-table { overflow-x: auto; max-width: 100%; font-size: .94em; }
     .wb-table table { width: 100%; border-collapse: collapse; }
-    .wb-table :is(th,td) { padding: 7px 9px; border-bottom: 1px solid #e7e9ec; text-align: left; }
-    .wb-table :is(th,td):first-child { min-width: calc(2.25em + 18px); }
+    .wb-table :is(th,td) { min-width: 6em; padding: .65em .85em; border-bottom: 1px solid var(--wb-line, #e5e5e5);
+      text-align: start; vertical-align: top; line-height: 1.55; }
+    .wb-table th { font-weight: 600; }
+    .wb-table tr > :first-child { padding-inline-start: 0; }
+    .wb-table tr > :last-child { padding-inline-end: 0; }
+    .wb-table tr > [align=center] { text-align: center; }
+    .wb-table tr > [align=right] { text-align: right; }
+    .wb-table tbody tr:last-child td { border-bottom: 0; }
     .wb-output { position: relative; width: min(440px,100%); margin: 0 0 18px; }
     .wb-output img, #workbenchView .wb-output button { display: block; width: 100%; border-radius: 16px; }
     .wb-output img { max-height: min(720px,72dvh); object-fit: contain; background: #f4f5f6; box-shadow: 0 0 0 1px #14151a12; cursor: zoom-in; }
@@ -837,16 +859,20 @@
     .wb-entry:not(.wb-user) .wb-file { width: min(528px,100%); border-radius: 17px; padding: 12px; border-color: #e6e8eb; }
     .wb-entry:not(.wb-user) .wb-file-name { font-size: 14px; }
     .wb-entry:not(.wb-user) .wb-file img { object-fit: contain; }
-    .wb-reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 7px 0 0 -5px; color: #737982; }
-    .wb-prose[aria-busy="true"] ~ .wb-reply-actions { visibility: hidden; }
+    .wb-reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 7px 0 0 -5px; color: var(--wb-muted, #676767); }
     .wb-reply-actions .wb-icon { width: 29px; height: 30px; color: inherit; }
-    .wb-reply-actions .wb-icon[aria-pressed=true] { color: var(--ink); background: #eef0f3; }
+    .wb-reply-actions .wb-icon[aria-pressed=true] { color: var(--wb-ink, #202123); background: var(--wb-soft, #f4f4f4); }
     #workbenchView .wb-reply-actions svg { width: 17px; height: 17px; }
     .wb-reply-actions [aria-pressed=true] svg { fill: currentColor; }
-    .wb-reply-actions .wb-copied svg { color: var(--ink); animation: wb-pop-in 160ms var(--ease); }
+    .wb-reply-actions .wb-copied svg { color: var(--wb-ink, #202123); animation: wb-pop-in 160ms var(--ease); }
     .wb-reply-actions small { padding-left: 7px; font-size: 12px; }
     .wb-reply-more { display: flex; flex-wrap: wrap; width: 100%; gap: 5px; padding: 6px; font-size: 13px; }
-    #workbenchView .wb-reply-more button { padding: 5px 8px; border: 1px solid #e5e6e8; }
+    #workbenchView .wb-reply-more button { padding: 5px 8px; border: 1px solid var(--wb-line, #e5e5e5); }
+    #workbenchView .wb-quote-selection { position: fixed; z-index: 10; border: 1px solid var(--wb-line, #e5e5e5);
+      padding: 7px 13px; border-radius: 12px; color: var(--wb-ink, #202123); background: var(--wb-surface, #fff);
+      box-shadow: 0 3px 14px #0002; font-size: 14px; font-weight: 500; }
+    #workbenchView .wb-quote-selection:hover { background: var(--wb-soft, #f4f4f4); }
+    .wb-checking .wb-quote-selection { visibility: hidden; }
     #workbenchView .wb-expand-files { display: block; margin-top: 8px; padding: 5px 9px; background: #eff1f4; font-size: 13px; }
     #wbDrafts { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: thin; }
     #wbDrafts:not(:empty) { padding: 3px 3px 10px; }
@@ -3933,20 +3959,75 @@
       if (text === reply.text) return;
       if (!text.startsWith(reply.text)) reply.offset = reply.fixed = 0;
       const { body, offset, fixed } = reply;
-      const rest = text.slice(offset);
-      let fence = false, end = 0;
-      for (const part of rest.matchAll(/^```[^\n]*|\n[\t ]*\n/gm)) {
-        if (part[0].startsWith('```')) fence = !fence;
-        else if (!fence) end = part.index + part[0].length;
+      const rest = text.slice(offset), committed = {};
+      const tail = format(rest, committed);
+      const restore = workbenchSelection(body);
+      // Reuse complete rows, disclosures and code scrollers even when there
+      // is no blank line yet. Appending to a Text preserves live DOM ranges.
+      function sync(parent, fresh, start = 0) {
+        const children = [...fresh.childNodes];
+        for (const [index, next] of children.entries()) {
+          const old = parent.childNodes[start + index];
+          if (!old) parent.append(next);
+          else if (old.isEqualNode?.(next)) continue;
+          else if (old.nodeType === 3 && next.nodeType === 3 && next.data.startsWith(old.data)) {
+            old.appendData(next.data.slice(old.length));
+          } else if (old.localName && old.localName === next.localName && old.attributes &&
+              old.attributes.length === next.attributes.length &&
+              [...old.attributes].every(attr => next.getAttribute(attr.name) === attr.value)) {
+            sync(old, next);
+          } else {
+            old.remove();
+            if (parent.childNodes[start + index]) parent.insertBefore(next, parent.childNodes[start + index]);
+            else parent.append(next);
+          }
+        }
+        while (parent.childNodes.length > start + children.length) parent.lastChild.remove();
       }
-      while (body.childNodes.length > fixed) body.lastChild.remove();
-      if (end) {
-        body.append(...format(rest.slice(0, end)).childNodes);
-        reply.offset += end;
-        reply.fixed = body.childNodes.length;
+      sync(body, tail, fixed);
+      if (committed.lines) {
+        reply.offset += rest.split('\n', committed.lines).join('\n').length + 1;
+        reply.fixed += committed.blocks;
       }
-      if (end < rest.length) body.append(...format(rest.slice(end)).childNodes);
       reply.text = text;
+      restore?.(body);
+    }
+
+    // A closing emphasis delimiter or the final verified article can move
+    // the selection into new nodes. Only restore text that still exists.
+    function workbenchSelection(body) {
+      const selection = globalThis.getSelection?.();
+      if (!selection?.rangeCount || selection.isCollapsed) return;
+      const range = selection.getRangeAt(0);
+      if (!body.contains(range.commonAncestorContainer)) return;
+      const selected = range.toString();
+      if (!selected) return;
+      const before = range.cloneRange();
+      before.selectNodeContents(body);
+      before.setEnd(range.startContainer, range.startOffset);
+      const offset = before.toString().length;
+      const backward = selection.anchorNode === range.endContainer && selection.anchorOffset === range.endOffset;
+      return target => {
+        if (!target || (selection.rangeCount && selection.getRangeAt(0).toString() === selected)) return;
+        const text = target.textContent;
+        let start = offset;
+        if (!text.startsWith(selected, start)) {
+          start = text.indexOf(selected);
+          if (start < 0 || text.lastIndexOf(selected) !== start) return;
+        }
+        const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
+        let from, position = 0;
+        for (let item = walker.nextNode(); item; item = walker.nextNode()) {
+          const end = position + item.length;
+          if (!from && start < end) from = [item, start - position];
+          if (from && start + selected.length <= end) {
+            const to = [item, start + selected.length - position];
+            selection.setBaseAndExtent(...(backward ? to : from), ...(backward ? from : to));
+            return;
+          }
+          position = end;
+        }
+      };
     }
 
     function watchWorkbenchProgress(thread, request, current, paint, finish, question, events) {
@@ -4097,7 +4178,6 @@
       sizeObserver.observe(stream);
       sizeObserver.observe(transcript);
       latest.addEventListener('click', () => {
-        if (!liveReply) finishTyping?.();
         stream.focus({ preventScroll: true });
         stream.scrollTo({ top: stream.scrollHeight, behavior: reducedMotion.matches ? 'instant' : 'smooth' });
       });
@@ -4344,7 +4424,6 @@
 
       function updateControls() {
         const { status, posting, deleting, id, detail } = state;
-        if (!status?.online || state.checking || posting || deleting) finishTyping?.();
         liveReply?.watch.sync();
         el('Demo').hidden = !status?.demo;
         el('Demo').textContent = status?.native_paid ? '本机实测 · 真实计费' : '本地模拟';
@@ -5006,8 +5085,51 @@
 
       // Only build known elements from Markdown. Never inject markup or load
       // arbitrary image URLs from model output.
-      function formattedReply(text) {
-        return formatContent(text);
+      function formattedReply(text, committed) {
+        return formatContent(text, undefined, undefined, committed);
+      }
+      let mathLibrary;
+      function formula(source, display) {
+        const delimiter = source.startsWith('$') && !source.startsWith('$$') ? 1 : 2;
+        const tex = source.slice(delimiter, -delimiter);
+        const span = node('span', '', display ? 'wb-equation' : 'wb-math');
+        span.title = source;
+        if (!globalThis.katex) {
+          // A restored chat can arrive before the local bundle finishes loading.
+          span.append(source);
+          mathLibrary?.then(() => {
+            if (span.isConnected && globalThis.katex) span.replaceWith(formula(source, display));
+          });
+          return span;
+        }
+        try {
+          // Native MathML keeps the semantic fraction, roots and scripts
+          // without loading KaTeX web fonts or injecting an HTML string.
+          let unsupported = false;
+          katex.render(tex, span, { output: 'mathml', displayMode: display,
+            trust() { unsupported = true; return false; } });
+          // KaTeX otherwise reduces unsupported resource commands to red command names.
+          return unsupported ? node('span', source) : span;
+        } catch { return node('span', source); }
+      }
+      function codeBlock(language, text) {
+        const pre = node('pre'), header = node('span', '', 'wb-codebar');
+        const button = node('button');
+        button.type = 'button';
+        button.ariaLabel = '复制代码';
+        header.title = language || '代码';
+        let timer;
+        button.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(button.closest('pre').querySelector('code').textContent);
+            button.ariaLabel = '已复制';
+          } catch { button.ariaLabel = '复制失败，请手动复制'; }
+          clearTimeout(timer);
+          timer = setTimeout(() => button.ariaLabel = '复制代码', 1800);
+        };
+        header.append(button);
+        pre.append(header, node('code', text));
+        return pre;
       }
       function lessonBlock(type, lines, complete) {
         const labels = { quiz: '课堂互动', timeline: '时间轴', compare: '对比', map: '知识图', bars: '数量比较' };
@@ -5042,16 +5164,29 @@
         }
         return box;
       }
-      function formatContent(text, files, used = new Set()) {
+      function formatContent(text, files, used = new Set(), committed) {
         const body = node('div', '', 'wb-prose');
+        // A pipe inside code, math or an escape is not a table separator.
+        const atom = /``.+?``|`[^`\n]+`|\\\(.+?\\\)|\\\[.+?\\\]|\$\$.+?\$\$|(?<!\$)\$(?![\s$])(?:\\.|[^$\\\n])+?(?<![\s，。；！？、])\$(?![$\d])|\\[\\`*_~|$\[\]]/;
+        const tokens = new RegExp('(' + [
+          atom, /<br\s*\/?>/,
+          /\*\*\*[^*\n]+\*\*\*|\*\*(?=\S).+?(?<!\s)\*\*|(?<![a-z0-9_])__(?=\S).+?(?<!\s)__(?![a-z0-9_])/,
+          /~~(?=\S).+?(?<!\s)~~|\*(?![\s*])[^*\n]+?(?<!\s)\*|(?<![a-z0-9_])_(?![\s_])[^_\n]+?(?<!\s)_(?![a-z0-9_])/,
+          /!?\[[^\]\n]{1,300}\]\([^/\\():\n]{1,255}\.[a-z0-9]{1,10}\)/,
+          /\[[^\]\n]{1,300}\]\(https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))+\)|https?:\/\/[^\s<>()，。；！？、]+/
+        ].map(pattern => pattern.source).join('|') + ')', 'gi');
         function inline(element, line) {
           // Text nodes only. Explicit HTTP(S) links show their destination
           // host, never embed third-party resources or carry the site referrer.
-          const tokens = /(\*\*[^*\n]+\*\*|`[^`\n]+`|!?\[[^\]\n]{1,300}\]\([^/\\():\n]{1,255}\.[a-z0-9]{1,10}\)|\[[^\]\n]{1,300}\]\(https?:\/\/[^\s<>()]+\)|https?:\/\/[^\s<>()，。；！？、]+)/gi;
           line.split(tokens).forEach((part, index) => {
             if (!(index % 2)) element.append(part);
-            else if (part.startsWith('**')) element.append(inline(node('strong'), part.slice(2, -2)));
-            else if (part.startsWith('`')) element.append(node('code', part.slice(1, -1)));
+            else if (part.startsWith('<')) element.append(node('br'));
+            else if (part.startsWith('**') || part.startsWith('__')) element.append(inline(node('strong'), part.slice(2, -2)));
+            else if (part.startsWith('~~')) element.append(inline(node('del'), part.slice(2, -2)));
+            else if (/^[*_]/.test(part)) element.append(inline(node('em'), part.slice(1, -1)));
+            else if (part.startsWith('`')) element.append(node('code', part.startsWith('``') ? part.slice(2, -2) : part.slice(1, -1)));
+            else if (part.startsWith('\\') && part.length === 2) element.append(part[1]);
+            else if (/^[$\\]/.test(part)) element.append(formula(part, /^(?:\$\$|\\\[)/.test(part)));
             else {
               const picture = part.startsWith('![');
               const markdown = picture || part.startsWith('[');
@@ -5090,16 +5225,84 @@
           return file && (!picture || /^image\/(?:png|jpeg|webp)$/.test(file.mime)) ? file : null;
         }
         const lines = text.replace(/\r\n?/g, '\n').split('\n');
+        const separators = new RegExp(atom.source + '|\\|', 'g');
+        function cells(value) {
+          if (!value?.includes('|')) return;
+          const row = value.trim(), result = [];
+          let start = 0;
+          for (const match of row.matchAll(separators)) {
+            if (match[0] !== '|') continue;
+            if (match.index) result.push(row.slice(start, match.index).trim());
+            start = match.index + 1;
+          }
+          if (!start) return;
+          if (start < row.length) result.push(row.slice(start).trim());
+          return result;
+        }
+        const lists = [];
         let block;
-        const cells = line => line.trim().replace(/^\||\|$/g, '').split('|').map(v => v.trim());
         for (let i = 0; i < lines.length; i++) {
           const line = lines[i];
-          if (!line.trim()) { block = null; continue; }
-          if (line.startsWith('```')) {
+          if (!line.trim()) {
+            block = null;
+            if (lists.length && (!lines[i+1]?.trim() || /^\s|^([-*+]|\d+[.)])\s/.test(lines[i+1]))) continue;
+            lists.length = 0;
+            if (committed && i < lines.length - 1) {
+              committed.lines = i + 1;
+              committed.blocks = body.childNodes.length;
+            }
+            continue;
+          }
+          const indent = line.match(/^\s*/)[0].replaceAll('\t', '    ').length;
+          const item = line.match(/^\s*([-*+]|\d+[.)])\s+(.*)$/);
+          if (item && !/^\s*(?:[-*]\s*){3,}$/.test(line)) {
+            while (lists.length && lists.at(-1).indent > indent) lists.pop();
+            const tag = /^\d/.test(item[1]) ? 'ol' : 'ul';
+            if (lists.at(-1)?.indent === indent && lists.at(-1).list.localName !== tag) lists.pop();
+            if (lists.at(-1)?.indent !== indent) {
+              const list = node(tag);
+              if (tag === 'ol') list.start = parseInt(item[1], 10);
+              (lists.at(-1)?.list.lastChild || body).append(list);
+              lists.push({ indent, list });
+            }
+            lists.at(-1).list.append(inline(node('li'), item[2]));
+            block = null;
+            continue;
+          }
+          while (lists.length && lists.at(-1).indent >= indent) lists.pop();
+          const parent = lists.at(-1)?.list.lastChild || body;
+          const fence = line.match(/^\s*(`{3,}|~{3,})\s*(.*?)\s*$/);
+          if (fence) {
             const code = [];
-            while (++i < lines.length && !lines[i].startsWith('```')) code.push(lines[i]);
-            const special = lessonBlock(line.slice(3).trim(), code, i < lines.length);
-            body.append(special || node('pre', code.join('\n')));
+            const close = new RegExp('^\\s*' + fence[1][0] + '{' + fence[1].length + ',}\\s*$');
+            while (++i < lines.length && !close.test(lines[i])) code.push(lines[i]);
+            const special = lessonBlock(fence[2], code, i < lines.length);
+            parent.append(special || codeBlock(fence[2], code.join('\n')));
+            block = null;
+            continue;
+          }
+          const equation = line.trimStart().match(/^(\\\[|\$\$)(.*)$/);
+          if (equation) {
+            const close = equation[1] === '$$' ? '$$' : '\\]';
+            let end = i, tail = equation[2];
+            while (!tail.includes(close) && end + 1 < lines.length && !/^\s*(?:`{3}|~{3}|\\\[)/.test(lines[end+1])) {
+              tail = lines[++end];
+            }
+            const at = tail.indexOf(close);
+            // Don't commit a blank line inside an unfinished equation.
+            if (at < 0) committed = null;
+            else if (end > i || !tail.slice(at + 2).trim()) {
+              const source = lines.slice(i, end + 1).join('\n').trimStart();
+              const rest = tail.slice(at + 2);
+              parent.append(formula(source.slice(0, source.length - rest.length), true));
+              if (rest.trim()) parent.append(inline(node('p'), rest.trimStart()));
+              i = end;
+              block = null;
+              continue;
+            }
+          }
+          if (/^\s*(?:(?:-\s*){3,}|(?:_\s*){3,}|(?:\*\s*){3,})$/.test(line)) {
+            parent.append(node('hr'));
             block = null;
             continue;
           }
@@ -5114,38 +5317,47 @@
               illustration.append(outputImage(image));
             }
             illustration.append(node('figcaption', picture[1] + (files && !image ? '（图片不可用）' : '')));
-            body.append(illustration);
+            parent.append(illustration);
             block = null;
             continue;
           }
-          if (line.includes('|') && lines[i+1]?.includes('|') && cells(lines[i+1]).every(v => /^:?-{3,}:?$/.test(v))) {
+          const divider = line.includes('|') && cells(lines[i+1]);
+          if (divider?.length && divider.every(v => /^:?-+:?$/.test(v)) && cells(line)?.length === divider.length) {
             const wrap = node('div', '', 'wb-table'), table = node('table');
-            const row = (value, type) => {
+            const head = node('thead'), rows = node('tbody');
+            const row = (values, type) => {
               const tr = node('tr');
-              for (const cell of cells(value)) tr.append(inline(node(type), cell));
-              table.append(tr);
+              for (let j = 0; j < Math.max(divider.length, values.length); j++) {
+                const cell = inline(node(type), values[j] || '');
+                if (divider[j]?.endsWith(':')) cell.align = divider[j].startsWith(':') ? 'center' : 'right';
+                if (type === 'th') cell.scope = 'col';
+                tr.append(cell);
+              }
+              return tr;
             };
-            row(line, 'th');
+            head.append(row(cells(line), 'th'));
             i++;
-            while (lines[i+1]?.includes('|')) row(lines[++i], 'td');
+            for (let values; (values = cells(lines[i+1])); i++) rows.append(row(values, 'td'));
+            table.append(head, rows);
             wrap.append(table);
-            body.append(wrap);
+            parent.append(wrap);
             block = null;
             continue;
           }
-          const match = line.match(/^\s*(#{1,6}|[-*+] |\d+[.)] |>)\s*(.*)$/);
-          const token = match?.[1] || '';
-          const tag = !match ? 'p' : token.startsWith('#') ? (token.length < 3 ? 'h3' : 'h4')
-            : token === '>' ? 'blockquote' : /^\d/.test(token) ? 'ol' : 'ul';
-          if (!block || block.localName !== tag || tag.startsWith('h')) {
+          const match = line.match(/^\s*(#{1,6}(?=\s)|>)\s*(.*)$/);
+          const tag = !match ? 'p' : match[1] === '>' ? 'blockquote' : match[1].length < 3 ? 'h3' : 'h4';
+          if (parent !== body && !match) {
+            parent.append('\n');
+            inline(parent, line.trimStart());
+            continue;
+          }
+          if (!block || block.localName !== tag || tag.startsWith('h') || parent !== body) {
             block = node(tag);
-            body.append(block);
+            parent.append(block);
           }
-          if (tag === 'ol' || tag === 'ul') block.append(inline(node('li'), match[2]));
-          else {
-            if (block.childNodes.length) block.append('\n');
-            inline(block, match?.[2] ?? line);
-          }
+          if (block.childNodes.length) block.append('\n');
+          inline(block, match?.[2] ?? line);
+          if (parent !== body) block = null;
         }
         return body;
       }
@@ -5157,6 +5369,81 @@
         reading = null;
         window.speechSynthesis.cancel();
       }
+      async function copyReply(body, markdown) {
+        if (body && navigator.clipboard?.write && globalThis.ClipboardItem) {
+          const copy = body.cloneNode(true);
+          // Preserve semantic markup for rich editors, but keep controls
+          // and authenticated preview/download URLs out of pasted HTML.
+          for (const el of copy.querySelectorAll('.wb-codebar,.wb-output')) el.remove();
+          for (const link of copy.querySelectorAll('a[download]')) link.replaceWith(link.textContent);
+          for (const table of copy.querySelectorAll('table')) table.style.borderCollapse = 'collapse';
+          for (const cell of copy.querySelectorAll('th,td')) {
+            cell.style.cssText = 'padding:5px 9px;border:1px solid #bbb;text-align:' + (cell.align || 'left');
+          }
+          for (const block of copy.querySelectorAll('p,li,blockquote')) block.style.whiteSpace = 'pre-wrap';
+          try {
+            await navigator.clipboard.write([new ClipboardItem({
+              'text/plain': new Blob([markdown], { type: 'text/plain' }),
+              'text/html': new Blob([copy.outerHTML], { type: 'text/html' })
+            })]);
+            return;
+          } catch { /* Some browsers only support writing plain text. */ }
+        }
+        await navigator.clipboard.writeText(markdown);
+      }
+      function insertReply(value) {
+        if (!state || state.posting || state.checking) return;
+        const prefix = input.value ? input.value + '\n' : '';
+        if ((prefix + value).length > input.maxLength) return notice('加入后超过字数上限，请先精简内容。');
+        input.value = prefix + value;
+        updateDraft();
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+      function quoteReply(text) {
+        insertReply('> ' + text.replace(/\r\n?|\n/g, '\n> ') + '\n\n');
+      }
+      const quote = node('button', '引用所选', 'wb-quote-selection');
+      quote.type = 'button';
+      quote.hidden = true;
+      view.append(quote);
+      function selectedReply() {
+        const selection = window.getSelection();
+        if (!visible() || state.checking || state.posting || !selection?.rangeCount || selection.isCollapsed) return;
+        const range = selection.getRangeAt(0);
+        const common = range.commonAncestorContainer;
+        const body = (common.nodeType === 3 ? common.parentElement : common).closest?.('.wb-prose');
+        if (body && transcript.contains(body) && selection.toString().trim()) return range;
+      }
+      function showQuote() {
+        const range = selectedReply();
+        if (!range) { quote.hidden = true; return; }
+        const rect = range.getBoundingClientRect(), bounds = stream.getBoundingClientRect();
+        quote.hidden = rect.bottom < bounds.top || rect.top > bounds.bottom;
+        if (quote.hidden) return;
+        const x = (rect.left + rect.right - quote.offsetWidth) / 2;
+        const y = rect.top - quote.offsetHeight - 8;
+        quote.style.left = Math.max(bounds.left + 4, Math.min(bounds.right - quote.offsetWidth - 4, x)) + 'px';
+        quote.style.top = (y > bounds.top ? y : Math.min(rect.bottom + 8, bounds.bottom - quote.offsetHeight - 4)) + 'px';
+      }
+      document.addEventListener('selectionchange', showQuote);
+      stream.addEventListener('scroll', showQuote, { passive: true });
+      window.addEventListener('resize', showQuote);
+      quote.addEventListener('mousedown', event => event.preventDefault());
+      quote.addEventListener('click', () => {
+        const range = selectedReply();
+        if (!range) return;
+        const fragment = range.cloneContents();
+        let text = window.getSelection().toString();
+        // Use source TeX instead of flattening a fraction into adjacent digits.
+        if (fragment.querySelector('math')) {
+          for (const math of fragment.querySelectorAll('.wb-math,.wb-equation')) math.replaceWith(math.title);
+          for (const block of fragment.querySelectorAll('p,li,tr,h3,h4,pre')) block.after('\n');
+          text = fragment.textContent;
+        }
+        quoteReply(text.replace(/\n+$/, ''));
+        quote.hidden = true;
+      });
       function replyActions(message, question, latest) {
         const bar = node('div', '', 'wb-reply-actions'), status = node('small');
         status.setAttribute('role', 'status');
@@ -5171,8 +5458,9 @@
           return btn;
         }
         let copyTimer;
-        async function copy() {
-          await navigator.clipboard.writeText(message.content);
+        async function copy(plain = false) {
+          const body = bar.parentElement.querySelector('.wb-prose');
+          await copyReply(plain ? null : body, message.content);
           if (!bar.isConnected) return;
           status.textContent = '已复制';
           copyButton.classList.add('wb-copied');
@@ -5184,11 +5472,12 @@
             if (status.textContent === '已复制') status.textContent = '';
           }, 1600);
         }
-        const copyButton = button('复制回复', 'copy', copy);
+        const copyButton = button('复制回复', 'copy', () => copy());
+        copyButton.title = '复制回复（保留格式）';
         const copyPath = copyButton.querySelector('path'), copyIcon = copyPath.getAttribute('d');
         button('分享回复文字', 'share', async () => {
           if (navigator.share) await navigator.share({ text: message.content });
-          else { await copy(); status.textContent = '已复制回复文字，可粘贴分享'; }
+          else { await copy(true); status.textContent = '已复制回复文字，可粘贴分享'; }
         });
         const speaker = button('朗读回复', 'speaker', btn => {
           const playing = reading?.button === btn;
@@ -5247,15 +5536,9 @@
           });
           extra.append(opt);
         }
-        function insert(value) {
-          const prefix = input.value ? input.value + '\n' : '';
-          if ((prefix + value).length > input.maxLength) return notice('加入后超过字数上限，请先精简内容。');
-          input.value = prefix + value;
-          updateDraft();
-          input.focus();
-        }
-        option('引用回复', () => insert('> ' + message.content.replaceAll('\n', '\n> ') + '\n\n'));
-        if (question?.content) option('编辑原问题', () => insert(question.content));
+        option('引用回复', () => quoteReply(message.content));
+        option('复制 Markdown', () => copy(true).catch(() => { status.textContent = '复制失败，请手动复制。'; }));
+        if (question?.content) option('编辑原问题', () => insertReply(question.content));
         if (latest) option('重新生成', retryMessage);
         option('下载 Markdown', () => {
           const link = node('a');
@@ -5296,92 +5579,8 @@
       }
 
       let liveReply;
-      let finishTyping;
-      const graphemes = Intl.Segmenter && new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-      reducedMotion.addEventListener('change', () => finishTyping?.());
-
-      // Clip the already formatted tail once per snapshot. Each frame only
-      // touches the next text nodes, never reparses Markdown or creates links.
-      function typeReply(body, shown, anchor = null) {
-        if (reducedMotion.matches || !visible() || state.checking) return;
-        const text = body.textContent;
-        if (shown >= text.length) return;
-        // The last glyph might have gained a combining mark or emoji suffix.
-        if (shown && graphemes) shown = graphemes.segment(text).containing(shown).index;
-        const tail = text.slice(shown);
-        const letters = Array.from(graphemes ? graphemes.segment(tail) : tail, part => part.segment ?? part);
-        const pending = [];
-        const walker = document.createTreeWalker(body);
-        let offset = 0;
-        for (let child = walker.nextNode(); child; child = walker.nextNode()) {
-          if (child.nodeType === 1) {
-            if (offset >= shown) {
-              child.hidden = true;
-              pending.push({ child, offset });
-            }
-          } else if (child.nodeType === 3) {
-            const value = child.data;
-            if (offset + value.length > shown) {
-              pending.push({ child, offset, value });
-              child.data = value.slice(0, Math.max(0, shown - offset));
-              if (child.parentElement.localName === 'a') child.parentElement.inert = true;
-            }
-            offset += value.length;
-          }
-        }
-        let next = 0;
-        function show(end) {
-          while (next < pending.length) {
-            const { child, offset, value } = pending[next];
-            if (offset >= end && end < text.length) break;
-            if (value === undefined) child.hidden = false;
-            else {
-              child.appendData(value.slice(child.length, end - offset));
-              if (offset + value.length > end) break;
-              if (child.parentElement.localName === 'a') child.parentElement.inert = false;
-            }
-            next++;
-          }
-        }
-        // Keep the opening readable even for a long, single-packet reply.
-        // Only accelerate the backlog that would take over 2.4s to display.
-        const interval = Math.min(36, Math.max(18, 900 / letters.length));
-        const budget = 2400;
-        const opening = Math.max(0, 48 - shown) * interval;
-        const excess = Math.max(0, letters.length - budget / interval);
-        let frame, start, count = 1;
-        shown += letters[0].length;
-        show(shown);
-        if (letters.length === 1) return;
-        body.setAttribute('aria-busy', 'true');
-        finishTyping = () => {
-          cancelAnimationFrame(frame);
-          show(text.length);
-          body.setAttribute('aria-busy', 'false');
-          finishTyping = null;
-        };
-        function tick(now) {
-          start ??= now;
-          const elapsed = now - start;
-          const ramp = Math.max(0, elapsed - opening) / (budget - opening);
-          const catchUp = excess * ramp * ramp;
-          const limit = !catchUp && elapsed < budget ? count + 1 : letters.length;
-          const due = Math.min(limit, 1 + Math.floor(elapsed / interval + catchUp));
-          if (due > count) {
-            const height = stream.scrollHeight;
-            const follow = height - stream.clientHeight - stream.scrollTop < 16;
-            while (count < due) shown += letters[count++].length;
-            show(shown);
-            if (follow) stream.scrollTop = anchor ? anchor.offsetTop - 18 : height;
-          }
-          if (count < letters.length) frame = requestAnimationFrame(tick);
-          else finishTyping();
-        }
-        frame = requestAnimationFrame(tick);
-      }
 
       function releaseLiveReply() {
-        finishTyping?.();
         liveReply?.watch.pause();
         liveReply = null;
       }
@@ -5534,7 +5733,7 @@
         }
       }
 
-      function pendingEntry(thread, reopening) {
+      function pendingEntry(thread) {
         if (liveReply?.id === thread.id && liveReply.requestId === thread.request_id) return liveReply.entry;
         releaseLiveReply();
         const owner = state;
@@ -5551,16 +5750,13 @@
           owner.detail?.thread.request_id === reply.requestId && owner.detail.thread.status === 'processing' &&
           visible() && !owner.checking && !owner.deleting && !owner.posting &&
           owner.status && !owner.status.disconnected && entry.isConnected;
-        reply.watch = watchWorkbenchProgress(thread, request, current, (text, label, first) => {
+        reply.watch = watchWorkbenchProgress(thread, request, current, (text, label) => {
           const top = stream.scrollTop, height = stream.scrollHeight;
           const follow = height - stream.clientHeight - top < 16;
           if (stage.textContent !== label) stage.textContent = label;
           const snapshot = text.replace(/\r\n?/g, '\n');
           if (snapshot === reply.text) return;
-          const shown = snapshot.startsWith(reply.text) ? body.textContent.length : 0;
-          finishTyping?.();
           workbenchPartial(reply, snapshot, formattedReply);
-          if (!reopening || !first) typeReply(body, shown);
           // Leave a reader who has scrolled up in place. When a large first
           // snapshot arrives at once, keep its first lines on screen.
           if (follow) stream.scrollTop = Math.min(stream.scrollHeight, Math.max(top, height - 48));
@@ -5596,8 +5792,7 @@
         const atBottom = oldHeight - oldTop - stream.clientHeight < (streamed ? 16 : 65);
         const answer = messages.at(-1);
         const newAnswer = (arrival === 'reply' || arrival === 'sent') && answer?.role === 'assistant';
-        const shown = streamed ? liveReply.body.textContent.length : 0;
-        let newBody;
+        const restore = replaceLast && workbenchSelection(liveReply.body);
         el('Title').textContent = thread.title;
         el('Title').title = thread.title;
         el('Earlier').hidden = !next_cursor;
@@ -5622,7 +5817,6 @@
                     button.type = 'button';
                     button.title = heading.textContent;
                     button.addEventListener('click', () => {
-                      finishTyping?.();
                       heading.tabIndex = -1;
                       heading.focus({ preventScroll: true });
                       heading.scrollIntoView({ block: 'start' });
@@ -5633,7 +5827,6 @@
                 }
               }
               entry.append(body);
-              if (newAnswer && message === answer && thread.status === 'completed') newBody = body;
             }
           }
           let shown = 0;
@@ -5665,13 +5858,13 @@
           return entry;
         }
         const entries = replaceLast ? [makeEntry(messages.at(-1), messages.length - 1)] : messages.map(makeEntry);
-        if (thread.status === 'processing') entries.push(pendingEntry(thread, arrival === 'thread'));
+        if (thread.status === 'processing') entries.push(pendingEntry(thread));
         if (replaceLast) liveReply.entry.replaceWith(entries[0]);
         else transcript.replaceChildren(...entries);
         if (thread.status !== 'processing') releaseLiveReply();
         const reopeningLong = arrival === 'thread' && answer?.role === 'assistant' && answer.content?.length > 1800;
         const anchor = reopeningLong || (newAnswer && (!streamed || answer.files.length)) ? entries.at(-1) : null;
-        if (newBody) typeReply(newBody, shown, anchor);
+        if (restore) restore(entries[0].querySelector('.wb-prose'));
         transcript.inert = false;
         if (mode === 'earlier') {
           stream.scrollTop = oldTop + stream.scrollHeight - oldHeight;
@@ -6008,7 +6201,6 @@
         document.body.classList.toggle('wb-checking', active && state.checking);
         if (!active) {
           quotaBox.open = false;
-          finishTyping?.();
           liveReply?.watch.pause();
           composerMove?.cancel();
           stopReading();
@@ -6018,6 +6210,7 @@
         }
         if (!state.initialized) {
           state.initialized = true;
+          mathLibrary ??= import('/workbench-katex-0.19.1.min.js').catch(() => null);
           let pending;
           try { pending = sessionStorage.getItem('wb-active-' + state.userId); } catch {}
           const previous = history.state?.workbench;
@@ -6177,7 +6370,6 @@
       // Keep drafts in memory but conceal them until the Cookie owner is rechecked.
       document.addEventListener('visibilitychange', () => {
         if (state?.initialized && document.hidden) {
-          finishTyping?.();
           liveReply?.watch.pause();
           stopReading();
           state.checking = true;
