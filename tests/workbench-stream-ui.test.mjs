@@ -236,7 +236,7 @@ function page(arrival = '') {
   const test = harness();
   const { ui } = test;
   const frames = [];
-  const transcript = node('div'), stream = { scrollHeight: 1000, scrollTop: 0, clientHeight: 380 };
+  const transcript = node('div'), stream = { scrollHeight: 1000, scrollTop: 0, clientHeight: 380, focus() {} };
   const question = { role: 'user', id: 'q', content: '提问', request_id: 'turn', files: [] };
   const state = { id: 'chat', detail: { thread, messages: [question] }, threads: [], status: { online: true } };
   Object.assign(ui, { node, state, stream, transcript, el: () => node('div'), visible: () => true,
@@ -400,6 +400,25 @@ test('switching chats, rechecking ownership, hiding the page or losing connectiv
   }
 });
 
+test('a confirmed queued detail saves one poll and rechecks immediately on reconnect', async () => {
+  const {ui, calls, timers, tick} = harness();
+  const paints = [];
+  const watch = ui.watchWorkbenchProgress({...thread,queued:true}, ui.request, () => true,
+    (_, label) => paints.push(label), () => {}, null, () => {});
+  watch.sync();
+  watch.sync();
+  assert.deepEqual(paints,['正在排队']);
+  assert.equal(calls.length,0);
+  tick(220);
+  calls[0].resolve({...thread,queued:false,revision:0});
+  await flush();
+  assert.deepEqual(paints,['正在排队','正在处理']);
+  watch.pause();
+  assert.equal(timers.size,0);
+  watch.sync();
+  assert.equal(calls.length,2);
+});
+
 test('live polls follow actual queue and tool events, slow down when idle and preserve the current question', async () => {
   const { calls, transcript, tick, ui } = page();
   const article = transcript.lastChild;
@@ -407,7 +426,7 @@ test('live polls follow actual queue and tool events, slow down when idle and pr
   calls[0].resolve(idle);
   await flush();
   assert.match(article.textContent, /正在排队/);
-  tick(350);
+  tick(220);
   const question = { id:'ask', blocking:true, questions:[{title:'哪天？',options:[]}] };
   const activity = { plan:[{title:'核对日期', state:'inProgress', agent:0}],
     steps:[{title:'执行命令', state:'completed', agent:1}], agents:[{title:'并行子任务',state:'completed',agent:1}] };
@@ -439,6 +458,35 @@ test('live polls follow actual queue and tool events, slow down when idle and pr
   assert.match(article.textContent, /150 Token · 150 点/);
   assert.match(article.textContent, /已接收 · 更正/);
   assert.doesNotMatch(article.textContent,/核对日期/);
+});
+
+test('history logs open on demand and unchanged articles survive paging while edits rebuild their actions', () => {
+  const { ui, state, transcript, complete } = page();
+  complete('表格');
+  const activity = { agents:[], plan:[],
+    steps:Array.from({length:64}, (_,i) => ({agent:0,title:'工具'+i,state:'completed'})) };
+  // A reloaded detail includes execution data the previous page did not have.
+  state.detail.messages[1] = { ...state.detail.messages[1], activity };
+  ui.renderDetail('sync');
+  const article = transcript.lastChild;
+  const details = article.childNodes[0].childNodes[0];
+  assert.equal(details.hidden, false);
+  assert.equal(details.lastChild.childNodes.length, 0);
+  details.open = true;
+  details.ontoggle();
+  assert.equal(details.lastChild.childNodes.length, 65);
+  assert.match(details.textContent, /工具63/);
+  state.detail.messages = structuredClone(state.detail.messages);
+  ui.renderDetail('sync');
+  assert.equal(transcript.lastChild, article);
+  state.detail.messages.unshift({role:'user',id:'old',content:'更早的问题',files:[]});
+  ui.renderDetail('earlier');
+  assert.equal(transcript.lastChild, article);
+  assert.equal(details.open,true);
+  state.detail.messages.at(-1).files = [{id:'new',mime:'text/plain',name:'新附件'}];
+  ui.renderDetail('sync');
+  assert.notEqual(transcript.lastChild, article);
+  assert.match(transcript.lastChild.textContent, /新附件/);
 });
 
 test('a lost steer response can be retried once by nonce and reconciled by progress without another POST', async () => {

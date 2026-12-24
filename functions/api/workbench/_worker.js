@@ -114,19 +114,32 @@ async function nativeCheck(db, { entries, retain_running, workspace }) {
   return json({ ok: true, keep });
 }
 
-async function claim(env, { parallel = 1, native = false }) {
+async function claim(env, { parallel = 1, native = false, wait }) {
   if (!CAPACITIES.includes(parallel)) return bad('并行任务数量无效。');
-  const state = await service(env, { worker: true });
-  if (!state.online) return offline();
   const db = env.DB;
-  await expire(db);
+  // A persistent native worker can wait within one HTTP request. Only repeat
+  // the read, never the non-idempotent assignment. Older clients poll as usual.
+  const interval = native === true && (wait === 'active' ? 240 : wait === 'idle' ? 550 : 0);
+  const deadline = Date.now() + 2000;
+  let state;
+  for (;;) {
+    state = await service(env, { worker: true });
+    if (!state.online) return offline();
+    if (state.overdue) await expire(db);
+    if (state.queued) break;
+    if (!interval) return json({ job: null });
+    await new Promise(resolve => setTimeout(resolve, interval));
+    if (Date.now() >= deadline) return json({ job: null, waited: true });
+  }
   const now = Date.now();
   const lease = randomToken();
   const hash = await sha256Hex(lease);
   // Count only active leases and rank only queued chats. Pick the least
   // represented teacher, then the oldest request, inside the same write.
   // Before 0016, OR IGNORE leaves a conflicting second job queued.
-  const assigned = await statement(db, `UPDATE OR IGNORE workbench_jobs
+  // Older databases have no turn_options. Return only the explicit fields
+  // below to the client, even though RETURNING reads the full assigned row.
+  const row = await one(db, `UPDATE OR IGNORE workbench_jobs
     SET status='running',started_ms=?1,lease_until=?2,lease_hash=?3
     WHERE seq=(
       SELECT j.seq FROM workbench_jobs j JOIN users u ON u.id=j.user_id
@@ -134,18 +147,14 @@ async function claim(env, { parallel = 1, native = false }) {
       ORDER BY (SELECT count(*) FROM workbench_jobs r
                 WHERE r.user_id=j.user_id AND r.status='running'), j.seq LIMIT 1
     )
-    AND status='queued' AND (SELECT count(*) FROM workbench_jobs WHERE status='running')<?4`,
-    now, now + LEASE, hash, Math.min(parallel, state.parallel)).run();
-  if (!assigned.meta.changes) return json({ job: null });
-  // Older local databases have no turn_options. Only the explicit fields
-  // below ever leave this endpoint.
-  const row = await one(db, `SELECT * FROM workbench_jobs WHERE status='running' AND lease_hash=?1`, hash);
+    AND status='queued' AND (SELECT count(*) FROM workbench_jobs WHERE status='running')<?4 RETURNING *`,
+    now, now + LEASE, hash, Math.min(parallel, state.parallel));
   if (!row) return json({ job: null });
-  const project = native === true && 'receipt' in row && await one(db,
-    `SELECT p.instructions FROM workbench_threads t JOIN workbench_projects p ON p.id=t.project_id AND p.user_id=t.user_id
-     WHERE t.id=?1 AND t.user_id=?2`, row.thread_id, row.user_id);
+  const project = native === true && 'receipt' in row ? `,(SELECT p.instructions FROM workbench_threads t
+    JOIN workbench_projects p ON p.id=t.project_id AND p.user_id=t.user_id
+    WHERE t.id=workbench_jobs.thread_id AND t.user_id=workbench_jobs.user_id) AS instructions` : '';
   const { messages, next_cursor } = await history(db, row.thread_id, row.seq + 1, CONTEXT_TURNS, true);
-  const active = await one(db, `SELECT ${native === true ? nativeFileCount : '1'} AS files
+  const active = await one(db, `SELECT ${native === true ? nativeFileCount : '1'} AS files${project}
     FROM workbench_jobs WHERE ${current}`, row.id, hash, Date.now());
   if (!active || messages.at(-1)?.id !== row.id + '-user') return lost();
   // Parallel workers can fetch earlier versions on demand. A retry explicitly
@@ -156,7 +165,7 @@ async function claim(env, { parallel = 1, native = false }) {
     }
   }
   return json({ job: { id: row.id, lease, thread_id: row.thread_id, model: row.model, effort: row.effort, messages, next_cursor,
-    ...(project?.instructions && { project_instructions: project.instructions }),
+    ...(active.instructions && { project_instructions: active.instructions }),
     ...(row.point_rate && { point_rates: { ...rates, [row.model]: row.point_rate } }),
     ...(native === true && 'receipt' in row && { live: true }),
     ...(native === true && { native_scope: await nativeScope(row), native_files: active.files }),
@@ -193,17 +202,17 @@ async function progress(db, body) {
   // a newer snapshot, extend the lease or resurrect a completed job.
   try {
     const now = Date.now();
-    const update = statement(db, `INSERT INTO workbench_progress(job_id,revision,stage,text)
-      SELECT id,?4,?5,?6 FROM workbench_jobs WHERE ${current}
+    const update = statement(db, `INSERT INTO workbench_progress(job_id,revision,stage,text${live ? ',frame' : ''})
+      SELECT id,?4,?5,?6${live ? ',?7' : ''} FROM workbench_jobs WHERE ${current}
       ON CONFLICT(job_id) DO UPDATE SET revision=excluded.revision,stage=excluded.stage,text=excluded.text
-      WHERE excluded.revision>workbench_progress.revision`, id, hash, now, revision, stage, text);
+        ${live ? ',frame=excluded.frame' : ''}
+      WHERE excluded.revision>workbench_progress.revision`, id, hash, now, revision, stage, text,
+      ...(live ? [body.frame ?? null] : []));
     const ops = [update];
     if (live) {
       ops.push(statement(db, `UPDATE workbench_jobs SET activity=?5 WHERE ${current}
         AND EXISTS(SELECT 1 FROM workbench_progress WHERE job_id=?1 AND revision=?4) AND changes()>0`,
         id, hash, now, revision, summary));
-      ops.push(statement(db, `UPDATE workbench_progress SET frame=?3 WHERE job_id=?1 AND revision=?2 AND changes()>0`,
-        id, revision, body.frame ?? null));
     }
     if (body.usage !== undefined) ops.push(recordUsage(db, id, hash, now, current, body.usage, false));
     const saved = ops.length === 1 ? await update.run() : (await db.batch(ops))[0];

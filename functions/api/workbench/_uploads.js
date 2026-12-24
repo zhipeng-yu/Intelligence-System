@@ -22,7 +22,7 @@ async function begin(env, info, userId, jobId) {
     await session.abort().catch(() => {});
     throw error;
   }
-  return json({ id, part_size: PART_SIZE });
+  return json({ id, part_size: PART_SIZE, inline_finish: true });
 }
 
 async function readPart(request, expected) {
@@ -43,7 +43,8 @@ async function readPart(request, expected) {
 
 async function putPart(env, row, request) {
   const db = env.DB;
-  const rawPart = new URL(request.url).searchParams.get('part');
+  const params = new URL(request.url).searchParams;
+  const rawPart = params.get('part');
   const part = Number(rawPart);
   const count = Math.ceil(row.size / PART_SIZE);
   if (!Number.isInteger(part) || part < 1 || part > count || String(part) !== rawPart) return bad('分片编号无效。');
@@ -62,12 +63,17 @@ async function putPart(env, row, request) {
     ON CONFLICT(upload_id,part) DO NOTHING`, row.id, part, digest, JSON.stringify(state)).run();
   const saved = await one(db, 'SELECT etag,digest FROM workbench_upload_parts WHERE upload_id=?1 AND part=?2', row.id, part);
   if (saved?.digest !== digest) return conflict();
-  if (saved.etag) return json({ ok: true });
-  const session = env.BUCKET.resumeMultipartUpload(row.object_key, row.multipart_id);
-  const result = await session.uploadPart(part, data);
-  const marked = await statement(db, 'UPDATE workbench_upload_parts SET etag=?3 WHERE upload_id=?1 AND part=?2',
-    row.id, part, result.etag).run();
-  return marked.meta.changes ? json({ ok: true }) : conflict();
+  if (!saved.etag) {
+    const session = env.BUCKET.resumeMultipartUpload(row.object_key, row.multipart_id);
+    const result = await session.uploadPart(part, data);
+    const marked = await statement(db, 'UPDATE workbench_upload_parts SET etag=?3 WHERE upload_id=?1 AND part=?2',
+      row.id, part, result.etag).run();
+    if (!marked.meta.changes) return conflict();
+  }
+  // A retry of a lost last PUT must verify the same bytes, then resume
+  // completion even if R2 already confirmed the part.
+  if (part === count && params.get('finish') === '1') return finish(env, row);
+  return json({ ok: true });
 }
 
 // Provide the random reads used by the same ZIP/Office validator as small
@@ -126,7 +132,7 @@ async function revoke(env, row) {
 }
 
 async function finish(env, row) {
-  if (row.ready) return json({ ok: true });
+  if (row.ready) return json({ ok: true, ready: true });
   const db = env.DB;
   if (row.multipart_id) {
     const { results: parts } = await statement(db, `SELECT part AS partNumber,etag FROM workbench_upload_parts
@@ -153,7 +159,7 @@ async function finish(env, row) {
   const saved = await statement(db, `UPDATE workbench_uploads SET ready=1 WHERE id=?1 AND object_key IN
     (SELECT object_key FROM workbench_cleanup WHERE object_key=?2 AND staging=1 AND due_ms>?3)`,
     row.id, row.object_key, Date.now()).run();
-  return saved.meta.changes ? json({ ok: true }) : conflict();
+  return saved.meta.changes ? json({ ok: true, ready: true }) : conflict();
 }
 
 export async function upload({ env, request }, parts, userId, jobId = null) {

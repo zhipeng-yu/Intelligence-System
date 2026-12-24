@@ -3968,42 +3968,58 @@
       const cache = draft.staged ??= new Map();
       const total = draft.files.reduce((n, file) => n + file.size, 0);
       const ids = [];
-      let previous = 0;
-      for (const [index, file] of draft.files.entries()) {
+      let bytes = draft.files.reduce((n, file) => n + (cache.get(file)?.offset || 0), 0);
+      let next = 0, finished = 0, failure;
+      const update = () => transfer?.progress?.(bytes, total, Math.min(finished + 1, draft.files.length), draft.files.length);
+      async function upload(index, file) {
         let stage = cache.get(file);
-        const update = () => transfer?.progress?.(previous + (stage?.offset || 0), total, index + 1, draft.files.length);
-        update();
         try {
           if (!stage) {
             const info = await request('uploads', jsonPost({ name: file.name, mime: file.type, size: file.size }));
             if (!/^[a-f0-9-]{36}$/i.test(info.id) || !Number.isSafeInteger(info.part_size) ||
                 info.part_size < 1 || info.part_size > 50 * 1024 * 1024) throw new Error('上传配置无效。');
-            stage = { id: info.id, step: info.part_size, offset: 0, complete: false };
+            stage = { id: info.id, step: info.part_size, offset: 0, inline: info.inline_finish, complete: false };
             cache.set(file, stage);
           }
           const url = 'uploads/' + stage.id;
           while (stage.offset < file.size) {
+            if (failure) return;
             const end = Math.min(file.size, stage.offset + stage.step);
             const part = Math.floor(stage.offset / stage.step) + 1;
-            const result = await request(url + '?part=' + part, {
+            const finish = stage.inline && end === file.size;
+            const result = await request(url + '?part=' + part + (finish ? '&finish=1' : ''), {
               method: 'PUT', body: file.slice(stage.offset, end, 'application/octet-stream')
             });
             if (!result.ok) throw new Error('文件分片未确认，请重试。');
+            bytes += end - stage.offset;
             stage.offset = end;
+            if (finish && result.ready) stage.complete = true;
             update();
           }
+          if (failure) return;
           if (!stage.complete) {
             const result = await request(url, jsonPost({}));
             if (!result.ok) throw new Error('文件尚未保存，请重试。');
             stage.complete = true;
           }
-          ids.push(stage.id);
-          previous += file.size;
+          ids[index] = stage.id;
+          finished++;
+          update();
         } catch (error) {
           if ([400,404,409,410,413,415,422].includes(error.status)) cache.delete(file);
-          throw error;
+          failure ??= error;
         }
       }
+      // Keep each file ordered. Drain in-flight requests before a manual retry
+      // can touch the same staged IDs, even when another file failed first.
+      update();
+      await Promise.all(Array.from({ length: Math.min(3, draft.files.length) }, async () => {
+        while (!failure && next < draft.files.length) {
+          const index = next++;
+          await upload(index, draft.files[index]);
+        }
+      }));
+      if (failure) throw failure;
       return ids;
     }
 
@@ -4219,7 +4235,8 @@
             queued = update.queued;
             // Briefly follow an interaction closely. A long quiet command
             // or unanswered question needs fewer unchanged snapshots.
-            delay = quick || (waiting && quiet < 3) ? 250 : [350, 500, 950, 1500][quiet];
+            delay = quick || (waiting && quiet < 3) ? 250 :
+              !revision && !quiet ? 220 : [350, 500, 950, 1500][quiet];
             if (quick) quick--;
           }
           checked = Date.now();
@@ -4252,7 +4269,16 @@
         },
         sync() {
           if (!current()) pause();
-          else if (!pending && !timer && !ended) read();
+          else if (!pending && !timer && !ended) {
+            // The authenticated detail already confirmed this queue state.
+            // Skip one identical poll, but always recheck on resume.
+            if (events && thread.queued && queued === undefined) {
+              queued = true;
+              checked = Date.now();
+              paint('', '正在排队', true);
+              timer = setTimeout(read, 220);
+            } else read();
+          }
         },
         healthy: () => !ended && !failures && current() && Date.now() - (checked || started) < 5000
       };
@@ -6384,36 +6410,45 @@
         frame.alt = '本轮浏览器页面快照';
         frame.hidden = true;
         frame.onclick = () => previewImage(frame.src, frame.alt);
+        details.hidden = true;
         details.append(summary, log);
         box.append(details, meter, requests, frame);
         requests.setAttribute('role', 'status');
         let last, signals, image;
         const states = { update:'进展', pending:'待处理', inProgress:'进行中', completed:'完成', failed:'失败',
           declined:'未执行', unreported:'无回执', interrupted:'已中断', cancelled:'已取消', stopped:'停止' };
+        const titleOf = row => (row.agent ? '子任务 ' + row.agent + ' · ' : '') + row.title;
+        function renderLog({plan, steps, agents}) {
+          const bottom = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
+          const lines = [];
+          for (const [title, rows] of [['计划',plan], ['并行子任务',agents], ['最近操作',steps]]) {
+            if (!rows.length) continue;
+            lines.push(node('strong', title));
+            for (const row of rows) {
+              const line = node('div', '', 'wb-step');
+              const value = !active && row.state === 'inProgress' ? 'unreported' : row.state;
+              const state = node('span', states[value] || value);
+              state.dataset.state = value;
+              line.append(state, node('span', titleOf(row)));
+              lines.push(line);
+            }
+          }
+          log.replaceChildren(...lines);
+          if (active && bottom && details.open && !plan.length) log.scrollTop = log.scrollHeight;
+        }
         function paint(data) {
           const {activity, tokens, units, incomplete} = data;
-          const snapshot = activity && JSON.stringify(activity);
+          const snapshot = active && activity ? JSON.stringify(activity) : activity;
           if (snapshot && snapshot !== last) {
             last = snapshot;
-            const bottom = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
-            const lines = [];
             const {plan, steps, agents} = activity;
-            const groups = [['计划',plan], ['并行子任务',agents], ['最近操作',steps]];
-            const titleOf = row => (row.agent ? '子任务 ' + row.agent + ' · ' : '') + row.title;
-            for (const [title, rows] of groups) {
-              if (!rows.length) continue;
-              lines.push(node('strong', title));
-              for (const row of rows) {
-                const line = node('div', '', 'wb-step');
-                const value = !active && row.state === 'inProgress' ? 'unreported' : row.state;
-                const state = node('span', states[value] || value);
-                state.dataset.state = value;
-                line.append(state, node('span', titleOf(row)));
-                lines.push(line);
-              }
-            }
-            log.replaceChildren(...lines);
-            if (bottom && details.open && !plan.length) log.scrollTop = log.scrollHeight;
+            details.hidden = !plan.length && !steps.length && !agents.length;
+            if (active || details.open) renderLog(activity);
+            else details.ontoggle = () => {
+              if (!details.open) return;
+              details.ontoggle = null;
+              renderLog(activity);
+            };
             const total = plan.length ? '计划 ' + plan.filter(p => p.state === 'completed').length + '/' + plan.length : '';
             const current = steps.findLast(s => s.state === 'inProgress') || plan.find(p => p.state === 'inProgress') ||
               agents.find(a => a.state === 'inProgress') || steps.at(-1);
@@ -6426,7 +6461,6 @@
               box.dataset.seen = '1';
             }
           }
-          details.hidden = !log.childNodes.length;
           if (Number.isSafeInteger(tokens) && Number.isSafeInteger(units) && (!active || tokens || incomplete)) {
             const usage = tokens.toLocaleString() + ' Token · ' + (units/100).toLocaleString() + ' 点' +
               (incomplete ? ' · 回报不全' : active ? ' · 已上报' : '');
@@ -6602,9 +6636,23 @@
         el('Title').textContent = thread.title;
         el('Title').title = thread.title;
         el('Earlier').hidden = !next_cursor;
+        // Only reuse articles still in this transcript, after the authenticated
+        // page confirms their content. Keep the objects held by action handlers.
+        const existing = replaceLast ? [] : Array.from(transcript.childNodes);
+        const articles = new Map(existing.filter(e => e.wb).map(e => [e.wb.message.id, e]));
         function makeEntry(message, index) {
           const teacher = message.role === 'user';
+          const latest = !teacher && index === messages.length - 1 ? thread.status : '';
+          const question = !teacher && messages[index-1];
+          const old = articles.get(message.id);
+          if (old && old.wb.latest === latest && old.wb.question === question &&
+              old.wb.files === old.wb.message.files && (old.wb.message === message ||
+                JSON.stringify(old.wb.message) === JSON.stringify(message))) {
+            messages[index] = old.wb.message;
+            return old;
+          }
           const entry = node('article', '', teacher ? 'wb-entry wb-user' : 'wb-entry');
+          entry.wb = { message, files: message.files, latest, question };
           const used = new Set(), linked = new Set();
           entry.setAttribute('aria-label', teacher ? '我的消息' : '工作台回复');
           if (!teacher) {
@@ -6675,7 +6723,12 @@
         const entries = replaceLast ? [makeEntry(messages.at(-1), messages.length - 1)] : messages.map(makeEntry);
         if (thread.status === 'processing') entries.push(pendingEntry(thread));
         if (replaceLast) liveReply.entry.replaceWith(entries[0]);
-        else transcript.replaceChildren(...entries);
+        else {
+          const added = entries.length - existing.length;
+          if (added >= 0 && existing.length && existing.every((entry, i) => entry === entries[i + added])) {
+            for (let i = 0; i < added; i++) transcript.insertBefore(entries[i], existing[0]);
+          } else transcript.replaceChildren(...entries);
+        }
         if (thread.status !== 'processing') releaseLiveReply();
         const reopeningLong = arrival === 'thread' && answer?.role === 'assistant' && answer.content?.length > 1800;
         const anchor = reopeningLong || (newAnswer && (!streamed || answer.files.length)) ? entries.at(-1) : null;

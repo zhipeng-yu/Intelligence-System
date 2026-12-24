@@ -10,7 +10,7 @@ import {
   iso, missing, missingProgressTable, offline, one, readBody, service, statement, storeFiles, uuid, validText
 } from './_store.js';
 
-const lastTurn = `SELECT t.id,t.title,t.pinned,t.project_id,j.seq,j.request_id,j.updated_ms,j.status FROM workbench_threads t
+const lastTurn = `SELECT t.id,t.title,t.pinned,t.project_id,j.seq,j.request_id,j.updated_ms,j.status,j.lease_until FROM workbench_threads t
   JOIN workbench_jobs j ON j.seq=(SELECT MAX(seq) FROM workbench_jobs WHERE thread_id=t.id)
   WHERE t.user_id=?1`;
 const publicStatus = status => active(status) ? 'processing' : status;
@@ -349,13 +349,20 @@ export async function teacher(context, user, parts) {
     return accept(context, userId);
   }
   if (get && type === 'threads') {
-    await expire(db);
-    if (!id) return list(db, userId, url);
-    const thread = await one(db, lastTurn + ' AND t.id=?2', userId, id);
+    if (!id) {
+      await expire(db);
+      return list(db, userId, url);
+    }
+    const read = () => one(db, lastTurn + ' AND t.id=?2', userId, id);
+    let thread = await read();
+    if (thread?.status === 'running' && thread.lease_until <= Date.now()) {
+      await expire(db);
+      thread = await read();
+    }
     if (!thread) return missing();
     const before = Math.min(thread.seq + 1, cursor(url));
     const page = await history(db, id, before, 30);
-    return json({ thread: threadView(thread), ...page });
+    return json({ thread: { ...threadView(thread), ...(thread.status === 'queued' && { queued:true }) }, ...page });
   }
   return missing();
 }

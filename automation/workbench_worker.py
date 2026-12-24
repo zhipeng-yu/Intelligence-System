@@ -873,6 +873,7 @@ def stage(site, lease, output, ids):
         raise TaskError(OUTPUT_ERROR)
     path = "uploads/" + uid
     headers = {**lease.headers, "Content-Type": "application/octet-stream"}
+    ready = False
     with output.path.open("rb") as source:
         for number, offset in enumerate(range(0, output.size, part_size), 1):
             if lease.cancelled():
@@ -884,11 +885,14 @@ def stage(site, lease, output, ids):
             if len(chunk) != length:
                 raise TaskError(OUTPUT_ERROR)
             part = f"{path}?part={number}"
-            _deliver(site, lease, part, chunk, headers, method="PUT")
+            finish = offset + length == output.size and upload.get("inline_finish") is True
+            result = _deliver(site, lease, part + ("&finish=1" if finish else ""), chunk, headers, method="PUT")
+            ready = finish and result.get("ready") is True
             del chunk
         if source.read(1):
             raise TaskError(OUTPUT_ERROR)
-    lease.retry(lambda: site.request(path, b"{}", json_headers))
+    if not ready:
+        lease.retry(lambda: site.request(path, b"{}", json_headers))
 
 
 def result_body(site, lease, content, files):
@@ -1131,9 +1135,13 @@ def consume(site, executor, root, stop, draining, once):
                     continue
                 try:
                     request = {"parallel": capacity} if capacity > 1 else {}
+                    fast = bool(active) or time.monotonic() < fast_until
                     if getattr(executor, "uses_native", False) is True:
                         request["native"] = True
-                    job = site.post("claim", request)["job"] if executor.catalog else None
+                        if not once and getattr(executor, "local", False) is True:
+                            request["wait"] = "active" if fast else "idle"
+                    response = site.post("claim", request) if executor.catalog else {"job": None}
+                    job = response["job"]
                     if job is not None:
                         lease = Lease(job, stop)
                         if stop.is_set():
@@ -1144,7 +1152,9 @@ def consume(site, executor, root, stop, draining, once):
                         continue
                     if once:
                         return 0
-                    delay = POLL_ACTIVE if active or time.monotonic() < fast_until else POLL_IDLE
+                    if response.get("waited") is True:
+                        continue
+                    delay = POLL_ACTIVE if fast else POLL_IDLE
                 except (Unavailable, Rejected) as error:
                     if isinstance(error, Rejected) and error.status in (401, 403):
                         draining.set()

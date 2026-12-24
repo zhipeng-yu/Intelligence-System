@@ -118,6 +118,29 @@ test('workbench uploads are bound to one teacher or one active result, consumed 
   assert.equal(count('files') + count('uploads') + count('cleanup'), 0);
 });
 
+test('a lost combined PUT can be confirmed with identical bytes, bound to the original teacher or lease', async t => {
+  const { request, start, submit, count } = await setup(t);
+  const input = await start(3);
+  assert.equal(input.inline_finish, true);
+  const last = (file, data, owner, status) =>
+    request('uploads/' + file.id + '?part=1&finish=1', data, owner, status, 'PUT');
+  assert.equal((await last(input, 'abc', 0)).ready, true);
+  await last(input, 'abc', 1, 404);
+  await last(input, 'xyz', 0, 409);
+  assert.equal((await last(input, 'abc', 0)).ready, true);
+  await submit([input.id]);
+  const { job } = await request('claim', {}, {});
+  const output = await start(3, '返回.txt', job);
+  assert.equal((await last(output, 'def', job)).ready, true);
+  await last(output, 'def', { ...job, lease:'X'.repeat(43) }, 409);
+  await last(output, 'def', 0, 404);
+  assert.equal((await last(output, 'def', job)).ready, true);
+  await request('result', form({ id:job.id, lease:job.lease, status:'completed', content:'完成',
+    upload_ids:JSON.stringify([output.id]) }), {});
+  assert.equal(count('files'), 2);
+  assert.equal(count('uploads'), 0);
+});
+
 test('invalid bytes, offline admission, missing parts, out-of-order or mismatched retries and expiry', async t => {
   const { db, env, start, send, finish, beat, count, cancel, submit } = await setup(t);
   const { id, part_size } = await start(8 * MiB + 1);

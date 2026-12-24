@@ -58,6 +58,40 @@ async function setup(t, questions = true) {
   return { db, call, send, claim, finish, check, remove };
 }
 
+test('idle claims are read-only, a waiting native claim picks up one new job and still expires lost leases', async t => {
+  const { db, call, send, claim } = await setup(t);
+  const prepare = db.prepare.bind(db), sql = [];
+  db.prepare = source => { sql.push(source); return prepare(source); };
+  assert.equal(await claim(), null);
+  assert.equal(sql.length, 1);
+  assert.match(sql[0], /^SELECT/);
+  const waiting = call('worker/claim', { parallel:8, native:true, wait:'active' });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  const req = await send();
+  const { job } = await waiting;
+  assert.equal(job.thread_id, req.thread_id);
+  assert.equal(sql.filter(s => /UPDATE OR IGNORE workbench_jobs/.test(s)).length, 1);
+  assert.equal(await claim(), null);
+  db.sql.exec("UPDATE workbench_jobs SET lease_until=0");
+  assert.equal(await claim(), null);
+  assert.equal(db.sql.prepare("SELECT status FROM workbench_jobs").get().status, 'failed');
+  db.sql.exec("UPDATE workbench_service SET ready=0");
+  await call('worker/claim', { parallel:8, native:true, wait:'idle' }, {status:503});
+});
+
+test('authenticated detail reports queued work and expires a lost running lease without exposing it', async t => {
+  const { db, call, send, claim } = await setup(t);
+  const req = await send(), path = 'threads/' + req.thread_id;
+  await call(path, null, {user:1,status:404});
+  assert.equal((await call(path)).thread.queued, true);
+  await claim();
+  const running = (await call(path)).thread;
+  assert.equal(running.queued, undefined);
+  assert.equal(running.lease_until, undefined);
+  db.sql.exec('UPDATE workbench_jobs SET lease_until=0');
+  assert.equal((await call(path)).thread.status, 'failed');
+});
+
 test('only native claims get opaque chat scopes and counts across paginated history', async t => {
   const { call, send, claim, finish, check } = await setup(t);
   const { thread_id } = await send('', '第一页');
