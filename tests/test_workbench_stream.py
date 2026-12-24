@@ -15,6 +15,7 @@ from unittest.mock import Mock, patch
 
 from automation import workbench_execution as execution
 from automation import workbench_worker as worker
+from automation.workbench_activity import Activity, STOPPED
 
 
 def task(text="题目"):
@@ -146,6 +147,93 @@ class Transport(unittest.TestCase):
 
 
 class ProgressTests(unittest.TestCase):
+    def test_public_updates_keep_multiline_text_and_plan_explanation_within_transport_size(self):
+        view = Activity(None, worker.Lease(task(), threading.Event()))
+        comment = "第一行\n  第二行。 " * 40
+        view.event("commentary", dict(id="a", text=comment))
+        view.event("turn/plan/updated", dict(explanation="沿用已有的两份资料。", plan=[
+            dict(step=comment, status="inProgress")]))
+        result = json.loads(view.snapshot())
+        self.assertEqual([s["title"] for s in result["steps"]], [comment, "沿用已有的两份资料。"])
+        self.assertEqual(result["plan"][0]["title"], comment)
+        for i in range(70):
+            view.event("commentary", dict(id=str(i), text=comment * 4))
+        raw = view.snapshot(final=True)
+        self.assertLessEqual(len(raw.encode("utf-16-le")), 96000)
+        self.assertEqual(len(json.loads(raw)["steps"]), 64)
+
+    def test_quiet_live_tool_retries_latest_snapshot_and_cumulative_usage_without_new_events(self):
+        lease = worker.Lease(task(), threading.Event())
+        calls, delivered = [], threading.Event()
+
+        def post(action, body):
+            calls.append((action, body))
+            if len(calls) == 1:
+                raise worker.Unavailable
+            delivered.set()
+            return {"ok": True}
+
+        site = Mock(post=post)
+        lease.activity = Activity(site, lease)
+        with patch.object(worker, "PROGRESS_INTERVAL", .04):
+            lease.progress = worker.Progress(site, lease)
+            self.addCleanup(lease.progress.close)
+            lease.progress("", "正在处理")
+            self.assertFalse(delivered.wait(.1))
+            self.assertEqual(calls, [])
+            lease.usage.record(lease.usage.begin(), 150)
+            self.assertTrue(delivered.wait(2))
+            self.assertEqual([name for name, _ in calls], ["live-progress"] * 2)
+            first, retry = [body for _, body in calls]
+            self.assertEqual(retry, dict(first, revision=2))
+            self.assertEqual(retry["usage"]["tokens"], 150)
+            lease.progress.close()
+            self.assertFalse(lease.cancelled())
+
+    def test_live_steer_ack_wakes_poll_and_a_lost_ack_never_replays_rpc(self):
+        lease = worker.Lease(task(), threading.Event())
+        view = Activity(Mock(), lease)
+        rpc = Mock(active=True, finished=threading.Event(), turn=("thread", "turn"), final_received=False)
+        view.bind(rpc, ".")
+        command = dict(nonce=str(uuid.uuid4()), kind="steer", message="补充")
+        view.dispatch(command)
+        self.assertEqual(view.receipts(), [])
+        view.received({"id": "live-" + command["nonce"], "result": {}})
+        self.assertTrue(view.wake.is_set())
+        expected = [{"nonce": command["nonce"], "outcome": "accepted"}]
+        attempts = []
+
+        def post(action, payload):
+            attempts.append(payload["ack"])
+            if len(attempts) == 1:
+                raise worker.Unavailable
+            view.closed.set()
+            return {"command": command}
+
+        view.site.post = post
+        view.dispatch(command)
+        with patch.object(view.wake, "wait", return_value=True):
+            view.poll()
+        self.assertEqual(attempts, [expected, expected])
+        self.assertEqual(view.receipts(), [])
+        rpc.send.assert_called_once()
+        sent = rpc.send.call_args.args[0]
+        self.assertEqual(sent["method"], "turn/steer")
+        self.assertEqual(sent["params"]["clientUserMessageId"], command["nonce"])
+
+    def test_interrupt_error_is_not_a_stop_receipt_until_local_cancellation(self):
+        view = Activity(None, worker.Lease(task(), threading.Event()))
+        rpc = Mock(active=True, finished=threading.Event(), turn=("thread", "turn"))
+        view.bind(rpc, ".")
+        stop = dict(nonce=str(uuid.uuid4()), kind="stop")
+        view.dispatch(stop)
+        self.assertEqual(rpc.send.call_args.args[0]["method"], "turn/interrupt")
+        view.received({"id": "live-" + stop["nonce"], "error": {}})
+        self.assertEqual(view.receipts(), [])
+        with self.assertRaisesRegex(execution.TaskError, STOPPED):
+            view.check()
+        self.assertEqual(view.receipts(), [{"nonce":stop["nonce"], "outcome":"accepted"}])
+
     def test_full_snapshots_are_ordered_coalesced_and_unicode_bounded(self):
         job = task()
         lease = worker.Lease(job, threading.Event())

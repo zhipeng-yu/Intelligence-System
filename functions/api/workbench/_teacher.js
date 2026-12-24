@@ -128,18 +128,24 @@ async function progress(db, userId, threadId, url) {
   // A request for teacher input can arrive or close between text revisions.
   // A pending optional prompt must not hide a blocking one.
   const live = url.searchParams.get('live') === '1';
+  // The client only acknowledges a fully settled signal list. Its last
+  // nonce changes on every insert, independently of progress revisions.
+  const settled = url.searchParams.get('settled');
+  const asked = url.searchParams.get('asked');
   const snapshot = async questions => one(db, `SELECT j.status,j.lease_until,p.revision,p.stage,
     CASE WHEN p.revision>?4 THEN p.text END AS text
     ${live ? `,CASE WHEN p.revision>?4 THEN j.activity END AS activity,
       CASE WHEN p.revision>?4 THEN p.frame END AS frame,h.tokens,h.point_units,
-      ${recentSignals.replace('workbench_jobs.id','j.id')} AS signals` : ''}
-    ${questions ? ',q.question_id,q.questions,q.blocking' : ''}
+      CASE WHEN ?6 IS NOT NULL AND ?6=(SELECT nonce FROM workbench_signals WHERE job_id=j.id ORDER BY rowid DESC LIMIT 1)
+        THEN NULL ELSE ${recentSignals.replace('workbench_jobs.id','j.id')} END AS signals` : ''}
+    ${questions ? ',q.question_id,q.blocking,' + (live ? 'CASE WHEN q.question_id=?7 THEN NULL ELSE q.questions END AS questions' : 'q.questions') : ''}
     FROM workbench_jobs j LEFT JOIN workbench_progress p ON p.job_id=j.id AND j.status='running'
     AND j.lease_until>?5
     ${live ? 'LEFT JOIN workbench_token_holds h ON h.job_id=j.id' : ''}
     ${questions ? `LEFT JOIN workbench_questions q ON q.job_id=j.id AND j.status='running'
       AND j.lease_until>?5 AND q.questions IS NOT NULL AND q.answers IS NULL` : ''}
-    ${match} ${questions ? 'ORDER BY q.blocking DESC,q.rowid LIMIT 1' : ''}`, ...keys, Number(after), now);
+    ${match} ${questions ? 'ORDER BY q.blocking DESC,q.rowid LIMIT 1' : ''}`, ...keys, Number(after), now,
+    ...(live ? [settled, ...(questions ? [asked] : [])] : []));
   let row;
   try {
     row = await snapshot(true).catch(error => {
@@ -157,9 +163,11 @@ async function progress(db, userId, threadId, url) {
   }
   if (!row) return missing();
   return json({ request_id: requestId, status: publicStatus(row.status), revision: row.revision ?? 0,
-    ...(live && { signals: JSON.parse(row.signals || '[]').reverse(), tokens: row.tokens, units: row.point_units,
+    ...(live && { queued: row.status === 'queued', tokens: row.tokens, units: row.point_units,
+      ...(row.signals != null && { signals: JSON.parse(row.signals).reverse() }),
       ...(row.activity && { activity: JSON.parse(row.activity), frame: row.frame }) }),
-    ...(row.question_id && { question: { id: row.question_id, questions: JSON.parse(row.questions), blocking: !!row.blocking } }),
+    ...(row.question_id && { question: { id: row.question_id, blocking: !!row.blocking,
+      ...(row.questions && { questions: JSON.parse(row.questions) }) } }),
     ...(row.text != null && { text: row.text, stage: row.stage }) });
 }
 

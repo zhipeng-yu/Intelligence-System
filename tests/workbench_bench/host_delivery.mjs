@@ -196,9 +196,22 @@ if (process.argv.includes('--live')) await run('live', async (origin,api) => {
         await page.waitForFunction(()=>document.querySelector('.wb-live .wb-execution img')?.naturalWidth>0);
         await page.locator('.wb-execution summary').last().click();
         await page.screenshot({path:join(dir,'frame-'+width+'.png')});
+        // Commit the first correction, then lose the response. The next
+        // authenticated snapshot must reconcile it without another POST.
+        let posts = 0;
+        page.on('request', r => { if (r.url().includes('/workbench/signals/')) posts++; });
+        if (width === 390) await page.route('**/workbench/signals/*', async route => {
+          const saved = await route.fetch();
+          assert.equal(saved.status(),200);
+          await route.abort('connectionfailed');
+        }, {times:1});
+        const started = Date.now();
         await send('ADD-18');
+        await page.waitForFunction(()=>document.querySelector('#wbInput').value==='',null,{timeout:5000});
         await send('CHANGE-42');
         await page.locator('.wb-signals').getByText('已接收 · CHANGE-42').waitFor({timeout:15000});
+        console.log(width,'both corrections received ms',Date.now()-started);
+        assert.equal(posts,2);
         await page.screenshot({path:join(dir,'live-'+width+'.png')});
         await page.getByText('两次调整均已送达，改为 42。',{exact:true}).waitFor({timeout:22000});
         assert.equal(await page.locator('.wb-signals p').count(),2);
@@ -214,10 +227,14 @@ if (process.argv.includes('--live')) await run('live', async (origin,api) => {
         await page.request.post(origin+'/api/auth/login');
         await page.goto(origin);
         await page.locator('.wb-live .wb-step').first().waitFor({state:'attached',timeout:8000});
+        const stopping = Date.now();
         await page.locator('#wbInterrupt').click();
         await page.getByText(/已按你的要求停止/).waitFor({timeout:12000});
+        console.log(width,'interrupt to final receipt ms',Date.now()-stopping);
+        assert.equal(posts,3);
         await page.reload();
         await page.getByText(/已按你的要求停止/).waitFor();
+        await page.getByText('已接收 · 停止任务',{exact:true}).waitFor();
         await send('RECOVER-DEMO');
         await page.getByText('停止后工作目录已恢复',{exact:true}).waitFor({timeout:15000});
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);

@@ -125,7 +125,7 @@ test('expired or missing progress falls back to authenticated detail and ordinar
 // throw so streamed content must use the same safe builder as the final reply.
 function node(localName, text = '', className = '') {
   const el = {
-    nodeType: 1, localName, className, childNodes: [], isConnected: true, classList: { add() {} },
+    nodeType: 1, localName, className, childNodes: [], dataset: {}, isConnected: true, classList: { add() {} },
     setAttribute(name, value) { this[name] = value; },
     append(...children) { for (const c of children) this.insertBefore(c, null); },
     insertBefore(c, next) {
@@ -147,7 +147,7 @@ function node(localName, text = '', className = '') {
     get lastChild() { return this.childNodes.at(-1); },
     set textContent(value) { this.replaceChildren(value); },
     get textContent() { return this.childNodes.map(c => c.textContent ?? c).join(''); },
-    querySelectorAll() { return []; }, querySelector() { return null; }, addEventListener() {}
+    querySelectorAll() { return []; }, querySelector() { return null; }, addEventListener() {}, scrollIntoView() {}
   };
   if (text) el.append(text);
   return el;
@@ -377,4 +377,116 @@ test('switching chats, rechecking ownership, hiding the page or losing connectiv
     assert.equal(transcript.lastChild.textContent, '正在处理');
     assert.equal(timers.size, 0);
   }
+});
+
+test('live polls follow actual queue and tool events, slow down when idle and preserve the current question', async () => {
+  const { calls, transcript, tick, ui } = page();
+  const article = transcript.lastChild;
+  const idle = { ...thread, queued:true, revision:0, signals:[] };
+  calls[0].resolve(idle);
+  await flush();
+  assert.match(article.textContent, /正在排队/);
+  tick(350);
+  const question = { id:'ask', blocking:true, questions:[{title:'哪天？',options:[]}] };
+  const activity = { plan:[{title:'核对日期', state:'inProgress', agent:0}],
+    steps:[{title:'执行命令', state:'completed', agent:1}], agents:[{title:'并行子任务',state:'completed',agent:1}] };
+  calls[1].resolve({ ...packet(1,''), queued:false, signals:[], question, activity, tokens:0, units:0 });
+  await flush();
+  const form = article.lastChild;
+  assert.equal(form.localName, 'form');
+  assert.match(article.textContent, /计划 0\/1/);
+  assert.match(article.textContent, /子任务 1 · 执行命令/);
+  assert.doesNotMatch(article.textContent, /正在排队|已上报/);
+  form.childNodes[2].lastChild.value = '周二';
+  const draft = {};
+  ui.draft = () => draft;
+  for (const [i, delay] of [350,500,950,1500].entries()) {
+    tick(delay);
+    const call = calls[i+2];
+    assert.match(call.path, /after=1&live=1&asked=ask/);
+    if (i) assert.match(call.path, /settled=n/);
+    call.resolve({ ...thread, revision:1, queued:false, question:{id:'ask',blocking:true},
+      ...(!i && {signals:[{nonce:'n',kind:'steer',message:'更正',outcome:'accepted'}]}) });
+    await flush();
+    assert.equal(article.lastChild,form);
+    assert.equal(form.childNodes[2].lastChild.value,'周二');
+  }
+  tick(1500);
+  calls.at(-1).resolve({ ...packet(2,''), queued:false, activity:{...activity,plan:[]}, tokens:150,units:15000 });
+  await flush();
+  assert.equal(form.parent,null);
+  assert.match(article.textContent, /150 Token · 150 点/);
+  assert.match(article.textContent, /已接收 · 更正/);
+  assert.doesNotMatch(article.textContent,/核对日期/);
+});
+
+test('a lost steer response can be retried once by nonce and reconciled by progress without another POST', async () => {
+  const { ui, calls, tick, transcript } = page();
+  const posted = [], d = { files:[] };
+  const notice = node('span'), input = { value:'改成 42' };
+  Object.assign(ui, {
+    draft: () => d, input, crypto, notice: text => { notice.textContent = text || ''; },
+    el: () => notice, updateDraft() {}, jsonRequest: (_, data) => data,
+    request: async (path, payload) => {
+      assert.equal(path,'signals/turn');
+      posted.push(payload);
+      throw new TypeError('lost response');
+    }
+  });
+  calls[0].resolve({ ...thread, revision:0, queued:false, signals:[] });
+  await flush();
+  await Promise.all([ui.sendSignal('steer'),ui.sendSignal('steer')]);
+  assert.equal(posted.length, 1);
+  assert.equal(input.value,'改成 42');
+  await ui.sendSignal('steer');
+  assert.equal(posted[1].nonce,posted[0].nonce);
+  tick(120);
+  calls.at(-1).resolve({ ...thread, revision:0, queued:false, signals:[{ ...posted[0], outcome:'accepted' }] });
+  await flush();
+  assert.equal(input.value,'');
+  assert.equal(d.steer,undefined);
+  assert.match(transcript.textContent, /已接收 · 改成 42/);
+  input.value = '下一项';
+  await ui.sendSignal('stop');
+  tick(120);
+  calls.at(-1).resolve({ ...thread, revision:0, queued:false, signals:[{ ...posted[2], outcome:'pending' }] });
+  await flush();
+  await ui.sendSignal('stop');
+  await ui.sendSignal('steer');
+  assert.equal(posted.length,3);
+  assert.equal(input.value,'下一项');
+  assert.match(transcript.textContent,/等待处理 · 停止任务/);
+});
+
+test('overlapping status refreshes share a request and recover once, with no offline detail or duplicate active receipt', async () => {
+  const paths = [], current = { id:thread.id, detail:{thread}, pollRevision:0 };
+  let status = Promise.withResolvers();
+  const ui = {
+    state:current, visible:()=>true, pollTimer:null, clearTimeout(){}, setTimeout(){},
+    request(path) { paths.push(path); return status.promise; },
+    el:()=>({}), picker:{}, renderAccount(){}, syncComposer(){}, updateControls(){},
+    loadHistory(){ paths.push('history'); }, loadDetail(){ paths.push('detail'); },
+    workbenchReceipts:()=>[thread], liveReply:{ watch:{healthy:()=>true} }
+  };
+  runInNewContext(slice('      async function checkReceipt(', '      function setSidebar('),ui);
+  const online = {online:true,extensions:[],max_bytes:1};
+  const first = ui.poll(true);
+  await ui.poll(true);
+  status.resolve(online);
+  await first;
+  assert.deepEqual(paths.splice(0), ['status','history']);
+  await ui.poll();
+  assert.deepEqual(paths.splice(0), ['status']);
+  status = Promise.withResolvers();
+  const offline = ui.poll(true);
+  status.reject(new Error('offline'));
+  await offline;
+  assert.deepEqual(paths.splice(0), ['status']);
+  assert.equal(current.status.disconnected,true);
+  status = Promise.withResolvers();
+  const recovery = ui.poll();
+  await ui.poll(true);
+  status.resolve(online);
+  await recovery;
+  assert.deepEqual(paths, ['status','history','detail']);
 });

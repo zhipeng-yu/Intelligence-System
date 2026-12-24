@@ -21,9 +21,11 @@ TOOLS = {"commandExecution": "执行命令", "fileChange": "更改文件", "webS
 SECRET = re.compile(r"(?i)https?://|[a-z]:[\\/]|\\\\|[a-z0-9_-]{24}|[\w.+-]+@|(?:password|api.?key|token|secret|bearer|cookie|authorization|密码|密钥|验证码|凭据)|\d{7}")
 
 
-def label(value, fallback):
+def label(value, fallback, *, verbatim=False):
     if not isinstance(value, str) or SECRET.search(value):
         return fallback
+    if verbatim:
+        return value if value.strip() else fallback
     return " ".join(value.split())[:110] or fallback
 
 
@@ -64,6 +66,8 @@ class Activity:
         self.sent, self.ack = set(), {}
         self.stop_at = self.stop_nonce = None
         self.closed = threading.Event()
+        self.wake = threading.Event()
+        self.waiting = False
 
     def notify(self):
         if self.lease.progress:
@@ -77,17 +81,26 @@ class Activity:
                                                           state="inProgress"))["agent"]
                 if method == "turn/completed":
                     self.agents[child]["state"] = data["turn"]["status"]
+                    for row in (*self.steps.values(), *self.plan):
+                        if row["agent"] == agent and row["state"] == "inProgress":
+                            row["state"] = "unreported"
                 elif method == "turn/started":
                     self.agents[child]["state"] = "inProgress"
                 elif method == "usage":
                     self.agents[child]["title"] = f"并行子任务 · {data} Token"
             if method == "commentary" and not child:
-                title = label(data["text"], "")
+                title = label(data["text"], "", verbatim=True)
                 if title:
                     self.steps[0, data["id"]] = dict(agent=0, title=title, state="update")
-            elif method == "turn/plan/updated" and not child:
-                self.plan = [dict(agent=0, title=label(p["step"], "计划步骤"), state=p["status"])
-                             for p in data["plan"][:48]]
+            elif method == "turn/plan/updated":
+                # Each thread replaces only its own plan, even if two steps
+                # have the same wording. Never use a child message as a step.
+                self.plan = [p for p in self.plan if p["agent"] != agent]
+                self.plan.extend(dict(agent=agent, title=label(p["step"], "计划步骤", verbatim=True), state=p["status"])
+                                 for p in data["plan"][:48])
+                explanation = label(data.get("explanation"), "", verbatim=True)
+                if explanation and not child:
+                    self.steps["explanation"] = dict(agent=0, title=explanation, state="update")
             elif method in ("item/started", "item/completed"):
                 item = data["item"]
                 if item["type"] not in TOOLS:
@@ -96,10 +109,10 @@ class Activity:
                 if item.get("exitCode") or item.get("success") is False:
                     status = "failed"
                 self.steps[agent, item["id"]] = dict(agent=agent, title=tool(item), state=status)
-                while len(self.steps) > 64:
-                    del self.steps[next(iter(self.steps))]
             elif not child:
                 return
+            while len(self.steps) > 64:
+                del self.steps[next(iter(self.steps))]
         self.notify()
 
     def delivery(self, title, state):
@@ -109,11 +122,19 @@ class Activity:
 
     def snapshot(self, final=False):
         with self.lock:
-            result = dict(steps=list(self.steps.values()), plan=self.plan, agents=list(self.agents.values())[-64:])
+            result = dict(steps=list(self.steps.values()), plan=sorted(self.plan, key=lambda p: p["agent"])[:48],
+                          agents=list(self.agents.values())[-64:])
             if final:
-                for key in ("steps", "agents"):
+                for key in result:
                     result[key] = [dict(s, state="unreported") if s["state"] == "inProgress" else s for s in result[key]]
-            return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+            encoded = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+            # Preserve multiline public text whenever the existing transport
+            # can carry it. Even oversized logs must not break final delivery.
+            if len(encoded.encode("utf-16-le")) > 96000:
+                for key in ("steps", "plan"):
+                    result[key] = [dict(s, title=s["title"][:110]) for s in result[key]]
+                encoded = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+            return encoded
 
     def receipts(self):
         with self.lock:
@@ -122,6 +143,8 @@ class Activity:
     def bind(self, rpc, cwd):
         self.root = Path(cwd)
         self.rpc = rpc
+        if self.waiting:
+            self.wake.set()
 
     def capture(self):
         # Only a deliberately published task screenshot. Never capture the
@@ -151,14 +174,18 @@ class Activity:
 
     def dispatch(self, command):
         nonce = str(uuid.UUID(command["nonce"]))
-        rpc = self.rpc
         if nonce in self.sent or self.closed.is_set() or self.lease.cancelled():
             return
         stop = command["kind"] == "stop"
         if stop and not self.stop_at:
             self.stop_nonce = nonce
             self.stop_at = time.monotonic()
-        if not rpc or not rpc.active or rpc.finished.is_set() or (rpc.final_received and not stop):
+        self.waiting = True
+        rpc = self.rpc
+        if not rpc:
+            return
+        self.waiting = False
+        if not rpc.active or rpc.finished.is_set() or (rpc.final_received and not stop):
             return
         tid, turn = rpc.turn
         method = "turn/interrupt" if stop else "turn/steer"
@@ -170,17 +197,26 @@ class Activity:
     def received(self, event):
         nonce = event["id"][5:]
         if nonce in self.sent:
+            # If interrupt failed, wait for an actual local stop or the final
+            # receipt. A requested stop alone isn't proof of cancellation.
+            if nonce == self.stop_nonce and "result" not in event:
+                return
             with self.lock:
                 self.ack[nonce] = "accepted" if "result" in event else "missed"
+            self.wake.set()
+
+    def stopped(self):
+        with self.lock:
+            self.ack[self.stop_nonce] = "accepted"
+        return TaskError(STOPPED)
 
     def check(self):
         if self.stop_at:
-            with self.lock:
-                self.ack[self.stop_nonce] = "accepted"
-            raise TaskError(STOPPED)
+            raise self.stopped()
 
     def poll(self):
         while not self.closed.is_set() and not self.lease.cancelled():
+            self.wake.clear()
             try:
                 try:
                     self.capture()
@@ -197,4 +233,4 @@ class Activity:
                 if getattr(exc, "status", None) in (401, 403, 409) and not self.closed.is_set():
                     self.lease.lost.set()
                     return
-            self.closed.wait(.75)
+            self.wake.wait(.75)

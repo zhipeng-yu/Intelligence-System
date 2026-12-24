@@ -194,7 +194,7 @@ class Protocol(unittest.TestCase):
         self.assertIn("error", self.response())
         self.rpc.poll_question.assert_not_called()
 
-    def simulate(self, events, usage=None, baseline=0, images=None, agents=None):
+    def simulate(self, events, usage=None, baseline=0, images=None, agents=None, progress=None):
         usage = usage or Usage()
         def event(method, **data):
             return dict(method=method, params={"threadId": self.tid, "turnId": self.turn, **data})
@@ -203,7 +203,37 @@ class Protocol(unittest.TestCase):
         self.rpc.read = Mock(side_effect=data)
         self.rpc.call = Mock(side_effect=[dict(turn=dict(id=self.turn)), *(images or [])])
         return self.rpc.run(self.tid, dict(cwd="work"), [], "gpt-6.2-sol", "medium", baseline,
-                            usage, None, None, agents or {}, lambda: None)
+                            usage, progress, None, agents or {}, lambda: None)
+
+    def test_child_plan_and_command_do_not_replace_parent_plan_or_streaming_answer(self):
+        from automation.workbench_activity import Activity
+        child, turn = uid(), uid()
+        tag = dict(threadId=child, turnId=turn)
+        info = dict(thread=dict(id=child, parentThreadId=self.tid, sessionId=self.tid, environments=[dict(cwd="work")]))
+        progress = Mock()
+        progress.activity = Activity(None, Mock(progress=None))
+        msg = dict(id="answer", type="agentMessage", phase="final_answer")
+        cmd = dict(id="step", type="commandExecution", command="python -c private")
+        self.simulate([
+            ("turn/plan/updated", dict(plan=[dict(step="合并", status="inProgress")])),
+            ("turn/started", dict(threadId=child, turn=dict(id=turn))),
+            ("turn/plan/updated", dict(tag, plan=[dict(step="核对", status="pending")])),
+            ("item/started", dict(item=msg)),
+            ("item/agentMessage/delta", dict(itemId="answer", delta="正文")),
+            ("item/started", dict(tag, item=cmd)),
+            ("item/completed", dict(tag, item=dict(cmd, status="completed", exitCode=0))),
+            ("turn/plan/updated", dict(tag, plan=[dict(step="核对", status="completed")])),
+            ("thread/tokenUsage/updated", dict(tag, tokenUsage=dict(total=dict(totalTokens=50)))),
+            ("turn/completed", dict(threadId=child, turn=dict(id=turn, status="completed"))),
+            ("item/completed", dict(item=dict(msg, text="正文"))),
+            ("thread/tokenUsage/updated", dict(tokenUsage=dict(total=dict(totalTokens=100))))
+        ], agents={child:0}, images=[info], progress=progress)
+        progress.assert_called_once_with("正文", "正在回答")
+        view = json.loads(progress.activity.snapshot(final=True))
+        self.assertEqual(view["plan"], [dict(agent=0, title="合并", state="unreported"),
+                                         dict(agent=1, title="核对", state="completed")])
+        self.assertEqual(view["agents"], [dict(agent=1, title="并行子任务 · 50 Token", state="completed")])
+        self.assertEqual(view["steps"], [dict(agent=1, title="执行命令 · Python · 退出码 0", state="completed")])
 
     def test_cumulative_cost_missing_moderated_and_quota(self):
         tokens = ("thread/tokenUsage/updated", dict(tokenUsage=dict(total=dict(totalTokens=155))))
