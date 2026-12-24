@@ -140,6 +140,24 @@ class Transport(unittest.TestCase):
         self.assertEqual(payload, data)
         self.assertLessEqual(max(len(c.args[0]) for c in self.tls.sendall.call_args_list), worker.UPLOAD_BUFFER)
 
+    def test_last_part_retries_only_its_bytes_and_completes_once_on_the_same_lease(self):
+        uid = str(uuid.uuid4())
+        self.site.request = Mock(side_effect=[
+            {"id": uid, "part_size": 2, "inline_finish": True}, {"ok": True},
+            worker.Unavailable, {"ok": True, "ready": True}
+        ])
+        ids = []
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "example.txt"
+            path.write_bytes(b"abc")
+            worker.stage(self.site, self.lease, Mock(path=path, mime="text/plain", size=3), ids)
+        self.assertEqual(ids, [uid])
+        calls = self.site.request.call_args_list
+        self.assertEqual([c.args[0] for c in calls], ["uploads", f"uploads/{uid}?part=1"] +
+                         [f"uploads/{uid}?part=2&finish=1"] * 2)
+        self.assertEqual(calls[-1], calls[-2])
+        self.assertEqual(calls[-1].args[1], b"c")
+
     def test_part_retry_restarts_same_bytes_and_lost_lease_stops_mid_body(self):
         data = secrets.token_bytes(2 * worker.UPLOAD_BUFFER + 1)
         attempts = []

@@ -22,10 +22,16 @@ export async function service(env, { worker = false } = {}) {
   const demo = env.WORKBENCH_DEMO === '1';
   const enabled = (demo || env.WORKBENCH_ENABLED === '1') && !!env.BUCKET &&
     typeof env.WORKBENCH_WORKER_KEY === 'string' && env.WORKBENCH_WORKER_KEY.length >= 32;
-  const state = enabled && await env.DB.prepare('SELECT * FROM workbench_service WHERE singleton=1').first();
+  // Check the partial pending index alongside readiness. An empty queue needs
+  // neither a write to expire leases nor an attempted assignment.
+  const state = enabled && (worker ? await one(env.DB, `SELECT *,
+    EXISTS(SELECT 1 FROM workbench_jobs WHERE status IN ('queued','running') AND status='queued') AS queued,
+    EXISTS(SELECT 1 FROM workbench_jobs WHERE status IN ('queued','running') AND status='running' AND lease_until<=?1) AS overdue
+    FROM workbench_service WHERE singleton=1`, Date.now())
+    : await env.DB.prepare('SELECT * FROM workbench_service WHERE singleton=1').first());
   if (!state || state.demo !== Number(demo)) return { online: false, demo, models: [], catalog: null };
   const online = Boolean(state.ready && state.seen_ms > Date.now() - 20000);
-  if (worker) return { online, parallel: state.parallel ?? 2 };
+  if (worker) return { online, parallel: state.parallel ?? 2, queued: state.queued, overdue: state.overdue };
   const catalog = pricedCatalog(JSON.parse(state.catalog), demo);
   return { online: online && (demo || catalog.some(item => item.is_default)), demo,
     models: catalog?.map(item => item.id) ?? JSON.parse(state.models), catalog };
@@ -119,9 +125,12 @@ export async function storeFiles(env, uploads, jobId, role, mutations, resultId 
   await db.batch(uploads.map(u => statement(db,
     'INSERT INTO workbench_cleanup(object_key,due_ms,staging) VALUES(?1,?2,1)', u.key, Date.now() + 3600000)));
   try {
-    for (const u of uploads) {
-      await env.BUCKET.put(u.key, u.file.stream(), { httpMetadata: { contentType: u.mime } });
-    }
+    // Direct forms contain at most five objects. Drain all writes before
+    // discarding any keys, including when a sibling upload fails.
+    const writes = await Promise.allSettled(uploads.map(async u =>
+      env.BUCKET.put(u.key, u.file.stream(), { httpMetadata: { contentType: u.mime } })));
+    const failed = writes.find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
     const files = uploads.map(u => statement(db, `INSERT INTO workbench_files(id,job_id,role,name,mime,size,object_key)
       SELECT ?1,id,?3,?4,?5,?6,?7 FROM workbench_jobs WHERE id=?2 AND result_id IS ?8`,
       u.id, jobId, role, u.name, u.mime, u.size, u.key, resultId));

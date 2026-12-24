@@ -145,7 +145,7 @@ test('manual retry resumes at the unconfirmed part, with the project, model and 
     }
     if (options.method === 'PUT') {
       parts.push([path, await options.body.text()]);
-      if (fail && parts.length === 2) throw new TypeError('lost connection');
+      if (fail && path === 'uploads/' + ids[0] + '?part=2') throw new TypeError('lost connection');
     }
     return { ok: true };
   }
@@ -155,13 +155,48 @@ test('manual retry resumes at the unconfirmed part, with the project, model and 
   const result = await deliverWorkbenchDraft(draft, '', request, transfer);
   assert.equal(ids.length, 6);
   assert.equal(parts.length, 19);
-  assert.deepEqual(parts.slice(0, 4), [[1,'ab'], [2,'cd'], [2,'cd'], [3,'e']].map(([n, text]) =>
+  assert.deepEqual(parts.filter(([url]) => url.includes(ids[0])), [[1,'ab'], [2,'cd'], [2,'cd'], [3,'e']].map(([n, text]) =>
     ['uploads/' + ids[0] + '?part=' + n, text]));
   assert.equal(result.request_id, receiptId);
   assert.deepEqual(JSON.parse(submitted.get('upload_ids')), ids);
   assert.equal(submitted.get('project_id'), 'math');
   assert.equal(submitted.get('model'), 'test-model');
   assert.equal(submitted.get('effort'), 'xhigh');
+});
+
+test('concurrent files keep selection order, monotonic bytes and explicit last-part acknowledgements', async () => {
+  const draft = { text:'', files:Array.from({length:6}, (_,i) => new File(['ab'], i+'.txt')) };
+  const ids = draft.files.map(() => crypto.randomUUID()), bytes = [], order = [];
+  const first = Promise.withResolvers();
+  let posted, finishes = 0;
+  await deliverWorkbenchDraft(draft, '', async (path, options) => {
+    if (path === 'uploads') {
+      const n = parseInt(JSON.parse(options.body).name);
+      if (n === 0) await first.promise;
+      return { id:ids[n], part_size:1, inline_finish:true };
+    }
+    if (path === 'messages') {
+      posted = JSON.parse(options.body.get('upload_ids'));
+      return { request_id:draft.requestId, thread_id:'created' };
+    }
+    const n = ids.findIndex(id => path.includes(id));
+    if (options.method === 'PUT') {
+      if (path.endsWith('?part=1')) return { ok:true };
+      assert.ok(path.endsWith('?part=2&finish=1'));
+      order.push(n);
+      if (n === 1) first.resolve();
+      return { ok:true, ready:n !== 3 }; // older site during a rolling upgrade
+    }
+    finishes++;
+    assert.equal(n, 3);
+    return {ok:true};
+  }, {progress:n => bytes.push(n)});
+  assert.equal(order.length, 6);
+  assert.notEqual(order[0], 0);
+  assert.equal(finishes, 1);
+  assert.deepEqual(posted, ids);
+  assert.deepEqual(bytes, [...bytes].sort((a,b) => a-b));
+  assert.equal(bytes.at(-1), 12);
 });
 
 test('offline, in-flight, and unloaded conversation states prevent both initial sends and follow-ups', () => {

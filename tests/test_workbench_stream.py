@@ -552,6 +552,26 @@ class Parallel(unittest.TestCase):
         self.assertEqual(len(self.results), 1)
         run.assert_called_once()
 
+    def test_only_continuous_local_native_claims_wait_and_avoid_a_second_sleep(self):
+        engine = executor(Mock())
+        engine.local = engine.uses_native = True
+        self.site.max_parallel = 8
+        drain = threading.Event()
+        self.queue.clear()
+        self.assertEqual(worker.consume(self.site, engine, None, self.stop, drain, True), 0)
+        self.assertEqual(self.claims.pop(), {"native": True, "parallel": 2})
+
+        def empty(action, body):
+            result = self.post(action, body)
+            if len(self.claims) == 2:
+                self.stop.set()
+            return dict(result, waited=True)
+
+        self.site.post = empty
+        with patch.object(worker, "POLL_ACTIVE", 10):
+            self.assertEqual(worker.consume(self.site, engine, None, self.stop, drain, False), 0)
+        self.assertEqual(self.claims, [{"native": True, "parallel": 2, "wait": "active"}] * 2)
+
     def test_warmup_is_optional_and_stops_after_polling(self):
         events = []
         self.queue.clear()
