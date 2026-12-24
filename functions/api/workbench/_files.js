@@ -1,3 +1,5 @@
+import { checkPdf, pdfIssue } from '../../../workbench-pdf.js';
+
 export const MAX_BYTES = 5000 * 1024 * 1024;
 export const DIRECT_BYTES = 50 * 1024 * 1024;
 
@@ -100,11 +102,7 @@ function validBinary(ext, size, head, tail) {
       return head.length >= 20 && signature(head, [82, 73, 70, 70]) && view.getUint32(4, true) + 8 === size &&
         signature(head, [87, 69, 66, 80, 86, 80, 56], 8) && [32, 76, 88].includes(head[15]) &&
         view.getUint32(16, true) <= size - 20;
-    case 'pdf': {
-      const trailer = new TextDecoder().decode(tail);
-      return /^%PDF-\d\.\d/.test(new TextDecoder().decode(head)) &&
-        /%%EOF\s*$/.test(trailer) && !/\/Encrypt\b/.test(trailer);
-    }
+    case 'pdf': return !pdfIssue(head, tail);
     default: return false;
   }
 }
@@ -328,6 +326,10 @@ export async function validateFile(file) {
 export async function validateContent(info, file, checkedText = false) {
   const ext = extension(info.name);
   try {
+    if (ext === 'pdf') {
+      const issue = await checkPdf(file);
+      return issue ? { error: issue, status: 400 } : info;
+    }
     let valid;
     if (ext === 'zip' || Object.hasOwn(officeMain, ext)) {
       valid = await validArchive(file, ext, { entries: 1024, bytes: 100 * 1024 * 1024 });
@@ -339,6 +341,7 @@ export async function validateContent(info, file, checkedText = false) {
     if (valid) return info;
   } catch (error) {
     if (error instanceof Response) throw error;
+    if (ext === 'pdf') return { error: '暂时无法读取 PDF，请稍后重试。', status: 503 };
     // Invalid encoding, truncated records and deflate errors are bad uploads.
   }
   const error = ext === 'zip' || Object.hasOwn(officeMain, ext)

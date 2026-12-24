@@ -81,6 +81,27 @@ test('upgrading a populated 0011 store preserves links, row order and deletion h
   assert.deepEqual(db.sql.prepare('PRAGMA foreign_key_check').all(), []);
 });
 
+test('starting a teacher upload twice keeps one reservation, bound to its owner and metadata', async t => {
+  const { request, count, send, finish, submit } = await setup(t);
+  const input = { name: '讲义.txt', upload_id: id(), size: 2 };
+  const start = () => request('uploads', input);
+  const [first, second] = await Promise.all([start(), start()]);
+  assert.equal(first.id, input.upload_id);
+  assert.deepEqual(first, second);
+  assert.deepEqual(await start(), first);
+  await request('uploads', input, 1, 409);
+  await request('uploads', { ...input, name: '另一份.txt' }, 0, 409);
+  await request('uploads', { ...input, size: 3 }, 0, 409);
+  await request('uploads', { ...input, upload_id: 'invalid' }, 0, 400);
+  assert.equal(count('uploads'), 1);
+  assert.equal(count('cleanup'), 1);
+  await send(first.id, 1, Buffer.from('ok'));
+  await finish(first.id);
+  await submit([first.id]);
+  await request('uploads', input, 0, 409);
+  assert.equal(count('uploads'), 0);
+});
+
 test('workbench uploads are bound to one teacher or one active result, consumed once and deletable', async t => {
   const { request, submit, stage, send, finish, cancel, count } = await setup(t);
   const first = await stage('教师输入');

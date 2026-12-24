@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const source = html.slice(html.indexOf('    function workbenchAttachmentError('), html.indexOf('    const workbench = ('));
-const ui = { crypto, FormData, formatSize: bytes => bytes / 1024 / 1024 + 'MB' };
+const ui = { crypto, FormData, setTimeout: fn => setTimeout(fn, 0), clearTimeout, formatSize: bytes => bytes / 1024 / 1024 + 'MB' };
 runInNewContext(source, ui);
 const { workbenchAttachmentError, workbenchCanSend, deliverWorkbenchDraft, mergeWorkbenchMessages } = ui;
 const { workbenchModelChoice, chooseWorkbenchModel, workbenchEffortLabel } = ui;
@@ -127,6 +127,67 @@ test('the composer accepts both 100x boundaries and refuses a single extra byte 
   assert.match(workbenchAttachmentError([full, { ...file, size: 1 }], expanded), /5000 MiB/);
 });
 
+test('an interrupted 16th part replays the same bytes, then submits only once', async () => {
+  const size = 15 * 8388608 + 5946519;
+  const file = { name: '讲义.pdf', size, slice: (start, end) => ({ start, end }) };
+  const draft = { text: '测试', files: [file] }, bytes = [], notices = [], delays = [], starts = [], parts = [];
+  const client = { ...ui, setTimeout: (fn, ms) => { delays.push(ms); return setTimeout(fn, 0); } };
+  runInNewContext(source, client);
+  let submissions = 0, finishes = 0;
+  await client.deliverWorkbenchDraft(draft, '', async (path, { method, body }) => {
+    if (path === 'uploads') {
+      starts.push(JSON.parse(body).upload_id);
+      if (starts.length === 1) throw new TypeError('lost receipt');
+      return { id: starts[0], part_size: 8388608, inline_finish: true };
+    }
+    if (method === 'PUT') {
+      const part = Number(new URL(path, 'https://example.org/').searchParams.get('part'));
+      parts.push(part);
+      if (part === 16) {
+        assert.deepEqual(body, { start: 15 * 8388608, end: size });
+        if (parts.length === 16) throw Object.assign(new Error('gateway'), { status: 502 });
+        if (parts.length === 17) throw Object.assign(new Error('busy'), { status: 429, retryAfter: 3000 });
+        if (parts.length === 18) throw new DOMException('timeout', 'TimeoutError');
+      }
+      return { ok: true };
+    }
+    if (path.startsWith('uploads/')) {
+      if (!finishes++) throw Object.assign(new Error('missing'), { incomplete: true });
+      return { ok: true };
+    }
+    assert.equal(path, 'messages');
+    submissions++;
+    assert.deepEqual(JSON.parse(body.get('upload_ids')), [starts[0]]);
+    return { thread_id: 'test', request_id: body.get('request_id') };
+  }, { progress(n, total, _, count, retry) { bytes.push(n); if (retry) notices.push(retry); } });
+  assert.equal(submissions, 1);
+  assert.equal(starts.length, 2);
+  assert.equal(starts[0], starts[1]);
+  assert.deepEqual(parts, [...Array.from({ length: 16 }, (_, i) => i + 1), 16, 16, 16]);
+  assert.deepEqual(delays, [1000, 1000, 3000, 4000, 1000]);
+  assert.match(notices.join(' '), /讲义\.pdf.*第 16\/16 片.*自动重试 3\/3/);
+  assert.equal(bytes.at(-1), size);
+  assert.deepEqual(bytes, [...bytes].sort((a, b) => a - b));
+});
+
+test('permanent errors, long Retry-After and explicit cancellation stop before any message', async () => {
+  for (const status of [400, 404, 409, 413, 415, 422, 429, 503]) {
+    const controller = new AbortController();
+    const file = { name: '课件.pdf', size: 35000000, slice: () => 'part' };
+    const draft = { files: [file], text: '保留' };
+    let attempts = 0;
+    const result = deliverWorkbenchDraft(draft, '', async (path, options) => {
+      if (path === 'uploads') return { id: crypto.randomUUID(), part_size: 8388608 };
+      assert.equal(options.method, 'PUT');
+      attempts++;
+      throw Object.assign(new Error('故障'), { status, retryAfter: status === 429 ? 60000 : 0 });
+    }, { signal: controller.signal, progress(...args) { if (args[4]) controller.abort(); } });
+    await assert.rejects(result, status === 503 ? { name: 'AbortError' } : new RegExp('课件.pdf.*HTTP ' + status));
+    assert.equal(attempts, 1);
+    assert.equal(draft.staged.has(file), status === 503 || status === 429);
+  }
+});
+
 test('manual retry resumes at the unconfirmed part, with the project, model and effort on final submission', async () => {
   const draft = { text: '分组练习', files: Array.from({ length: 6 }, (_, i) => new File(['abcde'], i + '.txt')) };
   const transfer = { projectId: 'math', model: 'test-model', effort: 'xhigh' };
@@ -149,13 +210,13 @@ test('manual retry resumes at the unconfirmed part, with the project, model and 
     }
     return { ok: true };
   }
-  await assert.rejects(deliverWorkbenchDraft(draft, '', request, transfer), /lost connection/);
+  await assert.rejects(deliverWorkbenchDraft(draft, '', request, transfer), /0\.txt.*第 2\/3 片.*连接中断.*续传/);
   const receiptId = draft.requestId;
   fail = false;
   const result = await deliverWorkbenchDraft(draft, '', request, transfer);
   assert.equal(ids.length, 6);
-  assert.equal(parts.length, 19);
-  assert.deepEqual(parts.filter(([url]) => url.includes(ids[0])), [[1,'ab'], [2,'cd'], [2,'cd'], [3,'e']].map(([n, text]) =>
+  assert.equal(parts.length, 22);
+  assert.deepEqual(parts.filter(([url]) => url.includes(ids[0])), [[1,'ab'], ...Array(5).fill([2,'cd']), [3,'e']].map(([n, text]) =>
     ['uploads/' + ids[0] + '?part=' + n, text]));
   assert.equal(result.request_id, receiptId);
   assert.deepEqual(JSON.parse(submitted.get('upload_ids')), ids);

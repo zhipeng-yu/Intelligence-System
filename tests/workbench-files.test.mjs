@@ -50,6 +50,20 @@ function zip(entries) {
   return Buffer.concat([...local, central, end]);
 }
 
+test('PDF samples allow ordinary exporter padding and diagnose the failing marker', async () => {
+  const padded = '\ufeff \r\n' + pdf + '\x00\r\n% exported\n';
+  assert.equal((await check('讲义.PDF', padded)).mime, 'application/pdf');
+  for (const [body, reason] of [
+    ['html\n%%EOF', /文件头/], ['%PDF-1.7\ntrailer', /结束标记/],
+    [pdf + 'not PDF data', /结束标记/], ['%PDF-1.7\ntrailer <</Encrypt 7 0 R>>\n%%EOF', /加密标记/]
+  ]) {
+    const issue = await check('讲义.pdf', body);
+    assert.equal(issue.status, 400);
+    assert.match(issue.error, reason);
+  }
+  assert.equal((await check('讲义.pdf', '%PDF-1.7\n/EncryptMetadata false\n%%EOF')).mime, 'application/pdf');
+});
+
 test('workbench names, declared MIME and actual bytes are independently checked', async () => {
   assert.deepEqual(await check('练习题.PNG', png, 'image/png'), { name: '练习题.PNG', size: png.length, mime: 'image/png' });
   assert.equal((await check('练习题.pdf', pdf, 'application/octet-stream')).mime, 'application/pdf');

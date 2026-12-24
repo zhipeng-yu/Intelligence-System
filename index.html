@@ -942,8 +942,9 @@
     .wb-pop [aria-pressed=true]::after { content: "✓"; margin-left: auto; }
     .wb-pop small, #wbLimit { display: block; padding: 4px 10px; color: var(--ink-soft); font-size: 12px; }
     .wb-upload { display: flex; align-items: center; gap: 8px; padding: 2px 8px 7px; color: var(--ink-soft); font-size: 12px; }
+    #wbProgressText { min-width: 0; overflow-wrap: anywhere; }
     .wb-upload progress { flex: 1; min-width: 30px; height: 5px; accent-color: var(--ink); }
-    #workbenchView #wbStop { padding: 4px 6px; }
+    #workbenchView #wbStop { flex: none; padding: 4px 6px; }
     .wb-prose { margin-block: 2px 10px; color: var(--wb-ink, #202123); font-size: 16px; line-height: 1.75; }
     .wb-prose :is(p,ol,ul,blockquote,pre,.wb-table,.wb-equation) { margin: .85em 0; }
     .wb-prose :is(p,li,blockquote,h3,h4) { white-space: pre-wrap; }
@@ -4036,21 +4037,95 @@
         (draft.text.trim() || draft.files.length));
     }
 
+    async function checkWorkbenchPdfs(files, signal) {
+      const pdfs = files.filter(file => /\.pdf$/i.test(file.name));
+      if (!pdfs.length) return;
+      // If the static helper is not available during rollout, Pages still
+      // performs the identical check before accepting the attachment.
+      const checks = await import('/workbench-pdf.js').catch(() => null);
+      if (!checks) return;
+      for (const file of pdfs) {
+        signal.throwIfAborted();
+        const issue = await checks.checkPdf(file).catch(() => '无法读取本地文件，请重新添加。');
+        signal.throwIfAborted();
+        if (issue) throw Object.assign(new Error('「' + file.name + '」' + issue), { upload: true });
+      }
+    }
+
     // Staging is per File object in the in-memory draft. Retries resume at the
     // first unconfirmed part, never matching files by their name or size.
     async function uploadWorkbenchFiles(draft, request, transfer) {
       const jsonPost = value => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
       const cache = draft.staged ??= new Map();
+      // Only upload operations are replayable. Never replay the chat POST here.
+      const signal = transfer?.signal, retries = new Map();
+      const delays = [1000, 2000, 4000];
+      function wait(ms) {
+        return new Promise((resolve, reject) => {
+          signal?.throwIfAborted();
+          const timer = setTimeout(() => {
+            signal?.removeEventListener('abort', stop);
+            resolve();
+          }, ms);
+          function stop() {
+            clearTimeout(timer);
+            reject(signal.reason);
+          }
+          signal?.addEventListener('abort', stop, { once: true });
+        });
+      }
+      async function transmit(file, label, path, options, update) {
+        try {
+          for (let n = 0; ; n++) {
+            signal?.throwIfAborted();
+            if (failure) throw new Error('本次上传已停止。');
+            try {
+              const result = await request(path, options);
+              signal?.throwIfAborted();
+              if (path === 'uploads' ? !result?.id : !result?.ok) {
+                throw Object.assign(new Error('未收到完整的上传确认。'), { incomplete: true });
+              }
+              return result;
+            } catch (error) {
+              signal?.throwIfAborted();
+              if (error.name === 'AbortError' || error.message === '当前服务离线') throw error;
+              const status = error.status;
+              const network = error.name === 'TypeError' || error.name === 'TimeoutError';
+              const temporary = network || error.incomplete || [408, 425, 429].includes(status) ||
+                (status >= 500 && status < 600);
+              const delay = Math.max(delays[n] || 0, error.retryAfter || 0);
+              if (!temporary || n === delays.length || delay > 30000) {
+                const reason = network ? (error.name === 'TimeoutError' ? '连接超时。' : '连接中断。')
+                  : error.message;
+                const code = status ? '（HTTP ' + status + '）' : '';
+                const tip = temporary ? '保留此页面，稍后再次发送可续传。' : '';
+                throw Object.assign(new Error('「' + file.name + '」' + label + '失败' + code + '。' + reason + tip),
+                  { status, upload: true });
+              }
+              const name = file.name.length > 16 ? file.name.slice(0, 9) + '…' + file.name.slice(-6) : file.name;
+              retries.set(file, name + ' · ' + label + ' · 自动重试 ' + (n + 1) + '/' + delays.length);
+              update();
+              await wait(delay);
+            }
+          }
+        } finally {
+          if (retries.delete(file)) update();
+        }
+      }
       const total = draft.files.reduce((n, file) => n + file.size, 0);
       const ids = [];
       let bytes = draft.files.reduce((n, file) => n + (cache.get(file)?.offset || 0), 0);
       let next = 0, finished = 0, failure;
-      const update = () => transfer?.progress?.(bytes, total, Math.min(finished + 1, draft.files.length), draft.files.length);
+      const update = () => transfer?.progress?.(bytes, total, Math.min(finished + 1, draft.files.length), draft.files.length, retries.values().next().value);
       async function upload(index, file) {
         let stage = cache.get(file);
         try {
-          if (!stage) {
-            const info = await request('uploads', jsonPost({ name: file.name, mime: file.type, size: file.size }));
+          if (!stage?.step) {
+            stage ??= { id: crypto.randomUUID(), offset: 0 };
+            cache.set(file, stage);
+            const info = await transmit(file, '准备上传', 'uploads', jsonPost({
+              name: file.name, mime: file.type, size: file.size, upload_id: stage.id
+            }), update);
             if (!/^[a-f0-9-]{36}$/i.test(info.id) || !Number.isSafeInteger(info.part_size) ||
                 info.part_size < 1 || info.part_size > 50 * 1024 * 1024) throw new Error('上传配置无效。');
             stage = { id: info.id, step: info.part_size, offset: 0, inline: info.inline_finish, complete: false };
@@ -4062,10 +4137,10 @@
             const end = Math.min(file.size, stage.offset + stage.step);
             const part = Math.floor(stage.offset / stage.step) + 1;
             const finish = stage.inline && end === file.size;
-            const result = await request(url + '?part=' + part + (finish ? '&finish=1' : ''), {
+            const label = '第 ' + part + '/' + Math.ceil(file.size / stage.step) + ' 片';
+            const result = await transmit(file, label, url + '?part=' + part + (finish ? '&finish=1' : ''), {
               method: 'PUT', body: file.slice(stage.offset, end, 'application/octet-stream')
-            });
-            if (!result.ok) throw new Error('文件分片未确认，请重试。');
+            }, update);
             bytes += end - stage.offset;
             stage.offset = end;
             if (finish && result.ready) stage.complete = true;
@@ -4073,8 +4148,7 @@
           }
           if (failure) return;
           if (!stage.complete) {
-            const result = await request(url, jsonPost({}));
-            if (!result.ok) throw new Error('文件尚未保存，请重试。');
+            await transmit(file, '确认文件', url, jsonPost({}), update);
             stage.complete = true;
           }
           ids[index] = stage.id;
@@ -4122,7 +4196,10 @@
       if (draft.requestId) {
         const received = await receipt();
         if (received) return received;
-      } else draft.requestId = crypto.randomUUID();
+      }
+      if (transfer?.checkFiles) await transfer.checkFiles(draft.files, transfer.signal);
+      transfer?.signal?.throwIfAborted();
+      if (!draft.requestId) draft.requestId = crypto.randomUUID();
       const body = new FormData();
       body.set('request_id', draft.requestId);
       body.set('thread_id', threadId);
@@ -4133,6 +4210,7 @@
       if (draft.files.length > 5 || draft.files.reduce((n, f) => n + f.size, 0) > 32 * 1024 * 1024) {
         body.set('upload_ids', JSON.stringify(await uploadWorkbenchFiles(draft, request, transfer)));
       } else draft.files.forEach(file => body.append('files', file));
+      transfer?.signal?.throwIfAborted();
       transfer?.committing?.();
       try { return confirmed(await request('messages', { method: 'POST', body })); }
       catch (error) {
@@ -4695,8 +4773,14 @@
           throw new Error('请重新登录。');
         }
         if (response.status === 409 && path.startsWith('navigation/') && data?.conflict) return data;
-        if (!response.ok) throw new ApiError(data?.error || '工作台暂时无法响应，请稍后重试。', response.status);
-        if (!data) throw new Error('未收到完整回复，请稍后重试。');
+        if (!response.ok) {
+          const fallback = path.startsWith('uploads') ? '上传服务未返回详细说明。' : '工作台暂时无法响应，请稍后重试。';
+          const error = new ApiError(data?.error || fallback, response.status);
+          const after = response.headers.get('Retry-After');
+          if (after) error.retryAfter = /^\d+$/.test(after) ? Number(after) * 1000 : Date.parse(after) - Date.now();
+          throw error;
+        }
+        if (!data) throw Object.assign(new Error('未收到完整回复，请稍后重试。'), { incomplete: true });
         return data;
       }
 
@@ -7710,12 +7794,20 @@
             return request(path, path.startsWith('uploads') ? { ...options, signal: transfer.signal } : options);
           }, {
             projectId: owner.projectId, model: owner.model, effort: owner.effort,
-            progress(bytes, total, nth, count) {
+            signal: transfer.signal,
+            checkFiles(files, signal) {
+              if (!files.some(file => /\.pdf$/i.test(file.name))) return;
+              el('Transfer').hidden = false;
+              el('Progress').removeAttribute('value');
+              el('ProgressText').textContent = '正在检查 PDF…';
+              return checkWorkbenchPdfs(files, signal);
+            },
+            progress(bytes, total, nth, count, retry) {
               if (state !== owner) return;
               el('Transfer').hidden = false;
               el('Progress').max = total;
               el('Progress').value = bytes;
-              el('ProgressText').textContent = '上传 ' + nth + '/' + count + ' · ' + Math.floor(bytes * 100 / total) + '%';
+              el('ProgressText').textContent = (retry || '上传 ' + nth + '/' + count) + ' · ' + Math.floor(bytes * 100 / total) + '%';
             },
             committing() {
               if (state !== owner) return;
@@ -7742,11 +7834,11 @@
             updateControls();
             return;
           }
-          if (!error.status || error.status === 503) {
+          if (!error.upload && (!error.status || error.status === 503)) {
             owner.status = { ...owner.status, online: false, disconnected: !error.status };
             poll();
           }
-          if (error.status === 409) loadDetail();
+          if (!error.upload && error.status === 409) loadDetail();
           if (error.message !== '当前服务离线') {
             notice(error instanceof TypeError || error.name === 'TimeoutError'
               ? '连接中断，内容已保留。请再次点击发送以确认收件。' : error.message);

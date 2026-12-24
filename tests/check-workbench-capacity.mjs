@@ -13,7 +13,7 @@ const total = 5000 * 1024 * 1024;
 const disk = statfsSync(tmpdir());
 assert.ok(disk.bsize * disk.bavail > 3 * total, 'Need 15 GiB free in the temporary directory');
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const client = { crypto, FormData };
+const client = { crypto, FormData, setTimeout, clearTimeout };
 runInNewContext(html.slice(html.indexOf('    async function uploadWorkbenchFiles('),
   html.indexOf('    function mergeWorkbenchMessages(')), client);
 const { PATH, SystemRoot, TEMP, TMP, TMPDIR } = process.env;

@@ -101,7 +101,7 @@ export async function attachments(form, env, userId, jobId = null) {
   const files = [];
   for (const file of uploads) {
     const info = await validateFile(file);
-    if (info.error) throw bad(info.error, info.status);
+    if (info.error) throw bad(!jobId && /\.pdf$/i.test(file.name) ? '「' + file.name + '」' + info.error : info.error, info.status);
     files.push({ ...info, file, id: crypto.randomUUID(), key: 'workbench/' + crypto.randomUUID() });
   }
   return files;

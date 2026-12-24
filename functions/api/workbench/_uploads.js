@@ -7,10 +7,31 @@ const TTL = 24 * 3600000;
 const conflict = () => bad('分片不完整或与已上传内容不一致，请重新上传。', 409);
 const unavailable = () => bad('附件暂时无法读写，请稍后重试。', 503);
 
-async function begin(env, info, userId, jobId) {
+async function begin(env, data, userId, jobId) {
+  const info = metadata(data);
   if (info.error) return bad(info.error, info.status);
   const db = env.DB;
-  const id = crypto.randomUUID(), key = 'workbench/' + crypto.randomUUID();
+  // A lost start response can be replayed for this exact teacher upload.
+  // Workers and older clients still receive server-generated IDs.
+  const requested = !jobId && data.upload_id !== undefined;
+  const id = requested ? data.upload_id : crypto.randomUUID();
+  if (!uuid(id)) return bad('上传编号无效。');
+  function started() { return json({ id, part_size: PART_SIZE, inline_finish: true }); }
+  async function previous() {
+    const row = await one(db, `SELECT u.id,u.user_id,u.job_id,u.name,u.size,u.mime,c.staging,c.due_ms,
+      EXISTS(SELECT 1 FROM workbench_files WHERE id=?1) AS consumed FROM (SELECT ?1 AS id) r
+      LEFT JOIN workbench_uploads u ON u.id=r.id LEFT JOIN workbench_cleanup c ON c.object_key=u.object_key`, id);
+    if (row.consumed) return conflict();
+    if (!row.id) return null;
+    return row.user_id === userId && row.job_id === jobId && row.name === info.name &&
+      row.size === info.size && row.mime === info.mime && row.staging && row.due_ms > Date.now()
+      ? started() : conflict();
+  }
+  if (requested) {
+    const existing = await previous();
+    if (existing) return existing;
+  }
+  const key = 'workbench/' + crypto.randomUUID();
   const session = await env.BUCKET.createMultipartUpload(key, { httpMetadata: { contentType: info.mime } });
   try {
     await db.batch([
@@ -19,10 +40,14 @@ async function begin(env, info, userId, jobId) {
         VALUES(?1,?2,?3,?4,?5,?6,?7,?8)`, id, userId, jobId, key, info.name, info.mime, info.size, session.uploadId)
     ]);
   } catch (error) {
+    // Concurrent starts can race the lookup. Only discard the losing R2 session.
+    const saved = requested && await one(db, 'SELECT object_key FROM workbench_uploads WHERE id=?1', id);
+    if (saved?.object_key === key) return started();
     await session.abort().catch(() => {});
+    if (saved) return (await previous()) || conflict();
     throw error;
   }
-  return json({ id, part_size: PART_SIZE, inline_finish: true });
+  return started();
 }
 
 async function readPart(request, expected) {
@@ -153,7 +178,7 @@ async function finish(env, row) {
   }
   const checked = await validateContent(row, remoteFile(env.BUCKET, row), true);
   if (checked.error) {
-    await revoke(env, row);
+    if (checked.status < 500) await revoke(env, row);
     return bad(checked.error, checked.status);
   }
   const saved = await statement(db, `UPDATE workbench_uploads SET ready=1 WHERE id=?1 AND object_key IN
@@ -167,7 +192,7 @@ export async function upload({ env, request }, parts, userId, jobId = null) {
   const method = request.method;
   if (!jobId && method !== 'DELETE' && !(await service(env)).online) return offline();
   if (method === 'POST' && parts.length === 1) {
-    return begin(env, metadata(await readBody(request, false)), userId, jobId);
+    return begin(env, await readBody(request, false), userId, jobId);
   }
   if (parts.length !== 2 || !uuid(id)) return missing();
   const row = await one(env.DB, `SELECT u.* FROM workbench_uploads u JOIN workbench_cleanup c
