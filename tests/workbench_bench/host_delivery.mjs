@@ -110,7 +110,12 @@ if (!process.argv.includes('--batch-only')) await run('delivery', async (origin,
           } else if (expected==='iframe') {
             await panel.locator('iframe').waitFor();
             await page.waitForTimeout(900);
-          } else await panel.getByText(expected,{exact:true}).first().waitFor({timeout:6000});
+          } else {
+            await panel.getByRole('button',{name:name.endsWith('.xlsx') ? '工作表与公式' : '内容',exact:true}).click();
+            await panel.getByText(expected,{exact:true}).first().waitFor({timeout:6000});
+            await panel.getByRole('button',{name:'原版式',exact:true}).click();
+            await panel.locator('.wb-original .wb-page img').waitFor({timeout:60000});
+          }
           await page.screenshot({path:join(dir,width+'-'+name+'.png')});
           await panel.getByText('关闭').click();
         }
