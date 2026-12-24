@@ -2,7 +2,9 @@
 
 ## 正式环境
 
-2026-12-24 [正式站](https://ledu-school-archive.pages.dev/) Pages `d23b3caf` 对应 `da9e919`。「已归档」位于项目末尾，与「最近」独立展开、分页。处理器 `ba51179`，D1 共 29 项迁移。回退用 Pages `74f7efb3`，保留处理器及数据。[验收记录](artifacts/workbench-host/report.md)。
+2026-12-24 [正式站](https://ledu-school-archive.pages.dev/) Pages `d23b3caf` 对应 `da9e919`，处理器 `ba51179`，D1 共 29 项迁移。回退用 Pages `74f7efb3`，保留处理器和数据。[验收记录](artifacts/workbench-host/report.md)。
+
+对话区改造仅在本地验收。上线需同步 Pages、Functions 和本机处理器，复用 `activity`，无需迁移。旧记录仅显示原有字段。新记录含主任务公开命令和输出，凭据须隐藏，内部推理不传输。
 
 ## 运行
 
@@ -15,7 +17,7 @@ Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\ba51179"
 
 - 立即启动用 `-NativeCurrentLogin`，登录自启用 `-Install -NativeCurrentLogin`，停机用 `-Stop`。无参数是旧 Desktop，`--native` 是旧 LPAC。升级 CLI 先验证空线程和固定回包。
 - 每 5 秒心跳，失联 20 秒停收。租约 90 秒，每 20 秒续租，75 秒未确认自行停止。静默约 60 秒探测，约 60 秒仍无响应则中断。追问占一个名额。按账号和聊天保存工作目录，每轮更新 `in`。可复用的 App Server 卸载线程后空闲保留 180 秒。
-- 追加和停止走 `turn/steer`、`turn/interrupt`。回执不明先查原聊天，勿重派。分支基于官方轮次定位，原聊天保留。工具记录不含原始参数和输出，浏览器快照用 `browser-preview.png`。
+- 追加、停止走 `turn/steer`、`turn/interrupt`。回执不明先查原聊天，勿重派。分支按官方轮次定位并保留原聊天。浏览器快照用 `browser-preview.png`。
 - 原版式预览由心跳唤醒独立队列，需本机 Word、Excel、PowerPoint。按文件版本缓存打印页，删除源文件时清理。失败可切内容模式。分支共享不可变文件，最后一个引用删除才清理原件。
 - 切换前确认排队、运行和 `workbench_token_holds` 均为零。Pages 从核准提交提取 `.assetsignore` 列出的全部静态文件及路由，另带 Functions，保留绑定。PDF.js 6.5.438 两个脚本和许可来自 npm `pdfjs-dist`，浏览器按需加载。
 - 切换处理器时，旧版停机后、新版启动前均复核三项为零。旧目录 `-Uninstall` 后从新目录安装并启动。核对唯一正式进程、自启、连续心跳、在线、非演示、8 路和 9 模型。保留旧版、数据及工作目录供回退。

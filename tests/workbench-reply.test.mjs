@@ -25,8 +25,9 @@ test('workbench citations show the source domain and do not send a referrer', ()
 });
 
 test('reply label takes its model and effort from the submitted message', () => {
-  const start=html.indexOf("if (message.model && message.model !== 'default')");
+  const start=html.indexOf('const model = turnModel(message)');
   const code=html.slice(html.indexOf('function workbenchModelLabel('),html.indexOf('function chooseWorkbenchModel('))
+    + html.slice(html.indexOf('function turnModel('),html.indexOf('function executionView('))
     + html.slice(start,html.indexOf('bar.append(status, extra)',start));
   const received=[];
   const env={message:{model:'gpt-6.3-astra',effort:'ultra',multiplier:1},

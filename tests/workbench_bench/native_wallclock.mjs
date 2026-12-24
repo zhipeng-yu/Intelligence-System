@@ -167,6 +167,14 @@ try {
   const reply = messages[1];
   assert.equal(reply.request_id, requestId);
   assert.ok(reply.content.includes('已确认周二'));
+  if (https) {
+    const events = reply.activity.steps;
+    const answer = events.find(row => row.kind === 'answer');
+    assert.equal(answer?.quote, '读书会安排在哪一天？');
+    assert.equal(answer.title, '周二');
+    const first = events.find(row => row.kind === 'commandExecution' && row.output?.includes('STEP=1;'));
+    assert.ok(first?.command && first.exitCode === 0 && events.indexOf(first) > events.indexOf(answer));
+  }
   assert.equal(reply.files.length, https ? 5 : 1);
   const path = 'files/' + reply.files.find(f => f.name === 'series.txt').id;
   await teacher(path, undefined, 1, 404);

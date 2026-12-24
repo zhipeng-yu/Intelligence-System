@@ -205,6 +205,32 @@ class Protocol(unittest.TestCase):
         return self.rpc.run(self.tid, dict(cwd="work"), [], "gpt-6.2-sol", "medium", baseline,
                             usage, progress, None, agents or {}, lambda: None)
 
+    def test_public_text_deltas_replace_in_place_and_do_not_mix_with_final_reply(self):
+        from automation.workbench_activity import Activity
+        progress = Mock()
+        progress.activity = Activity(None, Mock(progress=None))
+        first = dict(id="a", type="agentMessage", phase="commentary")
+        command = dict(id="c", type="commandExecution", command="python run.py")
+        last = dict(id="b", type="agentMessage", phase="final_answer")
+        result = self.simulate([
+            ("item/started", dict(item=first)),
+            ("item/agentMessage/delta", dict(itemId="a", delta="先")),
+            ("item/agentMessage/delta", dict(itemId="a", delta="算")),
+            ("item/completed", dict(item=dict(first, text="先算一下。"))),
+            ("item/started", dict(item=command)),
+            ("item/commandExecution/outputDelta", dict(itemId="c", delta="输出\n")),
+            ("item/completed", dict(item=dict(command, exitCode=0))),
+            ("item/started", dict(item=last)),
+            ("item/agentMessage/delta", dict(itemId="b", delta="完成")),
+            ("item/completed", dict(item=dict(last, text="完成。"))),
+            ("thread/tokenUsage/updated", dict(tokenUsage=dict(total=dict(totalTokens=100))))
+        ], progress=progress)
+        self.assertEqual(result[0], "完成。")
+        note, tool = json.loads(progress.activity.snapshot(final=True))["steps"]
+        self.assertEqual(note["title"], "先算一下。")
+        self.assertEqual(tool["output"], "输出\n")
+        progress.assert_called_with("完成", "正在回答")
+
     def test_child_plan_and_command_do_not_replace_parent_plan_or_streaming_answer(self):
         from automation.workbench_activity import Activity
         child, turn = uid(), uid()

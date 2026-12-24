@@ -153,6 +153,68 @@ for line in sys.stdin:
             executor.forget(b.root, b.binding(), lambda: False)
 
 class PublicActivityTests(unittest.TestCase):
+    def test_terminal_projection_waits_for_lines_and_keeps_source_order(self):
+        from automation.workbench_activity import Activity, REDACTED
+        key, ticket = "fixture-credential-0001", "Q" * 43
+        view = Activity(Mock(key=key), Mock(progress=None), dict(lease=ticket))
+        view.bind(None, Path.cwd())
+        start = dict(id="one", type="commandExecution", command="python run.py")
+        view.event("item/started", dict(item=start))
+        view.output_delta(dict(itemId="one", delta="\x1b[32m运行中\x1b[0m\r\nAuthoriz"))
+        self.assertEqual(json.loads(view.snapshot())["steps"][0]["output"], "运行中")
+        view.output_delta(dict(itemId="one", delta="ation: Bearer demo\n" + key + "\n" + ticket + "\n"))
+        view.output_delta(dict(itemId="other", delta="never\n"))
+        view.event("commentary", dict(id="second", text="见 https://example.org/doc"))
+        digest = "0123456789abcdef" * 4
+        view.output_delta(dict(itemId="one", delta=digest))
+        view.event("item/completed", dict(item=dict(start, exitCode=2, durationMs=1300)))
+        view.output_delta(dict(itemId="one", delta="late\n"))
+        first, second = json.loads(view.snapshot(final=True))["steps"]
+        self.assertEqual(first["output"], "\n".join(["运行中", REDACTED, REDACTED, REDACTED, digest]))
+        self.assertEqual((first["command"], first["state"], first["exitCode"], first["durationMs"]),
+                         ("python run.py", "failed", 2, 1300))
+        self.assertEqual(second["title"], "见 https://example.org/doc")
+
+    def test_truncated_stream_does_not_publish_a_cut_credential_or_claim_empty_output(self):
+        from automation.workbench_activity import Activity, SHORTENED
+        view = Activity(None, Mock(progress=None))
+        view.bind(None, Path.cwd())
+        cmd = dict(id="c", type="commandExecution", command="python run.py")
+        view.event("item/started", dict(item=cmd))
+        view.output_delta(dict(itemId="c", delta="ok\r\n" + "x" * 47980 + "Authorization: Bearer sample"))
+        view.output_delta(dict(itemId="c", delta="late\n"))
+        view.event("item/completed", dict(item=dict(cmd, exitCode=0, aggregatedOutput="")))
+        self.assertEqual(json.loads(view.snapshot())["steps"][0]["output"], "ok" + SHORTENED)
+
+    def test_only_an_authorized_attachment_has_an_image_link_and_reasoning_is_never_text(self):
+        from automation.workbench_activity import Activity
+        file = dict(id=str(uuid.uuid4()), name="参考.PNG", mime="image/png")
+        view = Activity(None, Mock(progress=None), dict(native_files=4, messages=[dict(files=[file])]))
+        view.bind(None, Path.cwd())
+        private = dict(id="reason", type="reasoning", text="private", summary=["private"])
+        view.event("item/started", dict(item=private))
+        self.assertTrue(json.loads(view.snapshot())["thinking"])
+        self.assertNotIn("private", view.snapshot())
+        self.assertNotIn("thinking", view.snapshot(final=True))
+        view.event("item/completed", dict(item=private))
+        for i, path in enumerate(("in/000004.png", "in/000003.png", "../in/000004.png")):
+            view.event("item/completed", dict(item=dict(id=str(i), type="imageView", path=path)))
+        result = json.loads(view.snapshot())
+        self.assertNotIn("thinking", result)
+        self.assertEqual([s.get("fileId") for s in result["steps"]], [file["id"], None, None])
+
+    def test_activity_budget_keeps_message_and_explicit_truncation(self):
+        from automation.workbench_activity import Activity, SHORTENED
+        view = Activity(None, Mock(progress=None))
+        view.bind(None, Path.cwd())
+        view.event("commentary", dict(id="a", text="详细说明" * 400))
+        view.event("item/completed", dict(item=dict(id="b", type="commandExecution",
+                   command="python run.py", aggregatedOutput="🎉" * 30000)))
+        raw = view.snapshot(final=True)
+        self.assertLessEqual(len(raw.encode("utf-16-le")), 96000)
+        self.assertIn(SHORTENED, raw)
+        self.assertEqual(json.loads(raw)["steps"][0]["title"], "详细说明" * 400)
+
     def test_plan_replaces_previous_status_and_does_not_include_private_fields(self):
         from automation.workbench_activity import Activity
         view = Activity(None, Mock(progress=None))

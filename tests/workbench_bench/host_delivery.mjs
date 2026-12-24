@@ -98,6 +98,12 @@ if (!process.argv.includes('--batch-only')) await run('delivery', async (origin,
         assert.ok(await report.isVisible());
         // File cards can appear before the last characters of the streamed reply.
         await page.getByText('媒体',{exact:true}).first().waitFor();
+        const group = page.locator('.wb-event-group[data-kind=commandExecution]').first();
+        if (!await group.evaluate(el => el.open)) await group.locator(':scope > summary').click();
+        const stdout = await group.locator('.wb-terminal pre:nth-of-type(2)').allTextContents();
+        assert.match(stdout.join('\n'), /DOCS-OK/);
+        assert.match(stdout.join('\n'), /CHROME-OK/);
+        await group.locator(':scope > summary').click();
         await page.mouse.move(1,1);
         await page.screenshot({path:join(dir,width+'.png')});
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
@@ -200,6 +206,7 @@ if (process.argv.includes('--live')) await run('live', async (origin,api) => {
         await img.waitFor({timeout:12000});
         await page.waitForFunction(()=>document.querySelector('.wb-live .wb-execution img')?.naturalWidth>0);
         await page.locator('.wb-execution summary').last().click();
+        await page.locator('.wb-terminal pre:nth-of-type(2)').filter({hasText:'ACTUAL-CHROME'}).first().waitFor({timeout:8000});
         await page.screenshot({path:join(dir,'frame-'+width+'.png')});
         // Commit the first correction, then lose the response. The next
         // authenticated snapshot must reconcile it without another POST.
@@ -239,7 +246,7 @@ if (process.argv.includes('--live')) await run('live', async (origin,api) => {
         assert.equal(posts,3);
         await page.reload();
         await page.getByText(/已按你的要求停止/).waitFor();
-        await page.getByText('已接收 · 停止任务',{exact:true}).waitFor();
+        await page.locator('.wb-stop-receipt').filter({hasText:'已接收 · 停止任务'}).waitFor();
         await send('RECOVER-DEMO');
         await page.getByText('停止后工作目录已恢复',{exact:true}).waitFor({timeout:15000});
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);

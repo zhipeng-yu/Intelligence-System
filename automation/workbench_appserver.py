@@ -165,6 +165,8 @@ class Rpc:
             if not self.finished.is_set() and not self.cancelled() and not exhausted():
                 try:
                     self.send({"id": event["id"], "result": {"answers": answers}})
+                    if answers and self.activity:
+                        self.activity.answered(query, values)
                 except (OSError, ValueError, Cancelled):
                     self.failure = TaskError("未能发送补充信息，请在下一条消息里补充。")
 
@@ -240,7 +242,8 @@ class Rpc:
             # Resolving a new child or reading an image can interleave with
             # another thread's usage or completion, even before turn/start returns.
             if self.active and event.get("method") in (
-                    "item/started", "item/agentMessage/delta", "item/completed", "turn/started",
+                    "item/started", "item/agentMessage/delta", "item/commandExecution/outputDelta",
+                    "item/completed", "turn/started",
                     "turn/completed", "turn/plan/updated", "thread/tokenUsage/updated", "thread/settings/updated"):
                 self.pending.append(event)
 
@@ -402,6 +405,7 @@ class Rpc:
                          **({"effort": effort} if effort != "default" else {}))
         turn_id = identifier(turn["turn"]["id"])
         final, public, draft = None, None, ""
+        updates = {}
         self.turn = tid, turn_id
         checkpoint()
         live[tid] = turn_id
@@ -478,7 +482,14 @@ class Rpc:
                 usage.record(meters[sender], count - before[sender], models[sender])
                 if usage.exhausted() and final is None:
                     raise TaskError(QUOTA)
+            elif method == "item/commandExecution/outputDelta" and main and self.activity:
+                self.activity.output_delta(data)
             elif method == "item/agentMessage/delta":
+                if main and self.activity and data["itemId"] in updates:
+                    key = data["itemId"]
+                    updates[key] += data["delta"]
+                    text = public_text(updates[key], Path(env["cwd"]), partial=True)
+                    self.activity.event("commentary", dict(id=key, text=text, partial=True))
                 if main and public and data["itemId"] == public and len(draft) < 60000:
                     draft += data["delta"][:60000-len(draft)]
                     if progress:
@@ -497,11 +508,17 @@ class Rpc:
                 if main and kind == "agentMessage":
                     moderation = item.get("moderation") or {}
                     if moderation.get("moderated") or (moderation.get("display") or {}).get("mode") in ("hide", "block"):
+                        if self.activity:
+                            self.activity.event("commentary", dict(id=key, text=""))
                         if progress:
                             progress("", "正在处理")
                         raise ValueError
-                    if self.activity and not opening and item.get("phase") == "commentary":
-                        self.activity.event("commentary", item)
+                    if self.activity and item.get("phase") in ("commentary", "partial_answer"):
+                        if opening:
+                            updates[key] = ""
+                        else:
+                            updates.pop(key, None)
+                            self.activity.event("commentary", dict(id=key, text=public_text(item["text"], Path(env["cwd"]))))
                     if not opening:
                         for q in item.get("questions") or []:
                             self.question(q["title"], q.get("options"))

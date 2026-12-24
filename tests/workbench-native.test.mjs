@@ -485,8 +485,17 @@ test('steer and interrupt require ownership, deduplicate, reject stale leases an
   assert.equal((await call('worker/signals',{...ticket,ack})).command,null);
   const poll = 'threads/'+req.thread_id+'/progress?request_id='+req.request_id+'&live=1';
   await call(poll,null,{user:1,status:404});
+  const events = [
+    {agent:0,title:'执行命令',kind:'commandExecution',state:'completed',at:76,
+      command:'python run.py',output:'<script>42</script>\n',exitCode:0,durationMs:51},
+    {agent:0,title:'查看图片',kind:'imageView',fileId:id(),state:'completed'},
+    {agent:0,title:'',kind:'signal',nonce:command.nonce,state:'update'},
+    {agent:0,title:'下午',kind:'answer',quote:'什么时候？',state:'completed'}
+  ];
   const update = { ...ticket, stage:'正在处理',text:'',frame:'QUJD',revision:2,
-    activity:JSON.stringify({steps:[{agent:1,title:'工具',state:'completed',private:'secret'}],plan:[],agents:[]}),
+    activity:JSON.stringify({steps:[{agent:1,title:'工具',state:'completed',private:'secret',kind:'commandExecution',
+      command:'private',output:'secret'},...events.map(row => ({...row,arguments:'private',reasoning:'secret'}))],
+      thinking:true,plan:[],agents:[]}),
     usage:{tokens:17,complete:true,images:0} };
   await call('worker/live-progress',update);
   await call('worker/live-progress',{...update,revision:1,frame:'QUJE'});
@@ -496,6 +505,8 @@ test('steer and interrupt require ownership, deduplicate, reject stale leases an
   assert.equal(p.signals.length,1);
   assert.equal(p.signals[0].outcome,'accepted');
   assert.equal(p.activity.steps[0].agent,1);
+  assert.equal(p.activity.thinking,true);
+  assert.deepEqual(p.activity.steps.slice(1),events);
   assert.doesNotMatch(JSON.stringify(p),/secret|private/);
   await call(route,{kind:'steer',message:'太迟',nonce:id()});
   await finish(job);

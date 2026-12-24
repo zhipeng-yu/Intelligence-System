@@ -597,8 +597,7 @@ class Lease:
         self.batch_failed = threading.Event()
 
     def result_fields(self):
-        # Only return aggregate counts, never model events, thread ids or
-        # account metadata. The exact bytes are reused on delivery retries.
+        # Publish the same projected activity and usage on delivery retries.
         fields = {**self.ticket, "usage": json.dumps(self.usage.snapshot(), separators=(",", ":"))}
         if self.activity:
             fields.update(activity=self.activity.snapshot(final=True), ack=json.dumps(self.activity.receipts()))
@@ -707,7 +706,11 @@ class Progress:
             if self.closed.is_set() or self.lease.cancelled():
                 return
             revision += 1
-            next_at = time.monotonic() + PROGRESS_INTERVAL
+            # Shorter intervals only while live public text is changing. Keep
+            # idle tools, older servers and network retries on the old cadence.
+            now = time.monotonic()
+            streaming = self.activity and (text or now - self.activity.last_delta < PROGRESS_INTERVAL)
+            next_at = now + (0.20 if streaming else PROGRESS_INTERVAL)
             try:
                 payload = {**self.lease.ticket, "revision": revision, "stage": stage, "text": text}
                 if usage["tokens"] > last_usage:
@@ -967,7 +970,7 @@ def process(site, executor, root, job, lease):
             if getattr(executor, "uses_progress", False) is True:
                 if job.get("live") and getattr(executor, "local", False) is True:
                     from .workbench_activity import Activity
-                    lease.activity = Activity(site, lease)
+                    lease.activity = Activity(site, lease, job)
                     threading.Thread(target=lease.activity.poll, daemon=True).start()
                 lease.progress = options["progress"] = Progress(site, lease)
             model, effort = resolve_options(executor.catalog, job.get("model", "default"), job.get("effort", "default"))

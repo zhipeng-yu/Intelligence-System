@@ -49,15 +49,39 @@ export async function signals(db, [id, hash], current, ack) {
 export const recentSignals = `(SELECT json_group_array(json_object('kind',kind,'message',message,'outcome',outcome,'nonce',nonce))
   FROM (SELECT kind,message,outcome,nonce FROM workbench_signals WHERE job_id=workbench_jobs.id ORDER BY rowid DESC LIMIT 10))`;
 
+const eventKinds = new Set(['commentary', 'answer', 'signal', 'commandExecution', 'imageView', 'imageGeneration',
+  'fileChange', 'webSearch', 'contextCompaction', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall',
+  'sleep', 'plan', 'delivery']);
+
+function publicRow(row) {
+  const { title, state, agent, kind } = row;
+  const result = {title, state, agent};
+  if (agent || !eventKinds.has(kind)) return result;
+  result.kind = kind;
+  if (Number.isSafeInteger(row.at) && row.at > 0) result.at = row.at;
+  if (kind === 'commandExecution') {
+    for (const field of ['command', 'output']) {
+      if (validText(row[field], 48000)) result[field] = row[field];
+    }
+    for (const field of ['exitCode', 'durationMs']) {
+      if (Number.isSafeInteger(row[field])) result[field] = row[field];
+    }
+  }
+  if (kind === 'imageView' && uuid(row.fileId)) result.fileId = row.fileId;
+  if (kind === 'signal' && uuid(row.nonce)) result.nonce = row.nonce;
+  if (kind === 'answer' && validText(row.quote, 1000)) result.quote = row.quote;
+  return result;
+}
+
 export function activity(raw) {
   if (!validText(raw, 48000)) throw bad('事件格式无效。');
   try {
     const view = JSON.parse(raw);
     if (['steps','plan','agents'].every(k => Array.isArray(view[k]) && view[k].every(row =>
       validText(row?.title, 48000) && validText(row.state, 24) && Number.isSafeInteger(row.agent) && row.agent >= 0))) {
-      // Rebuild the public schema. No raw event fields or tool parameters.
-      return JSON.stringify(Object.fromEntries(['steps','plan','agents'].map(k =>
-        [k, view[k].map(({title,state,agent}) => ({title,state,agent}))])));
+      const simple = ({title,state,agent}) => ({title,state,agent});
+      return JSON.stringify({ steps:view.steps.map(publicRow), plan:view.plan.map(simple),
+        agents:view.agents.map(simple), ...(view.thinking === true && {thinking:true}) });
     }
   } catch {}
   throw bad('事件格式无效。');

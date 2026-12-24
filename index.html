@@ -694,14 +694,14 @@
     #wbDemo { white-space: nowrap; font-size: 12px; color: var(--red-dark); background: var(--tint); border-radius: 6px; padding: 2px 7px; }
     #workbenchView { display: flex; flex-direction: column; height: 100%; min-width: 0; overflow: hidden; }
     .wb-checking :is(#wbHistory,#wbTitle,#wbDeleteThread,#wbStream,#wbForm,#wbLatest,#wbNotice,#wbQuotaNotice,#wbConfirm,#imagePreviewDialog) { visibility: hidden; }
-    .wb-stream { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 20px; }
+    .wb-stream { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; scroll-padding: 20px; }
     #workbenchView #wbLatest {
       position: absolute; bottom: calc(100% + 10px); left: 50%; translate: -50% 0;
       border-radius: 50%; background: var(--white); border: 1px solid #dedfe3; color: var(--ink);
       box-shadow: 0 2px 8px #19203312; animation: appear 180ms var(--ease);
     }
     #workbenchView #wbLatest:hover { background: var(--paper); }
-    .wb-column { width: min(100% - 56px,768px); margin-inline: auto; }
+    .wb-column { width: min(100% - 56px,808px); margin-inline: auto; }
     #wbOutgoing { padding: 18px 0; display: grid; gap: 8px; justify-items: end; }
     #wbOutgoing small { color: var(--wb-muted); }
     #wbDraftNote { font-size: 13px; margin: 0 10px 6px; color: var(--wb-muted); }
@@ -711,16 +711,45 @@
     #wbTranscript:empty { display: none; }
     #wbEarlier { display: block; margin: 18px auto 0; color: var(--wb-muted, #676767); padding: 7px 14px; font-size: 13px; }
     #wbReading { margin: 28px auto; text-align: center; font-size: 14px; color: var(--wb-muted, #676767); animation: appear 160ms ease 240ms backwards; }
-    .wb-entry { min-width: 0; overflow-wrap: anywhere; line-height: 1.68; }
-    .wb-text { white-space: pre-wrap; margin: 0; }
-    .wb-user { position: relative; justify-self: end; max-width: 88%; background: #f2f3f5; padding: 10px 17px; border-radius: 20px; }
-    .wb-user:has(.wb-user-actions:not([hidden])) { margin-bottom: 15px; }
-    .wb-user-actions { position: absolute; top: 100%; right: 0; display: flex; padding-top: 2px; color: var(--wb-muted); }
-    .wb-user-actions .wb-icon { width: 32px; height: 32px; color: inherit; }
-    @media (hover:hover) and (pointer:fine) {
-      .wb-user:not(:hover,:focus-within) .wb-user-actions { opacity: 0; }
+    .wb-entry { min-width: 0; overflow-wrap: anywhere; line-height: 25px; }
+    #workbenchView { --wb-accent: var(--wb-ink); --wb-alert: #a44120; }
+    [data-wb-dark] #workbenchView { --wb-alert: #ffb594; }
+    #wbThreadFiles { margin-left: auto; color: var(--wb-muted); }
+    #wbThreadFiles:not([hidden]) ~ :is(#wbUpdates,#wbMobileNew) { margin-left: 0; }
+    .wb-user { position: relative; justify-self: end; max-width: 70%; display: flex; flex-direction: column; align-items: end; gap: 9px; }
+    .wb-text { display: block; max-width: 100%; margin: 0; padding: 11px 17px; white-space: pre-wrap; overflow-wrap: anywhere;
+      background: var(--wb-soft); color: var(--wb-ink); border-radius: 23px; }
+    .wb-quoted { display: block; margin: 0 0 4px; color: var(--wb-muted); }
+    #wbTranscript time { font-size: 12px; font-weight: 400; color: var(--wb-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .wb-user:has(.wb-user-actions:not([hidden])) { margin-bottom: 18px; }
+    .wb-user-actions { position: absolute; top: 100%; right: 0; display: flex; align-items: center; gap: 3px; padding-top: 2px; color: var(--wb-muted); }
+    .wb-user-actions .wb-icon, .wb-signals .wb-icon { width: 30px; height: 30px; color: inherit; }
+    .wb-image-strip { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; max-width: 100%; }
+    .wb-image-strip .wb-image-tile, #wbDrafts .wb-image-tile.wb-file {
+      position: relative; flex: none; padding: 0; margin: 0; width: var(--tile); height: var(--tile);
+      border: 1px solid var(--wb-line); border-radius: 13px; background: var(--wb-soft);
     }
-    .wb-user:has(.wb-file) { width: min(100%,360px); }
+    .wb-image-strip { --tile: 88px; gap: 9px; }
+    #wbDrafts { --tile: 68px; }
+    :is(.wb-image-strip,#wbDrafts) .wb-image-tile .wb-file-info { width: 100%; height: 100%; border-radius: inherit; }
+    :is(.wb-image-strip,#wbDrafts) .wb-image-tile img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+    :is(.wb-image-strip,#wbDrafts) .wb-image-tile .wb-file-info > span { display: none; }
+    :is(.wb-image-strip,#wbDrafts) .wb-image-tile .wb-icon {
+      position: absolute; width: 30px; height: 30px; top: 3px; right: 3px; border-radius: 50%; box-shadow: 0 1px 5px #0002;
+      background: var(--wb-pop); color: var(--wb-ink);
+    }
+    .wb-image-strip .wb-image-tile a.wb-icon { right: auto; left: 3px; }
+    .wb-user .wb-file + .wb-file { margin-top: 0; }
+    .wb-user .wb-file:not(.wb-image-tile) { width: min(360px,100%); }
+    @media (hover:hover) and (pointer:fine) {
+      .wb-user:not(:hover,:focus-within) .wb-user-actions .wb-icon,
+      .wb-image-strip .wb-image-tile:not(:hover,:focus-within) .wb-icon,
+      .wb-signals:not(:hover,:focus-within) .wb-icon { opacity: 0; }
+    }
+    @media (hover:none), (pointer:coarse) {
+      /* The viewer also provides download and delete, without obscuring the thumbnail. */
+      .wb-image-strip .wb-image-tile .wb-icon { display: none; }
+    }
     #wbTranscript .wb-user:has(.wb-edit-question) { width: min(680px,100%); max-width: 100%; }
     .wb-user:has(.wb-edit-question) :is(.wb-user-actions,.wb-text) { display: none; }
     .wb-edit-question textarea { display: block; width: 100%; resize: vertical; min-height: 64px; max-height: 46dvh;
@@ -834,30 +863,71 @@
       #wbViewer .wb-preview-tools select { font-size:16px; }
       #wbViewer .wb-paper { width:calc(100% - 12px); }
     }
-    #wbForm:has(#wbInterrupt:not([hidden])) #wbInterrupt { margin-left:auto; }
-    .wb-execution { display:flex; flex-wrap:wrap; align-items:baseline; min-width:0; gap:4px 14px; font-size:13px; color:var(--wb-muted,#676767); margin:0 0 12px; overflow-wrap:anywhere; }
-    .wb-execution details { min-width:0; max-width:100%; margin:0; }
-    .wb-execution details[open] { width:100%; }
-    .wb-execution summary { cursor:pointer; padding:6px 0; min-height:32px; line-height:1.6; color:inherit; font-weight:500; }
-    .wb-execution summary:hover, .wb-execution details[open] summary { color:var(--wb-ink,#202123); }
-    .wb-meter { font-variant-numeric:tabular-nums; font-size:12px; }
-    .wb-meter:empty, .wb-signals:empty { display:none; }
-    .wb-execution:has(img:not([hidden])) .wb-meter { width:100%; }
-    .wb-log { max-height:min(34dvh,340px); overflow:auto; overscroll-behavior:contain; padding:2px 14px 10px; border-radius:12px; background:var(--wb-soft,#f4f4f4); }
-    .wb-log strong { display:block; color:var(--wb-ink,#202123); margin:10px 0 4px; font-weight:600; }
-    .wb-step { display:grid; grid-template-columns:4em minmax(0,1fr); gap:6px; padding:3px 0; line-height:1.6; white-space:pre-wrap; }
-    .wb-step [data-state=inProgress], .wb-step [data-state=inProgress] + span { color:var(--wb-ink,#202123); font-weight:600; }
-    .wb-step :is([data-state=failed],[data-state=interrupted]), .wb-signals [data-outcome=missed] { color:var(--wb-ink,#202123); font-weight:600; }
-    .wb-signals:not(:empty) { width:100%; border-left:2px solid var(--wb-line,#e5e5e5); padding-left:12px; }
-    .wb-signals p { margin:3px 0; line-height:1.6; white-space:pre-wrap; }
-    .wb-execution img { width:min(100%,480px); max-height:28dvh; object-fit:contain; border:1px solid var(--wb-line,#e5e5e5); border-radius:12px; cursor:zoom-in; }
-    #workbenchView #wbInterrupt { flex:none; height:34px; padding:0 12px; border-radius:18px; color:var(--wb-surface,#fff); background:var(--wb-ink,#202123); font-size:13px; }
+    .wb-execution { min-width: 0; color: var(--wb-muted); font-size: 14px; overflow-wrap: anywhere; }
+    .wb-execution:not([hidden]) { margin-block: 0 16px; }
+    .wb-event-group { min-width: 0; margin: 5px 0; }
+    .wb-execution summary { display: flex; gap: 9px; align-items: center; min-height: 34px; max-width: 100%; color: inherit; font: inherit;
+      cursor: pointer; list-style: none; line-height: 1.5; padding: 4px 0; }
+    .wb-execution summary::-webkit-details-marker { display: none; }
+    .wb-execution summary:hover { color: var(--wb-ink); }
+    .wb-execution summary::after { content: ''; width: 6px; height: 6px; flex: none; margin: 0 3px 1px 0;
+      border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+    .wb-execution details[open] > summary::after { transform: rotate(45deg); margin-bottom: 4px; }
+    .wb-execution summary:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 2px; border-radius: 5px; }
+    .wb-event-icon { position: relative; width: 15px; height: 15px; flex: none; border: 1.4px solid; border-radius: 50%; }
+    [data-status=done] .wb-event-icon::after, :is([data-kind=commandExecution],[data-kind=imageView]) .wb-event-icon::after { content: ''; position: absolute; width: 7px; height: 4px; top: 3px; left: 3px;
+      border: solid currentColor; border-width: 0 0 1.5px 1.5px; transform: rotate(-45deg); }
+    [data-kind=commandExecution] .wb-event-icon { border-radius: 4px; height: 14px; }
+    [data-kind=commandExecution] .wb-event-icon::after { transform: rotate(225deg); width: 4px; height: 4px; top: 3px; left: 2px; }
+    [data-kind=commandExecution] .wb-event-icon::before { content:''; position: absolute; width: 4px; top: 8px; right: 1px; border-bottom: 1px solid; }
+    [data-kind=imageView] .wb-event-icon { border-radius: 4px; }
+    [data-kind=imageView] .wb-event-icon::after { transform: rotate(135deg); top: 6px; left: 3px; width: 6px; height: 6px; }
+    .wb-step [data-state=failed], .wb-signals [data-outcome=missed] small { color: var(--wb-alert); }
+    .wb-event-group[data-status=running] > summary { color: var(--wb-accent); }
+    .wb-log { display: grid; grid-template-columns: minmax(0,1fr); gap: 3px; margin: 1px 0 9px 7px;
+      border-inline-start: 1px solid var(--wb-line); padding-inline-start: 17px; }
+    .wb-step { min-width: 0; margin-top: 0; line-height: 1.6; font-size: 13px; }
+    .wb-step:not(details) { display: flex; align-items: baseline; gap: 12px; padding-block: 5px; white-space: pre-wrap; }
+    .wb-step [data-state] { flex: none; min-width: 3em; }
+    .wb-step [data-state=inProgress] { color: var(--wb-accent); font-weight: 600; }
+    .wb-command summary { font-size: 14px; }
+    .wb-command summary code { font: inherit; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .wb-command summary:not(:hover,:focus-visible)::after { display:none; }
+    .wb-terminal { position: relative; padding: 12px 14px; margin: 3px 0 10px; border-radius: 12px;
+      background: var(--wb-soft); color: var(--wb-ink); }
+    .wb-terminal pre { font: 13px/1.6 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+      margin: 0; max-height: min(40dvh,400px); tab-size: 4; overflow: auto; scrollbar-width: thin; }
+    .wb-terminal pre:first-child { padding-right: 32px; color: var(--wb-accent); }
+    .wb-terminal pre + .wb-icon { position: absolute; top: 5px; right: 5px; color: var(--wb-muted); }
+    #wbTranscript .wb-icon[data-copied] { opacity: 1; }
+    #wbTranscript .wb-icon[data-copied] svg { display: none; }
+    #wbTranscript .wb-icon[data-copied]::after { content: ''; width: 13px; height: 7px; border: solid currentColor;
+      border-width: 0 0 1.6px 1.6px; transform: translateY(-2px) rotate(-45deg); }
+    .wb-terminal pre:not(:first-child) { border-top: 1px solid var(--wb-line); margin-top: 10px; padding-top: 10px; }
+    .wb-terminal small { display: block; margin-top: 9px; color: var(--wb-muted); font-size: 12px; }
+    [data-kind=imageView] .wb-log { display: flex; flex-wrap: wrap; gap: 9px; }
+    .wb-viewed img { display: block; border-radius: 9px; height: 84px; max-width: 164px; object-fit: contain; border: 1px solid var(--wb-line); }
+    .wb-frame img { display: block; width: min(100%,480px); max-height: 28dvh; object-fit: contain; border-radius: 12px; border: 1px solid var(--wb-line); }
+    .wb-frame { max-width: 100%; }
+    .wb-execution .wb-commentary { margin-block: 16px; }
+    .wb-execution > :first-child { margin-top: 0; }
+    .wb-signals { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; justify-items: end;
+      gap: 0 5px; margin: 18px 0; }
+    .wb-signals p { display: contents; }
+    .wb-signals .wb-text { grid-column: 1 / -1; grid-row: 1; max-width: 70%; font-size: 15px; }
+    .wb-signals small { grid-column: 1; grid-row: 2; font-size: 12px; }
+    .wb-signals time { grid-column: 2; grid-row: 2; }
+    .wb-signals .wb-icon { grid-column: 3; grid-row: 2; }
+    .wb-signals p.wb-stop-receipt { display: block; grid-column: 1 / -1; justify-self: start; margin: 0; }
+    .wb-meter { display: block; margin-block: 8px 0; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--wb-muted); }
+    .wb-meter:empty { display:none; }
+    #workbenchView #wbInterrupt { display: flex; flex: none; align-items: center; gap: 6px; height: 36px; padding: 0 10px;
+      border-radius: 10px; color: var(--wb-ink); background: var(--wb-soft); font-size: 13px; }
+    #wbInterrupt::before { content: ''; width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
     #workbenchView #wbInterrupt:disabled { opacity:.6; }
     #wbForm:has(#wbInterrupt:not([hidden])) #wbOptions { display:none; }
-    #wbForm:has(#wbInterrupt:not([hidden])) #wbSend { background:var(--wb-ink,#202123); color:var(--wb-surface,#fff); }
-    .wb-wait { justify-self: start; display: flex; gap: 9px; align-items: center; color: var(--wb-muted,#676767); font-size: 14px; }
-    .wb-wait::before { content: ""; width: 9px; height: 9px; background: var(--wb-ink,#202123); border-radius: 50%; animation: wb-breathe 1.9s ease-in-out infinite; }
-    .wb-live { overflow-anchor: none; }
+    #wbRunningModel { margin-inline: auto 5px; color: var(--wb-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    .wb-wait { justify-self: start; display: flex; gap: 9px; align-items: center; color: var(--wb-muted); font-size: 14px; }
     .wb-question { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--wb-line,#e5e5e5); border-radius: 16px; color:var(--wb-ink,#202123); background:var(--wb-surface,#fff); overflow-wrap: anywhere; }
     .wb-question label { display: grid; gap: 8px; min-width: 0; font-weight: 500; }
     .wb-question input { box-sizing: border-box; width: 100%; min-width: 0; font: inherit; padding: 10px; border: 1px solid var(--wb-line,#e5e5e5); border-radius: 9px; color:var(--wb-ink,#202123); background:var(--wb-surface,#fff); }
@@ -867,8 +937,7 @@
     .wb-question small { color:var(--wb-muted,#676767); }
     .wb-live .wb-wait { width: fit-content; min-height: 24px; }
     .wb-live .wb-prose:empty { display: none; }
-    .wb-live .wb-prose:not(:empty) + .wb-wait { font-size: 13px; }
-    @keyframes wb-breathe { 50% { transform: scale(.72); opacity: .45; } }
+
     @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
       @supports (background-clip: text) {
         .wb-wait {
@@ -907,22 +976,21 @@
     #workbenchView[data-empty]::after { content: ""; flex: .72; }
     #workbenchView:not([data-empty]) #wbWelcome { display: none; }
     #wbWelcome { text-align: center; margin-bottom: 26px; font-size: clamp(23px,3vw,30px); font-weight: 550; letter-spacing: -.03em; }
-    #wbForm { position: relative; padding: 9px; border-radius: 28px; background: var(--wb-pop); border: 1px solid var(--wb-line); box-shadow: 0 2px 6px #00000008,0 5px 24px #0000000b; transition: border-color 180ms, box-shadow 200ms; }
-    #wbForm:focus-within { border-color: color-mix(in srgb,var(--wb-line) 65%,var(--wb-muted)); box-shadow: 0 3px 10px #0000000a,0 6px 28px #0000000c; }
+    #wbForm { position: relative; padding: 10px; border-radius: 20px; background: var(--wb-pop); border: 1px solid var(--wb-line); box-shadow: 0 2px 6px #00000008,0 5px 24px #0000000b; transition: border-color 180ms, box-shadow 200ms; }
+    #wbForm:focus-within { border-color: color-mix(in srgb,var(--wb-line) 45%,var(--wb-accent)); box-shadow: 0 3px 10px #0000000a,0 6px 28px #0000000c; }
     #workbenchView.dragging #wbForm { outline: 2px dashed var(--red); outline-offset: 4px; }
     #wbInput { display: block; flex: 1; min-width: 32px; width: 0; border: 0; background: transparent; border-radius: 5px; resize: none; padding: 5px 4px; min-height: 34px; max-height: min(24dvh,200px); font-size: 16px; line-height: 1.5; color: var(--wb-ink); scrollbar-width: thin; }
     #wbInput::placeholder { color: var(--wb-muted); }
     #wbInput:focus { outline: none; box-shadow: none; }
-    .wb-tools { align-items: end; gap: 3px; }
-    #wbForm[data-expanded] .wb-tools { flex-wrap: wrap; }
-    #wbForm[data-expanded] #wbInput { order: -1; flex: 0 0 100%; padding-inline: 10px; }
-    #wbForm[data-expanded] #wbOptions { margin-left: auto; max-width: calc(100% - 84px); }
+    .wb-tools { align-items: center; flex-wrap: wrap; gap: 6px; }
+    #wbForm #wbInput { order: -1; flex: 0 0 100%; padding: 5px 9px 8px; }
+    #wbForm #wbOptions { margin-left: auto; max-width: calc(100% - 94px); }
     .wb-tools .wb-icon { height: 34px; width: 34px; }
     #wbAdd { color: var(--ink); }
     #wbAdd svg { width: 23px; height: 23px; transition: transform 180ms var(--ease); }
     #wbAdd[aria-expanded=true] svg { transform: rotate(45deg); }
-    #wbSend { background: var(--wb-ink); border-radius: 50%; color: var(--wb-surface); margin-left: 2px; transition: opacity 160ms, background-color 140ms, transform 180ms var(--ease); }
-    #wbSend:hover:not(:disabled) { background: color-mix(in srgb,var(--wb-ink) 85%,var(--wb-surface)); color: var(--wb-surface); }
+    #wbSend { background: var(--wb-accent); border-radius: 50%; color: var(--wb-surface); margin-left: 2px; transition: opacity 160ms, background-color 140ms, transform 180ms var(--ease); }
+    #wbSend:hover:not(:disabled) { background: color-mix(in srgb,var(--wb-accent) 85%,var(--wb-ink)); color: var(--wb-surface); }
     #wbSend:disabled { opacity: .38; }
     #wbSend:active:not(:disabled) { transform: scale(.9); }
     #wbForm[aria-busy=true] #wbSend svg { display: none; }
@@ -950,7 +1018,7 @@
     #wbProgressText { min-width: 0; overflow-wrap: anywhere; }
     .wb-upload progress { flex: 1; min-width: 30px; height: 5px; accent-color: var(--ink); }
     #workbenchView #wbStop { flex: none; padding: 4px 6px; }
-    .wb-prose { margin-block: 2px 10px; color: var(--wb-ink, #202123); font-size: 16px; line-height: 1.75; }
+    .wb-prose { margin-block: 2px 10px; color: var(--wb-ink, #202123); font-size: 15px; line-height: 25px; }
     .wb-prose :is(p,ol,ul,blockquote,pre,.wb-table,.wb-equation) { margin: .85em 0; }
     .wb-prose :is(p,li,blockquote,h3,h4) { white-space: pre-wrap; }
     .wb-prose :is(h3,h4) { margin: 1.4em 0 .45em; line-height: 1.45; }
@@ -1028,10 +1096,12 @@
     .wb-reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 7px 0 0 -5px; color: var(--wb-muted, #676767); }
     .wb-reply-actions .wb-icon { width: 29px; height: 30px; color: inherit; }
     .wb-reply-actions .wb-icon[aria-pressed=true] { color: var(--wb-ink, #202123); background: var(--wb-soft, #f4f4f4); }
+    #wbTranscript .wb-reply-actions time { margin-inline-start: 8px; }
     #workbenchView .wb-reply-actions svg { width: 17px; height: 17px; }
     .wb-reply-actions [aria-pressed=true] svg { fill: currentColor; }
     .wb-reply-actions .wb-copied svg { color: var(--wb-ink, #202123); animation: wb-pop-in 160ms var(--ease); }
     .wb-reply-actions small { padding-left: 7px; font-size: 12px; }
+    .wb-reply-actions small:empty { display: none; }
     .wb-reply-more { display: flex; flex-wrap: wrap; width: 100%; gap: 5px; padding: 6px; font-size: 13px; }
     #workbenchView .wb-reply-more button { padding: 5px 8px; border: 1px solid var(--wb-line, #e5e5e5); }
     #workbenchView .wb-quote-selection { position: fixed; z-index: 10; border: 1px solid var(--wb-line, #e5e5e5);
@@ -1072,10 +1142,16 @@
       #wbLogout { padding: 6px; }
       #wbDemo { font-size: 11px; padding: 2px 5px; }
       #wbTranscript { padding-top: 18px; gap: 18px; }
-      .wb-user { max-width: 96%; padding: 9px 13px; }
+      .wb-user, .wb-signals .wb-text { max-width: 91%; }
+      .wb-text { padding: 10px 14px; }
+      .wb-image-strip { --tile: clamp(66px, 23vw, 84px); }
+      .wb-user .wb-file:not(.wb-image-tile) { width: 100%; }
+      .wb-log { padding-inline-start: 10px; }
+      #wbRunningModel { font-size: 12px; flex: 1; text-align: right; }
+      .wb-execution summary, #workbenchView #wbInterrupt { min-height: 44px; }
       .wb-compose { padding-block: 10px max(8px,env(safe-area-inset-bottom)); }
       #workbenchView[data-empty]::after { flex: .47; }
-      #wbForm { padding: 6px; border-radius: 24px; }
+      #wbForm { padding: 6px; border-radius: 18px; }
       .wb-icon { width: 40px; height: 40px; }
       #wbLimit { font-size: 11px; }
       .wb-tools { gap: 1px; }
@@ -1098,8 +1174,7 @@
     #wbSidebarMenu button { color: var(--wb-ink); }
     #wbSidebarMenu button:hover, #workbenchView .wb-pop button:is(:hover,[aria-pressed=true]) { background: var(--wb-soft); }
     #wbHistory :is(.wb-icon,.wb-section-label,.wb-rail-empty,.wb-rail-action), #wbQuotaTitle, #wbQuota > summary, .wb-reply-actions { color: var(--wb-muted); }
-    .wb-user, .wb-log { background: var(--wb-soft); color: var(--wb-ink); }
-    #workbenchView #wbInterrupt { margin-left: auto; }
+    #wbRunningModel[hidden] + #wbInterrupt { margin-left: auto; }
     #workbenchView[data-empty]::after { flex: 1.35; }
     #workbenchView[data-empty] .wb-compose { width: min(100% - 40px,740px); }
     #workbenchView[data-empty] .wb-tools { flex-wrap: wrap; row-gap: 8px; }
@@ -1115,7 +1190,15 @@
     [data-wb-dark] .wb-step [data-state=inProgress] { color: #96cfff; }
     [data-wb-dark] #wbSidebarMenu :is(.danger,#wbDeleteThread), [data-wb-dark] .wb-step :is([data-state=failed],[data-state=interrupted]) { color: var(--red-dark); }
     [data-wb-dark] .workbench-active .side-nav button.active { background: var(--wb-soft); border-color: var(--wb-line); }
-    [data-wb-dark] #wbForm:has(#wbInterrupt:not([hidden])) #wbSend { color: white; }
+    @media (pointer:coarse) {
+      .wb-user:has(.wb-user-actions:not([hidden])) { margin-bottom: 31px; }
+      #wbForm .wb-tools button, #wbTranscript :is(.wb-user-actions,.wb-reply-actions,.wb-signals) .wb-icon,
+      #wbThreadFiles, #wbDrafts .wb-image-tile .wb-remove { min-height: 44px; min-width: 44px; }
+      #wbForm .wb-tools #wbOptions { max-width: calc(100% - 100px); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .wb-wait { animation: none; }
+    }
     @media (max-width: 680px) {
       #workbenchView[data-empty] .wb-compose { width: calc(100% - 28px); }
       .workbench-active:has(#workbenchView:not([data-empty])) #wbForm { padding: 7px; }
@@ -1645,6 +1728,9 @@
           <button type="button" class="wb-icon" id="wbExpand" aria-label="展开侧栏" title="展开侧栏"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></svg></button>
           <button type="button" id="wbProjectSwitch" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 11h18"/></svg><span></span></button>
           <h2 class="wb-title"><button type="button" id="wbTitle" aria-haspopup="dialog">新聊天</button></h2>
+          <button type="button" id="wbThreadFiles" class="wb-icon" aria-label="查看本次聊天的文件与版本" title="文件与版本" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7zm0 3h18"/></svg>
+          </button>
           <span id="wbDemo" hidden>本地模拟</span>
           <button type="button" id="wbUpdates" aria-live="polite" aria-atomic="true" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10a7 7 0 1 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7M10 20q2 3 4 0"/></svg><span></span><b></b></button>
           <button type="button" class="wb-icon" id="wbMobileNew" aria-label="新聊天" title="新聊天"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 14l1-4 8-8 3 3-8 8-4 1Z"/></svg></button>
@@ -1672,7 +1758,8 @@
               <button type="button" id="wbAdd" class="wb-icon" aria-label="添加附件" aria-controls="wbAttach" aria-expanded="false" title="添加附件"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg></button>
               <textarea id="wbInput" rows="1" aria-label="消息内容" aria-describedby="wbLimit" placeholder="询问 Codex" maxlength="20000" autocomplete="off"></textarea>
               <button type="button" id="wbOptions" aria-controls="wbChoices" aria-expanded="false" aria-label="选择模型和推理强度" aria-describedby="wbModelLabel wbEffortLabel"><span id="wbModelLabel">Codex</span><span id="wbEffortLabel">默认</span></button>
-              <button type="button" id="wbInterrupt" aria-label="停止任务" hidden>■ 停止</button>
+              <span id="wbRunningModel" title="本轮模型与推理强度" hidden></span>
+              <button type="button" id="wbInterrupt" aria-label="停止任务" hidden>停止</button>
               <button type="submit" class="wb-icon" id="wbSend" aria-label="发送" title="发送" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
             </div>
             <div id="wbAttach" class="wb-pop" role="group" aria-label="附件来源" hidden>
@@ -4442,7 +4529,8 @@
             queued = update.queued;
             // Briefly follow an interaction closely. A long quiet command
             // or unanswered question needs fewer unchanged snapshots.
-            delay = quick || (waiting && quiet < 3) ? 250 :
+            const streaming = changed && (update.text || update.activity?.steps?.at(-1)?.kind === 'commentary');
+            delay = streaming ? 200 : quick || (waiting && quiet < 3) ? 250 :
               !revision && !quiet ? 220 : [350, 500, 950, 1500][quiet];
             if (quick) quick--;
           }
@@ -4992,7 +5080,11 @@
         const running = liveReply && detail?.thread.status === 'processing';
         el('Interrupt').hidden = !running;
         el('Interrupt').disabled = Boolean(liveReply?.busy || liveReply?.stopping || state.checking || deleting);
-        el('Interrupt').textContent = liveReply?.stopping ? '停止中…' : '■ 停止';
+        el('Interrupt').textContent = liveReply?.stopping ? '停止中…' : '停止';
+        const runningModel = running && turnModel(detail.messages.at(-1));
+        el('RunningModel').hidden = !runningModel;
+        el('RunningModel').textContent = runningModel || '';
+        el('ThreadFiles').hidden = !detail?.messages.some(message => message.files.length);
         const send = el('Send');
         send.title = running ? '追加要求或纠正方向' : '发送';
         send.setAttribute('aria-label', send.title);
@@ -5021,11 +5113,7 @@
       }
 
       function resizeInput() {
-        // On narrow screens the model selector would leave just a few
-        // characters per line. Give longer desktop drafts the same room.
-        form.toggleAttribute('data-expanded', mobile.matches || input.value.includes('\n'));
         input.style.height = 'auto';
-        if (input.scrollHeight > input.clientHeight + 1) form.setAttribute('data-expanded', '');
         input.style.height = input.scrollHeight + 'px';
       }
       appShell.addEventListener('transitionend', event => {
@@ -6140,6 +6228,7 @@
         info.setAttribute('aria-label', (image ? '预览图片 ' : '预览 ') + file.name);
         info.onclick = () => previewFile(file,libraryFiles);
         if (image) {
+          card.classList.add('wb-image-tile');
           const src = pending ? URL.createObjectURL(file) : fileUrl(file.id) + '?preview=1';
           if (pending) urls.push(src);
           const thumb = node('img');
@@ -7060,7 +7149,7 @@
         }
         let copyTimer;
         async function copy(plain = false) {
-          const body = bar.parentElement.querySelector('.wb-prose');
+          const body = bar.parentElement.querySelector(':scope > .wb-prose');
           await copyReply(plain ? null : body, message.content);
           if (!bar.isConnected) return;
           status.textContent = '已复制';
@@ -7154,13 +7243,11 @@
           link.click();
           setTimeout(() => URL.revokeObjectURL(link.href), 30000);
         });
-        if (message.model && message.model !== 'default') {
-          const model = state.status?.catalog?.find(item => item.id === message.model);
-          const label = workbenchModelLabel({ name: model?.name || message.model.replace(/^gpt-/, 'GPT-'),
-            multiplier: message.multiplier ?? model?.multiplier });
-          const effort = message.effort && message.effort !== 'default'
-            ? ' · ' + workbenchEffortLabel(message.effort) : '';
-          const origin = node('small', label + effort, 'wb-reply-model');
+        const stamp = messageTime(message.created_at);
+        if (stamp) bar.append(stamp);
+        const model = turnModel(message);
+        if (model) {
+          const origin = node('small', model, 'wb-reply-model');
           origin.title = '本条回复的模型与推理强度';
           bar.append(origin);
         }
@@ -7254,90 +7341,293 @@
         if (follow) form.scrollIntoView({ block: 'nearest' });
       }
 
+      function messageTime(value) {
+        const date = new Date(value);
+        if (!value || Number.isNaN(date.getTime())) return null;
+        const stamp = node('time', date.toLocaleTimeString('zh-CN', { hour:'2-digit', minute:'2-digit' }));
+        stamp.dateTime = date.toISOString();
+        stamp.title = date.toLocaleString('zh-CN');
+        return stamp;
+      }
+
+      function userText(text, quote = '') {
+        const bubble = node('span', '', 'wb-text');
+        // The selection and reply actions insert Markdown blockquotes. Keep
+        // the original string for copy, editing, retry and the native request.
+        const match = !quote && /^(?:> [^\n]*(?:\n|$))+\n/.exec(text);
+        if (match) {
+          quote = match[0].trimEnd().replace(/^> /gm, '');
+          text = text.slice(match[0].length);
+        }
+        if (quote) bubble.append(node('span', quote, 'wb-quoted'));
+        bubble.append(text);
+        return bubble;
+      }
+
+      function textCopyButton(label, read) {
+        let timer;
+        const button = iconButton(label, 'copy', async () => {
+          try {
+            await navigator.clipboard.writeText(read());
+            button.setAttribute('data-copied', '');
+            button.setAttribute('aria-label', '已复制');
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+              button.removeAttribute('data-copied');
+              button.setAttribute('aria-label', label);
+            }, 1600);
+          } catch { notice('复制失败，请手动复制。'); }
+        });
+        return button;
+      }
+
+      function turnModel(message) {
+        if (!message?.model || message.model === 'default') return '';
+        const model = state.status?.catalog?.find(item => item.id === message.model);
+        const label = workbenchModelLabel({ name: model?.name || message.model.replace(/^gpt-/, 'GPT-'),
+          multiplier: message.multiplier ?? model?.multiplier });
+        return label + (message.effort && message.effort !== 'default' ? ' · ' + workbenchEffortLabel(message.effort) : '');
+      }
+
       function executionView(packet, active = false) {
         const box = node('div', '', 'wb-execution');
-        const details = node('details'), summary = node('summary'), log = node('div', '', 'wb-log');
-        const meter = node('span', '', 'wb-meter'), requests = node('div', '', 'wb-signals');
-        const frame = node('img');
+        const frame = node('img'), meter = node('span', '', 'wb-meter');
+        const frameButton = node('button', '', 'wb-frame');
+        frameButton.type = 'button';
+        frameButton.hidden = true;
         frame.alt = '本轮浏览器页面快照';
-        frame.hidden = true;
-        frame.onclick = () => previewImage(frame.src, frame.alt);
-        details.hidden = true;
-        details.append(summary, log);
-        box.append(details, meter, requests, frame);
-        requests.setAttribute('role', 'status');
-        let last, signals, image;
+        frameButton.append(frame);
+        frameButton.onclick = () => previewImage(frame.src, frame.alt);
         const states = { update:'进展', pending:'待处理', inProgress:'进行中', completed:'完成', failed:'失败',
           declined:'未执行', unreported:'无回执', interrupted:'已中断', cancelled:'已取消', stopped:'停止' };
         const titleOf = row => (row.agent ? '子任务 ' + row.agent + ' · ' : '') + row.title;
-        function renderLog({plan, steps, agents}) {
-          const bottom = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
-          const lines = [];
-          for (const [title, rows] of [['计划',plan], ['并行子任务',agents], ['最近操作',steps]]) {
-            if (!rows.length) continue;
-            lines.push(node('strong', title));
-            for (const row of rows) {
-              const line = node('div', '', 'wb-step');
-              const value = !active && row.state === 'inProgress' ? 'unreported' : row.state;
-              const state = node('span', states[value] || value);
-              state.dataset.state = value;
-              line.append(state, node('span', titleOf(row)));
-              lines.push(line);
-            }
-          }
-          log.replaceChildren(...lines);
-          if (active && bottom && details.open && !plan.length) log.scrollTop = log.scrollHeight;
+        const stateOf = row => !active && row.state === 'inProgress' ? 'unreported' : row.state;
+        const labels = { commandExecution:'命令', imageView:'查看图像', imageGeneration:'生成图片', fileChange:'更改文件',
+          webSearch:'网络搜索', contextCompaction:'压缩上下文', mcpToolCall:'MCP 工具', dynamicToolCall:'工具调用',
+          collabAgentToolCall:'并行协作', sleep:'等待', plan:'计划', agents:'并行子任务', delivery:'成品交付', tool:'工具操作' };
+        const runningLabels = { commandExecution:'正在运行命令', imageView:'正在查看图像', imageGeneration:'正在生成图片',
+          webSearch:'正在搜索网页', fileChange:'正在更改文件', contextCompaction:'正在压缩上下文' };
+        let activity = { steps:[], agents:[], plan:[] }, signals = [], image = null, previous = new Map();
+        function kindOf(row) {
+          if (row.kind) return row.kind;
+          if (row.state === 'update') return 'commentary';
+          if (row.title.startsWith('执行命令')) return 'commandExecution';
+          if (row.title.startsWith('查看图片')) return 'imageView';
+          return 'tool';
         }
-        function paint(data) {
-          const {activity, tokens, units, incomplete} = data;
-          const snapshot = active && activity ? JSON.stringify(activity) : activity;
-          if (snapshot && snapshot !== last) {
-            last = snapshot;
-            const {plan, steps, agents} = activity;
-            details.hidden = !plan.length && !steps.length && !agents.length;
-            if (active || details.open) renderLog(activity);
-            else details.ontoggle = () => {
-              if (!details.open) return;
-              details.ontoggle = null;
-              renderLog(activity);
-            };
-            const total = plan.length ? '计划 ' + plan.filter(p => p.state === 'completed').length + '/' + plan.length : '';
-            const current = steps.findLast(s => s.state === 'inProgress') || plan.find(p => p.state === 'inProgress') ||
-              agents.find(a => a.state === 'inProgress') || steps.at(-1);
-            const label = active && current ? (current.state === 'inProgress' || current.state === 'update' ? '' :
-              (states[current.state] || current.state) + ' · ') + titleOf(current) : '执行记录';
-            summary.textContent = [label, total,
-              agents.length ? agents.length + ' 个子任务' : ''].filter(Boolean).join(' · ');
-            if (active && plan.length && !box.dataset.seen) {
-              details.open = true;
-              box.dataset.seen = '1';
+        function signalEntry(row) {
+          const wrap = node('div', '', 'wb-signals');
+          const line = node('p');
+          const status = { pending:'等待处理', accepted:'已接收', missed:'未送达' }[row.outcome];
+          const stamp = messageTime(row.at);
+          if (status) line.append(node('small', status + (stamp || row.kind === 'stop' ? ' · ' : '')));
+          if (row.kind === 'stop') {
+            line.classList.add('wb-stop-receipt');
+            line.append('停止任务');
+          }
+          else line.append(userText(row.message ?? row.title, row.quote));
+          line.dataset.outcome = row.outcome || 'answered';
+          wrap.append(line);
+          if (stamp) {
+            if (row.kind === 'stop') line.append(' ', stamp);
+            else wrap.append(stamp);
+          }
+          if (row.kind !== 'stop') wrap.append(textCopyButton('复制补充消息', () => row.message ?? row.title));
+          return wrap;
+        }
+        function groupTitle(kind, rows) {
+          const count = rows.length, running = rows.some(r => stateOf(r) === 'inProgress');
+          const failed = rows.filter(r => r.state === 'failed').length;
+          const done = rows.filter(r => r.state === 'completed').length;
+          if (kind === 'plan') return '计划 ' + done + '/' + count;
+          if (kind === 'commandExecution') {
+            const label = running ? '正在运行命令' : done + failed === count ? '已运行 ' + count + ' 条命令' : count + ' 条命令';
+            return label + (failed ? ' · ' + failed + ' 条失败' : '');
+          }
+          if (kind === 'imageView' && done === count) return '已查看 ' + count + ' 张图像';
+          if (running) return runningLabels[kind] || titleOf(rows.find(r => stateOf(r) === 'inProgress'));
+          if (kind === 'agents') return '并行子任务 · ' + count;
+          if (kind === 'delivery' && done === count) return titleOf(rows[0]);
+          if (count === 1) return titleOf(rows[0]) + ' · ' + (states[stateOf(rows[0])] || stateOf(rows[0]));
+          return (labels[kind] || '操作') + ' · ' + count;
+        }
+
+        function commandLine(row, old) {
+          const line = old || node('details', '', 'wb-step wb-command');
+          if (!old) {
+            const summary = node('summary'), status = node('span'), preview = node('code');
+            const mark = node('span', '', 'wb-event-icon');
+            mark.setAttribute('aria-hidden','true');
+            summary.append(mark, status, preview);
+            const panel = node('div', '', 'wb-terminal');
+            const command = node('pre'), output = node('pre'), footer = node('small');
+            const copy = textCopyButton('复制命令', () => command.textContent);
+            panel.append(command, copy, output, footer);
+            line.append(summary, panel);
+            line.parts = { status, preview, command, output, footer, copy };
+          }
+          const { status, preview, command, output, footer, copy } = line.parts;
+          const value = stateOf(row);
+          status.dataset.state = value;
+          status.textContent = {completed:'已运行', inProgress:'正在运行', failed:'命令执行失败'}[value] || states[value] || value;
+          const source = row.command || row.title;
+          // App Server can prefix the full PowerShell executable path and
+          // escape quotes. Only shorten the collapsed summary.
+          const short = source.replace(/^"?(?:[^\r\n"]*[\\/])?(?:powershell|pwsh)(?:\.exe)?"?\s+-Command\s+/i, '')
+            .replace(/^(['"])([\s\S]*)\1$/, '$2').replace(/\s+/g,' ').trim();
+          if (preview.textContent !== short) preview.textContent = short;
+          if (command.textContent !== source) command.textContent = source;
+          copy.hidden = !row.command;
+          const result = row.output || '';
+          if (output.textContent !== result) {
+            const follow = output.scrollHeight - output.clientHeight - output.scrollTop < 12;
+            if (output.firstChild && result.startsWith(output.textContent)) output.firstChild.appendData(result.slice(output.textContent.length));
+            else output.textContent = result;
+            if (follow) output.scrollTop = output.scrollHeight;
+          }
+          output.hidden = !result;
+          const info = [];
+          if (row.exitCode != null) info.push('退出码 ' + row.exitCode);
+          if (row.durationMs != null) info.push((row.durationMs / 1000).toLocaleString() + ' 秒');
+          if (value === 'completed' && row.output === '' && row.command) info.push('无文本输出');
+          footer.textContent = info.join(' · ');
+          footer.hidden = !info.length;
+          return line;
+        }
+
+        function groupEntry(kind, rows, old) {
+          const group = old || node('details', '', 'wb-event-group');
+          if (!old) {
+            group.hidden = false;
+            group.dataset.kind = kind;
+            const summary = node('summary'), log = node('div', '', 'wb-log');
+            const mark = node('span', '', 'wb-event-icon');
+            mark.setAttribute('aria-hidden','true');
+            const label = node('span');
+            summary.append(mark, label);
+            group.append(summary, log);
+            group.parts = { label, log };
+            group.open = active && (kind === 'plan' || rows.some(r => r.state === 'inProgress'));
+          }
+          const { label, log } = group.parts;
+          const running = active && rows.some(r => r.state === 'inProgress');
+          group.dataset.status = running ? 'running' : rows.some(r => r.state === 'failed') ? 'failed' :
+            rows.every(r => r.state === 'completed') ? 'done' : 'unknown';
+          label.textContent = groupTitle(kind, rows);
+          function populate() {
+            for (const [index, row] of rows.entries()) {
+              const oldLine = log.childNodes[index];
+              if (kind === 'commandExecution' && (row.command || row.output)) {
+                const line = commandLine(row, oldLine?.parts ? oldLine : null);
+                if (oldLine !== line) {
+                  if (oldLine) oldLine.replaceWith(line);
+                  else log.append(line);
+                }
+                continue;
+              }
+              if (kind === 'imageView' && row.fileId) {
+                const file = state.detail.messages.find(m => m.files.some(f => f.id === row.fileId))?.files
+                  .find(f => f.id === row.fileId && f.mime.startsWith('image/'));
+                if (file) {
+                  if (oldLine?.dataset.file === file.id) continue;
+                  const open = node('button', '', 'wb-viewed');
+                  open.dataset.file = file.id;
+                  open.type = 'button';
+                  const thumb = node('img');
+                  thumb.alt = file.name;
+                  thumb.src = fileUrl(file.id) + '?preview=1';
+                  thumb.loading = 'lazy';
+                  open.append(thumb);
+                  open.onclick = () => previewFile(file);
+                  if (oldLine) oldLine.replaceWith(open);
+                  else log.append(open);
+                  continue;
+                }
+              }
+              const value = stateOf(row);
+              const status = node('span', states[value] || value);
+              status.dataset.state = value;
+              const line = node('div', '', 'wb-step');
+              line.append(status, node('span', titleOf(row)));
+              if (oldLine) oldLine.replaceWith(line);
+              else log.append(line);
             }
+            while (log.childNodes.length > rows.length) log.lastChild.remove();
           }
+          if (group.open || active || log.childNodes.length) populate();
+          group.ontoggle = () => { if (group.open && !log.childNodes.length) populate(); };
+          return group;
+        }
+
+        function timeline() {
+          const items = [], pending = new Map(signals.map(s => [s.nonce, s]));
+          if (activity.plan.length) items.push({ kind:'plan', rows:activity.plan });
+          if (activity.agents.length) items.push({ kind:'agents', rows:activity.agents });
+          for (const row of activity.steps) {
+            const kind = kindOf(row);
+            if (kind === 'signal') {
+              const signal = pending.get(row.nonce);
+              if (signal) items.push({kind:'signal', row:{...signal, at:row.at}});
+              pending.delete(row.nonce);
+            } else if (kind === 'commentary' || kind === 'answer') items.push({ kind, row });
+            else if (items.at(-1)?.kind === kind && items.at(-1).rows) items.at(-1).rows.push(row);
+            else items.push({ kind, rows:[row] });
+          }
+          for (const row of pending.values()) items.push({ kind:'signal', row });
+          const next = new Map(), occurrences = new Map();
+          for (const item of items) {
+            const { kind, rows, row } = item;
+            const base = kind + '-' + (row?.nonce || rows?.[0].at || row?.at || '');
+            const count = occurrences.get(base) || 0, key = base + '-' + count;
+            occurrences.set(base, count + 1);
+            const old = previous.get(key), snapshot = JSON.stringify(item);
+            let element = old?.element;
+            if (!old || old.snapshot !== snapshot || old.active !== active) {
+              if (kind === 'commentary') {
+                if (!element) {
+                  element = node('div', '', 'wb-prose wb-commentary');
+                  element.partial = { body:element, text:'', offset:0, fixed:0 };
+                }
+                workbenchPartial(element.partial, row.title, formattedReply);
+              } else if (kind === 'signal' || kind === 'answer') element = signalEntry(row);
+              else element = groupEntry(kind, rows, element);
+            }
+            next.set(key, { element, snapshot, active });
+          }
+          previous = next;
+          const children = [...next.values()].map(item => item.element);
+          if (image) children.push(frameButton);
+          if (meter.textContent) children.push(meter);
+          const keep = new Set(children);
+          for (const element of [...box.childNodes]) if (!keep.has(element)) element.remove();
+          children.forEach((element, index) => {
+            if (box.childNodes[index] !== element) box.insertBefore(element, box.childNodes[index] || null);
+          });
+        }
+        box.paint = (data, live = active) => {
+          active = live;
+          const { tokens, units, incomplete } = data;
+          if (data.activity) activity = data.activity;
+          if (data.signals) signals = data.signals;
           if (Number.isSafeInteger(tokens) && Number.isSafeInteger(units) && (!active || tokens || incomplete)) {
-            const usage = tokens.toLocaleString() + ' Token · ' + (units/100).toLocaleString() + ' 点' +
+            meter.textContent = tokens.toLocaleString() + ' Token · ' + (units/100).toLocaleString() + ' 点' +
               (incomplete ? ' · 回报不全' : active ? ' · 已上报' : '');
-            if (meter.textContent !== usage) meter.textContent = usage;
-          }
-          const receipts = data.signals && JSON.stringify(data.signals);
-          if (receipts && signals !== receipts) {
-            signals = receipts;
-            requests.replaceChildren(...data.signals.map(s => {
-              const line = node('p', ({ pending:'等待处理', accepted:'已接收', missed:'未送达' })[s.outcome] + ' · ' +
-                (s.kind === 'stop' ? '停止任务' : s.message));
-              line.dataset.outcome = s.outcome;
-              return line;
-            }));
           }
           if ('frame' in data && image !== data.frame) {
             image = data.frame;
-            frame.hidden = !data.frame;
-            if (data.frame) frame.src = 'data:image/jpeg;base64,' + data.frame;
+            frameButton.hidden = !image;
+            if (image) frame.src = 'data:image/jpeg;base64,' + image;
             else frame.removeAttribute('src');
           }
-          box.hidden = details.hidden && !meter.textContent && !requests.childNodes.length && !image;
-        }
-        box.paint = paint;
-        paint(packet);
+          timeline();
+          box.hidden = !box.childNodes.length;
+          const current = activity.steps.findLast(s => s.state === 'inProgress');
+          const plan = activity.plan.find(p => p.state === 'inProgress');
+          box.running = Boolean(current);
+          box.current = current ? (runningLabels[kindOf(current)] || titleOf(current)) :
+            activity.thinking ? '正在思考' : plan ? plan.title : '';
+        };
+        box.paint(packet);
         return box;
       }
 
@@ -7410,7 +7700,9 @@
           const top = stream.scrollTop, height = stream.scrollHeight;
           const follow = height - stream.clientHeight - top < 16 && !readingSelection();
           const firstText = !reply.text;
-          if (stage.textContent !== label) stage.textContent = label;
+          const currentStage = reply.events?.current && !text ? reply.events.current : label;
+          stage.hidden = reply.blocking || Boolean(reply.events?.running || text);
+          if (stage.textContent !== currentStage) stage.textContent = currentStage;
           const snapshot = text.replace(/\r\n?/g, '\n');
           if (snapshot === reply.text) return;
           workbenchPartial(reply, snapshot, formattedReply);
@@ -7419,7 +7711,8 @@
           if (follow) stream.scrollTop = firstText ? Math.min(stream.scrollHeight, Math.max(top, height - 48)) : stream.scrollHeight;
           updateLatest();
         }, () => loadDetail('sync'), data => {
-          stage.hidden = Boolean(data?.blocking);
+          reply.blocking = Boolean(data?.blocking);
+          stage.hidden = reply.blocking || Boolean(reply.events?.running || reply.text);
           showQuestion(reply, data, current);
         }, data => {
           const follow = stream.scrollHeight - stream.clientHeight - stream.scrollTop < 16 && !readingSelection();
@@ -7534,8 +7827,12 @@
           const used = new Set(), linked = new Set();
           entry.setAttribute('aria-label', teacher ? '我的消息' : '工作台回复');
           if (!teacher) {
-            if (message.activity || message.receipt || message.signals) entry.append(executionView({
-              ...message.receipt, activity:message.activity, signals:message.signals }));
+            if (message.activity || message.receipt || message.signals) {
+              const packet = { ...message.receipt, activity:message.activity, signals:message.signals, frame:null };
+              const events = replaceLast && liveReply.events;
+              if (events) events.paint(packet, false);
+              entry.append(events || executionView(packet));
+            }
             const body = message.content && formatContent(message.content, message.files, used, { linked });
             for (const file of message.files.filter(f => f.mime.startsWith('image/') && !used.has(f.id)).slice(0, 4)) {
               used.add(file.id);
@@ -7571,11 +7868,16 @@
             for (const link of entry.querySelectorAll('.wb-output a')) if (downloads.has(link.href)) link.remove();
           }
           const attachments = message.files.filter(f => !used.has(f.id) && !linked.has(f.id));
+          const gallery = node('div', '', 'wb-image-strip');
           const more = node('button', '', 'wb-expand-files');
           more.type = 'button';
           function showFiles() {
             for (const file of attachments.slice(shown, shown + 10)) {
-              entry.insertBefore(fileCard(file, -1, teacher ? '' : message.created_at), more);
+              const card = fileCard(file, -1, teacher ? '' : message.created_at);
+              if (teacher && file.mime.startsWith('image/')) {
+                if (!gallery.childNodes.length) entry.insertBefore(gallery, entry.childNodes[0]);
+                gallery.append(card);
+              } else entry.insertBefore(card, more);
               shown++;
             }
             if (shown === attachments.length) more.remove();
@@ -7586,13 +7888,12 @@
             entry.append(more);
             showFiles();
           }
-          if (teacher && message.content) entry.append(node('p', message.content, 'wb-text'));
+          if (teacher && message.content) entry.append(userText(message.content));
           if (teacher) {
             const actions = node('div', '', 'wb-user-actions');
-            if (message.content) actions.append(iconButton('复制问题', 'copy', async () => {
-              try { await navigator.clipboard.writeText(message.content); notice('已复制问题'); }
-              catch { notice('复制失败，请手动复制。'); }
-            }));
+            const stamp = messageTime(message.created_at);
+            if (stamp) actions.append(stamp);
+            if (message.content) actions.append(textCopyButton('复制问题', () => message.content));
             const edit = iconButton('编辑消息', 'edit', () => editQuestion(entry, message));
             edit.setAttribute('data-branch','');
             actions.append(edit);
@@ -7622,8 +7923,11 @@
         if (thread.status !== 'processing') releaseLiveReply();
         const reopeningLong = arrival === 'thread' && answer?.role === 'assistant' && answer.content?.length > 1800;
         const anchor = reopeningLong || (newAnswer && (!streamed || answer.files.length)) ? entries.at(-1) : null;
-        if (restore) restore(entries[0].querySelector('.wb-prose'));
+        if (restore) restore(entries[0].querySelector(':scope > .wb-prose'));
         transcript.inert = false;
+        // On narrow screens the action row may wrap until unavailable
+        // controls have been hidden. Measure the final layout for restoration.
+        updateControls();
         if (mode === 'earlier') {
           stream.scrollTop = oldTop + stream.scrollHeight - oldHeight;
           if (!next_cursor) stream.focus({ preventScroll: true });
@@ -7635,7 +7939,8 @@
             const scale = position?.height && position.offset > 0 && position.offset < position.height
               ? saved?.offsetHeight / position.height : 1;
             stream.scrollTop = saved ? saved.offsetTop + position.offset * scale
-              : anchor && !position?.bottom ? anchor.offsetTop - 18 : stream.scrollHeight;
+              : anchor && !position?.bottom ? anchor.offsetTop +
+                (anchor.querySelector(':scope > .wb-execution')?.offsetHeight || 0) - 18 : stream.scrollHeight;
           };
           follow();
           let bottom = stream.scrollTop;
@@ -7666,7 +7971,6 @@
           Object.assign(recent, thread);
           renderHistory();
         }
-        updateControls();
       }
 
       async function loadDetail(mode = 'refresh') {
@@ -8308,6 +8612,10 @@
       el('Edit').addEventListener('cancel', event => { if (state?.saving) event.preventDefault(); });
       el('SidebarMenu').addEventListener('click', event => {
         if (event.target === event.currentTarget) event.currentTarget.close();
+      });
+      el('ThreadFiles').addEventListener('click', () => {
+        const thread = state.detail?.thread;
+        if (thread && thread.id === state.id) openLibrary('thread', thread.id, thread.title);
       });
       el('Title').addEventListener('click', event => {
         const active = state.detail?.thread || state.threads.find(item => item.id === state.id);

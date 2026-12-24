@@ -232,7 +232,7 @@ try {
         await page.mouse.move(pos(.6).x,pos(.6).y);
         await page.mouse.up();
       }
-      await page.locator('#wbDrafts').getByText('选区.png').waitFor();
+      await button(page.locator('#wbDrafts'),'预览图片 选区.png').waitFor();
       assert.match(await page.locator('#wbInput').inputValue(),/table.xlsx · 第 1 页 · 选区/);
       const thumb = page.locator('#wbDrafts img');
       await page.waitForFunction(()=>document.querySelector('#wbDrafts img')?.naturalWidth>0);

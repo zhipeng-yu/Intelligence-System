@@ -456,8 +456,38 @@ test('live polls follow actual queue and tool events, slow down when idle and pr
   await flush();
   assert.equal(form.parent,null);
   assert.match(article.textContent, /150 Token · 150 点/);
-  assert.match(article.textContent, /已接收 · 更正/);
+  assert.match(article.textContent, /已接收更正/);
   assert.doesNotMatch(article.textContent,/核对日期/);
+});
+
+test('live commentary updates in place, thinking requires a public event and the answer follows real snapshots', async () => {
+  const { calls, tick, transcript } = page();
+  const article = transcript.lastChild, stage = article.lastChild;
+  const live = (revision, title, text, thinking=false) => ({
+    ...packet(revision,text,text ? '正在回答' : '正在处理'), queued:false, signals:[],
+    activity:{plan:[],agents:[],thinking,steps:[{title,agent:0,kind:'commentary',at:10,state:'update'}]}
+  });
+  calls[0].resolve(live(1,'先看图',''));
+  await flush();
+  const note = article.childNodes[0].childNodes[0];
+  assert.equal(note.textContent,'先看图');
+  assert.equal(stage.textContent,'正在处理');
+  tick(200);
+  calls[1].resolve(live(2,'先看图，再核对数据。','',true));
+  await flush();
+  assert.equal(article.childNodes[0].childNodes[0],note);
+  assert.equal(note.textContent,'先看图，再核对数据。');
+  assert.equal(stage.textContent,'正在思考');
+  assert.equal(stage.hidden,false);
+  tick(200);
+  calls[2].resolve(live(3,note.textContent,'**结果**'));
+  await flush();
+  assert.equal(article.childNodes[1].textContent,'结果');
+  assert.equal(stage.hidden,true);
+  tick(200);
+  calls[3].resolve({...thread,revision:3,queued:false});
+  await flush();
+  tick(500);
 });
 
 test('history logs open on demand and unchanged articles survive paging while edits rebuild their actions', () => {
@@ -474,7 +504,7 @@ test('history logs open on demand and unchanged articles survive paging while ed
   assert.equal(details.lastChild.childNodes.length, 0);
   details.open = true;
   details.ontoggle();
-  assert.equal(details.lastChild.childNodes.length, 65);
+  assert.equal(details.lastChild.childNodes.length, 64);
   assert.match(details.textContent, /工具63/);
   state.detail.messages = structuredClone(state.detail.messages);
   ui.renderDetail('sync');
@@ -514,7 +544,7 @@ test('a lost steer response can be retried once by nonce and reconciled by progr
   await flush();
   assert.equal(input.value,'');
   assert.equal(d.steer,undefined);
-  assert.match(transcript.textContent, /已接收 · 改成 42/);
+  assert.match(transcript.textContent, /已接收改成 42/);
   input.value = '下一项';
   await ui.sendSignal('stop');
   tick(120);
