@@ -370,7 +370,7 @@ class Rpc:
                 raise TaskError("原生会话在工作台外发生了变更，请新建聊天继续。")
 
     def run(self, tid, env, inputs, model, effort, baseline, usage, progress, observe,
-            agents, checkpoint):
+            agents, checkpoint, *, context=None):
         if usage.exhausted():
             raise TaskError(QUOTA)
         self.usage = usage
@@ -402,6 +402,7 @@ class Rpc:
                   {"type": "externalSandbox", "networkAccess": "enabled"})
         turn = self.call("turn/start", threadId=tid, input=inputs, model=model,
                          environments=[env], sandboxPolicy=policy, approvalPolicy="never",
+                         **({"additionalContext": context} if context else {}),
                          **({"effort": effort} if effort != "default" else {}))
         turn_id = identifier(turn["turn"]["id"])
         final, public, draft = None, None, ""

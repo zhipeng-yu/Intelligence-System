@@ -23,6 +23,7 @@ from .workbench_models import discover, exchange
 from .workbench_native_files import collect
 from .workbench_native_inputs import inputs
 from .workbench_native_images import image_access, remove_images, store_images
+from .workbench_work_mode import work_context
 from .workbench_workspace import restore, save_workspace, safe_info
 
 
@@ -478,7 +479,8 @@ class Native:
             with self.image_scope(tid, child):
                 initial = previous["total"] if previous else None if branch and branch[0]["position"] else 0
                 return rpc.run(tid, env, data, model, effort, initial,
-                               usage, progress, self.recorder(job), state["agents"], checkpoint)
+                               usage, progress, self.recorder(job), state["agents"], checkpoint,
+                               **({"context": work_context(self.cli)} if self.local else {}))
 
         with self.environment(root) as (child, connection):
             text, images, total = self.turn_rpc(task, cancelled, run, state)
