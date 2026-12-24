@@ -273,7 +273,7 @@ test('deletion, disable and lease expiry release holds without erasing worker-re
   assert.equal(sql.prepare('SELECT count(*) n FROM workbench_token_holds').get().n,0);
   assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });
-test('0026 preserves allowances, legacy usage, files and history at 1X and rejects live cutovers', async t => {
+test('0026 preserves allowances, legacy usage, files and history at 1× and rejects live cutovers', async t => {
   const { sql, request, heartbeat, send, finish, claim, balance, remove, list } = await setup(t,'0024');
   const migration = readFileSync(new URL('0026_workbench_points.sql',dir),'utf8');
   for (const [i,limit] of [presets.low,presets.medium,presets.high,0,7280001].entries()) {

@@ -33,5 +33,5 @@ test('reply label takes its model and effort from the submitted message', () => 
     state:{model:'other',effort:'low',status:{catalog:[{id:'gpt-6.3-astra',name:'GPT-6.3 Astra',multiplier:4}]}},
     bar:{append:el=>received.push(el.text)}, node:(_,text)=>({text}), workbenchEffortLabel:e=>e==='ultra'?'Ultra':'低'};
   runInNewContext(code,env);
-  assert.deepEqual(received,['GPT-6.3 Astra 1X · Ultra']);
+  assert.deepEqual(received,['GPT-6.3 Astra 1× · Ultra']);
 });
