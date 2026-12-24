@@ -1,4 +1,4 @@
-// Real Windows Codex App/Exec servers, a temporary home and a loopback Responses fixture.
+// Real Windows Codex App Server using its local environment and a loopback Responses fixture.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';

@@ -71,6 +71,24 @@ test('workbench names, declared MIME and actual bytes are independently checked'
   ]) assert.equal((await check(...args)).status, 400, args[0]);
 });
 
+test('media headers are recognized on direct files and inside ZIP', async () => {
+  for (const [ext, prefix, mime] of [
+    ['mp4','0000001866747970','video/mp4'], ['mov','0000001466747970','video/quicktime'],
+    ['m4a','0000002066747970','audio/mp4'], ['webm','1a45dfa3','video/webm'],
+    ['mp3','494433','audio/mpeg'], ['wav','524946463800000057415645','audio/wav'],
+    ['ogg','4f67675300','audio/ogg'], ['flac','664c6143','audio/flac']
+  ]) {
+    const header = Buffer.alloc(64);
+    header.write(prefix, 'hex');
+    const name = '样例.' + ext;
+    assert.equal((await check(name, header)).mime, mime);
+    assert.equal((await check(name, png)).status, 400);
+    assert.equal((await check(name, header.subarray(0, 4))).status, 400);
+    assert.equal((await check('media.zip', zip([[name, header]]))).mime, 'application/zip');
+    assert.equal((await check('media.zip', zip([[name, png]]))).status, 400);
+  }
+});
+
 test('workbench allows 5000 MiB and validates UTF-8 across every possible multi-byte split', () => {
   assert.equal(MAX_BYTES, 5242880000);
   for (const size of [MAX_BYTES, 50 * 1024 * 1024 + 1]) {

@@ -10,6 +10,7 @@ import threading
 import uuid
 
 from automation.workbench_execution import clean_environment
+from automation.workbench_current_login import CurrentLogin
 from automation.workbench_native_session import Native
 from automation.workbench_worker import Site, run, watch_input
 
@@ -94,7 +95,8 @@ for i,n in enumerate((18,24)):
 im.save(p/'班级.png')
 print('CHECKED',v)
 """
-        cmd = "@'\n" + script + "\n'@ | python -"
+        # Windows PowerShell 5 defaults to ASCII for native pipelines.
+        cmd = "$OutputEncoding = [Text.UTF8Encoding]::new($false)\n@'\n" + script + "\n'@ | python -X utf8 -"
         return code("text(await tools.exec_command(" + json.dumps({"cmd": cmd}) + "))")
     if "CHECKED" not in str(items[-1]["output"]):
         return answer("本地离线演练中未取得计算结果。")
@@ -115,7 +117,7 @@ def question(req):
                 '{label:"周二",description:"下午，在教学楼举行"}]}]}))')
 
 
-class Fixture(Native):
+class LoopbackProvider:
     def recorder(self, job):
         from .workbench_native_preview import recorder
         return self.observe or recorder(job)
@@ -126,25 +128,42 @@ class Fixture(Native):
         return True
 
     def launch(self, task):
-        args, _ = super().launch(task)
+        args, env = super().launch(task)
         settings = ['model_providers.fixture.name="fixture"', 'model_providers.fixture.wire_api="responses"',
                     'model_providers.fixture.requires_openai_auth=false', 'features.enable_request_compression=false',
                     'model_providers.fixture.request_max_retries=0', 'model_providers.fixture.stream_max_retries=0',
                     f'model_providers.fixture.base_url="http://127.0.0.1:{self.port}/v1"']
-        env = dict(clean_environment(task), CODEX_HOME=str(self.home), NO_PROXY="*",
-                   PATH=str(Path(os.environ["SystemRoot"]) / "System32"))
+        if self.local:
+            assert self.server_home != Path.home() / ".codex"
+            env["NO_PROXY"] = "127.0.0.1,localhost"
+        else:
+            env = dict(clean_environment(task), CODEX_HOME=str(self.home), NO_PROXY="*",
+                       PATH=str(Path(os.environ["SystemRoot"]) / "System32"))
         return args + [p for setting in settings for p in ("-c", setting)], env
 
 
+class Fixture(LoopbackProvider, Native):
+    pass
+
+
+class HostFixture(LoopbackProvider, CurrentLogin):
+    @property
+    def server_home(self):
+        return self.home.parent / "synthetic-account"
+
+
 @contextmanager
-def fixture(reply=sample, observe=None):
+def fixture(reply=sample, observe=None, *, local=False):
     with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1", 0), Responses) as server:
         server.reply = reply
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            executor = Fixture(observe=observe)
+            executor = HostFixture() if local else Fixture()
+            executor.observe = observe
             executor.port = server.server_port
             executor.home = Path(folder).resolve() / "native" / "codex"
+            if local:
+                executor.server_home.mkdir(parents=True)
             yield executor
         finally:
             server.shutdown()
@@ -153,5 +172,9 @@ def fixture(reply=sample, observe=None):
 if __name__ == "__main__":
     stop = threading.Event()
     threading.Thread(target=watch_input, args=(stop,), daemon=True).start()
-    with fixture(question if "--question" in sys.argv else sample) as executor:
+    reply = question if "--question" in sys.argv else sample
+    if "--batch" in sys.argv or "--delivery" in sys.argv:
+        from tests.workbench_bench.host_delivery import batch, delivery
+        reply = batch() if "--batch" in sys.argv else delivery
+    with fixture(reply, local=True) as executor:
         sys.exit(run(Site(sys.argv[1], os.environ.pop("WORKBENCH_WORKER_KEY"), True), executor, stop))

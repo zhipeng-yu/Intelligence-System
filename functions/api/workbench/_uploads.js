@@ -74,7 +74,7 @@ async function putPart(env, row, request) {
 // attachments. A single read-ahead window covers many neighbouring records.
 function remoteFile(bucket, row) {
   const size = row.size;
-  const window = row.mime.startsWith('image/') || row.mime === 'application/pdf'
+  const window = /^(image|audio|video)\//.test(row.mime) || row.mime === 'application/pdf'
     ? Math.min(size, 2048) : 4 * 1024 * 1024;
   let buffer, offset;
   async function read(start, length) {

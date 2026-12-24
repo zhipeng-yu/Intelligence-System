@@ -280,7 +280,9 @@ function launchDemo() {
   const signed = paid && process.argv.includes('--desktop-login');
   const args = paid ? ['tests.workbench_native_preview', origin, ...(signed ? ['--desktop-login'] : [])]
     : fixture ? ['tests.workbench_native_fixture', origin,
-    ...(process.argv.includes('--fixture-question') ? ['--question'] : [])] : [
+    ...(process.argv.includes('--fixture-question') ? ['--question'] : []),
+    ...(process.argv.includes('--fixture-batch') ? ['--batch'] : []),
+    ...(process.argv.includes('--fixture-delivery') ? ['--delivery'] : [])] : [
     'automation.workbench_worker', '--demo',
     '--base-url', origin, '--exit-on-stdin-close'
   ];
@@ -288,7 +290,9 @@ function launchDemo() {
     cwd: fileURLToPath(new URL('../', import.meta.url)), windowsHide: true,
     env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP,
       ...((paid || fixture) && { LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: process.env.USERPROFILE }),
-      ...(signed && { LEDU_DISABLE_MCP: process.env.LEDU_DISABLE_MCP }),
+      ...((signed || fixture) && { ProgramFiles: process.env.ProgramFiles,
+        'ProgramFiles(x86)': process.env['ProgramFiles(x86)'], APPDATA: process.env.APPDATA,
+        ComSpec: process.env.ComSpec, WINDIR: process.env.WINDIR }),
       ...(nativeMode && { LEDU_BENCH_EVENTS: process.env.LEDU_BENCH_EVENTS }),
       TMP: process.env.TMP, WORKBENCH_WORKER_KEY: env.WORKBENCH_WORKER_KEY },
     stdio: ['pipe', 'ignore', 'inherit']

@@ -1,4 +1,4 @@
-"""Discover the read-only Office and PDF skills packaged with the signed runtime."""
+"""Skill catalog for the legacy isolated Native executor only."""
 from pathlib import Path
 
 from .workbench_container import _runtime
@@ -10,7 +10,7 @@ from .workbench_execution import ExecutorOffline
 _NAMES = ("documents:documents", "pdf:pdf", "presentations:Presentations", "spreadsheets:Spreadsheets")
 
 
-def register(rpc, cli, root, *, allow_disabled=False):
+def register(rpc, cli, root):
     """Register and verify the factory catalog before starting or resuming a turn."""
     try:
         plugins = _runtime(cli).parent / "plugins/openai-primary-runtime/plugins"
@@ -26,7 +26,7 @@ def register(rpc, cli, root, *, allow_disabled=False):
         # instructions. No prompt injection, cache copies or plugin activation.
         rpc.call("skills/extraRoots/set", extraRoots=[str(p.parent) for p in expected.values()])
         listing, = rpc.call("skills/list", cwds=[str(root)], forceReload=True)["data"]
-        active = [s for s in listing["skills"] if not allow_disabled or s["enabled"] is not False]
+        active = listing["skills"]
         if Path(listing["cwd"]) != root or listing["errors"] or len(active) != len(expected):
             raise ExecutorOffline
         for item in active:

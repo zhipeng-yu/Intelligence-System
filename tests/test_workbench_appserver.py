@@ -360,7 +360,7 @@ class SignedServers(unittest.TestCase):
             seen.append(req["model"])
             return answer("fixed")
 
-        with fixture(respond) as executor:
+        with fixture(respond, local=True) as executor:
             chat = Chat(executor)
             executor.catalog.append(dict(id="gpt-6.3-astra", efforts=["medium"]))
             for i, model in enumerate(["gpt-6.2-sol", "gpt-6.3-astra", "gpt-6.2-sol"], 1):
@@ -391,7 +391,7 @@ class SignedServers(unittest.TestCase):
             time.sleep(.4)
             return answer("parent-public")
 
-        with fixture(reply) as e:
+        with fixture(reply, local=True) as e:
             chat = Chat(e)
             self.assertEqual(chat.submit("Use a subagent")["content"], "parent-public")
             self.assertTrue(child_done.is_set())

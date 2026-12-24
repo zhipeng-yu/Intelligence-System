@@ -639,7 +639,7 @@ print(json.dumps({'content':'ok', 'files':['test.txt']}))
             path = self.root / ("item." + ext)
             path.write_bytes(picture("blue", fmt))
             self.assertIn("123 × 78", files.inspect_file(path)[0])
-        for ext in execution.FORMATS.keys() - files.IMAGES.keys() - files.OFFICE.keys() - {"pdf", "zip"}:
+        for ext in execution.FORMATS.keys() - files.IMAGES.keys() - files.OFFICE.keys() - files.MEDIA - {"pdf", "zip"}:
             path = self.root / ("input." + ext)
             path.write_text('{"marker": 37}' if ext == "json" else "marker = 37", encoding="utf8")
             self.assertIn("marker", files.inspect_file(path)[0])

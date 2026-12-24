@@ -18,6 +18,7 @@ STAGES = {"commandExecution": "正在计算", "fileChange": "正在制作文件"
           "imageGeneration": "正在生成图片", "contextCompaction": "正在处理"}
 QUOTA = "本周额度不足，处理已停止。已上报的用量会计入本周。"
 ENVIRONMENT = "ledu"
+LOCAL = "local"
 PROBE_AFTER = 60
 PROBE_GRACE = 60
 PROBE_ID = "ledu-executor-health"
@@ -48,6 +49,7 @@ class Rpc:
         self.writing = threading.Lock()
         self.last_event = time.monotonic()
         self.probing = False
+        self.environment_id = ENVIRONMENT
         self.usage = None
         self.final_received = False
         self.failure = None
@@ -77,7 +79,7 @@ class Rpc:
             def check():
                 try:
                     self.send({"id": PROBE_ID, "method": "environment/status",
-                               "params": {"environmentId": ENVIRONMENT}})
+                               "params": {"environmentId": self.environment_id}})
                 except (OSError, ValueError, Cancelled):
                     pass
             self.probing = True
@@ -178,7 +180,7 @@ class Rpc:
         method = event.get("method")
         if method == "account/updated" and event["params"].get("authMode") is None:
             raise ExecutorOffline
-        if method == "thread/environment/disconnected" and event["params"].get("environmentId") == ENVIRONMENT:
+        if method == "thread/environment/disconnected" and event["params"].get("environmentId") == self.environment_id:
             raise ValueError
         if method == "model/rerouted":
             raise ValueError
@@ -243,16 +245,22 @@ class Rpc:
         return True
 
     def open(self, connection, root, home, provider, model, effort, previous, *, source=None):
-        self.call("environment/add", environmentId=ENVIRONMENT, **connection)
-        info = self.call("environment/info", environmentId=ENVIRONMENT)
-        uri = urlsplit(info["cwd"])
-        if (uri.scheme != "file" or uri.netloc or Path(unquote(uri.path).lstrip("/")) != root
-                or self.call("environment/status", environmentId=ENVIRONMENT)["status"] != "ready"):
+        local = connection is None
+        self.environment_id = LOCAL if local else ENVIRONMENT
+        if not local:
+            self.call("environment/add", environmentId=ENVIRONMENT, **connection)
+            info = self.call("environment/info", environmentId=ENVIRONMENT)
+            uri = urlsplit(info["cwd"])
+            if uri.scheme != "file" or uri.netloc or Path(unquote(uri.path).lstrip("/")) != root:
+                raise ExecutorOffline
+        if self.call("environment/status", environmentId=self.environment_id)["status"] != "ready":
             raise ExecutorOffline
-        env = {"environmentId": ENVIRONMENT, "cwd": str(root), "runtimeWorkspaceRoots": [str(root)]}
-        opts = dict(model=model, modelProvider=provider, useSearchMcp=False,
+        env = {"environmentId": self.environment_id, "cwd": str(root), "runtimeWorkspaceRoots": [str(root)]}
+        opts = dict(model=model, modelProvider=provider,
                     cwd=str(root), runtimeWorkspaceRoots=[str(root)],
-                    approvalPolicy="never", sandbox="read-only")
+                    approvalPolicy="never", sandbox="danger-full-access" if local else "read-only")
+        if not local:
+            opts["useSearchMcp"] = False
         if effort != "default":
             opts["config"] = {"model_reasoning_effort": effort}
         if previous:
@@ -268,20 +276,21 @@ class Rpc:
             result = self.call("thread/start", environments=[env], allowProviderModelFallback=False, **opts)
         thread = result["thread"]
         tid = identifier(thread["id"])
-        # On resume this build also lists its inactive local environment.
-        # No tool may run until turn/start replaces the whole selection with
-        # the single authenticated, externally isolated exec-server.
+        # A resumed rollout can still list the previous "ledu" environment.
+        # Rebind it to this lease's actual cwd before any turn can run.
+        expected = {"type": "dangerFullAccess"} if local else {"type": "readOnly", "networkAccess": False}
         if (thread["ephemeral"] is not False or result.get("isolatedDynamicTools")
                 or not Path(thread["path"].removeprefix("\\\\?\\")).is_relative_to(home / "sessions")
                 or thread["parentThreadId"] or thread["forkedFromId"]
                 or thread["status"]["type"] != "idle"
-                or result["instructionSources"] or result["approvalPolicy"] != "never"
-                or result["sandbox"] != {"type": "readOnly", "networkAccess": False}
+                or (not local and result["instructionSources"]) or result["approvalPolicy"] != "never"
+                or result["sandbox"] != expected
                 or result["modelProvider"] != provider or result["model"] != model
                 or effort != "default" and result["reasoningEffort"] != effort
                 or not previous and (thread["environments"] != [env] or thread["turns"])
-                or previous and (tid != previous["codex"] or not any(
-                    e["environmentId"] == ENVIRONMENT for e in thread["environments"]))):
+                or previous and tid != previous["codex"]
+                or previous and not local and not any(
+                    e["environmentId"] == ENVIRONMENT for e in thread["environments"])):
             raise ExecutorOffline
         if source:
             self.check_owner(thread, source, tid, previous)
@@ -334,11 +343,10 @@ class Rpc:
                 checkpoint()
 
         started = time.monotonic()
-        # This policy delegates to the already running LPAC. It is never used
-        # for a local thread, a disconnected executor or an inherited selection.
+        policy = ({"type": "dangerFullAccess"} if self.environment_id == LOCAL else
+                  {"type": "externalSandbox", "networkAccess": "enabled"})
         turn = self.call("turn/start", threadId=tid, input=inputs, model=model,
-                         environments=[env], sandboxPolicy={"type": "externalSandbox",
-                         "networkAccess": "enabled"}, approvalPolicy="never",
+                         environments=[env], sandboxPolicy=policy, approvalPolicy="never",
                          **({"effort": effort} if effort != "default" else {}))
         turn_id = identifier(turn["turn"]["id"])
         final, public, draft = None, None, ""

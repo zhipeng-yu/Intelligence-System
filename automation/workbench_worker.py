@@ -1186,7 +1186,7 @@ def main():
     mode.add_argument("--demo", action="store_true", help="只在本地回环地址处理合成测试材料")
     mode.add_argument("--desktop", action="store_true", help="仅连接乐读正式站，使用本机 Codex 临时对话")
     mode.add_argument("--native", action="store_true", help="乐读正式站专用，原生 Codex 隔离执行")
-    mode.add_argument("--native-current-login", action="store_true", help="乐读正式站原生隔离执行，沿用当前 Codex 登录")
+    mode.add_argument("--native-current-login", action="store_true", help="乐读正式站使用当前 Windows 用户和已登录的本机 Codex")
     mode.add_argument("--native-preview", action="store_true", help="仅本机合成站，使用原生 Codex，消耗真实额度")
     parser.add_argument("--once", action="store_true", help="最多处理一项任务后退出")
     parser.add_argument("--exit-on-stdin-close", action="store_true", help="预览服务关闭输入流后退出")

@@ -29,6 +29,8 @@ FORMATS = {
     "csv": "text/csv", "tsv": "text/tab-separated-values", "json": "application/json",
     "css": "text/css", "xml": "application/xml", "zip": "application/zip",
     "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp",
+    "mp4": "video/mp4", "mov": "video/quicktime", "webm": "video/webm",
+    "m4a": "audio/mp4", "mp3": "audio/mpeg", "wav": "audio/wav", "ogg": "audio/ogg", "flac": "audio/flac",
     "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -151,17 +153,18 @@ def clean_environment(root):
     return env
 
 
-def contain_windows_process(child):
-    # A job object enforces cleanup and a memory bound. It does NOT isolate
-    # filesystem reads, network access or account credentials.
+def contain_windows_process(child, *, limit_memory=True):
+    # Always stop the process tree with its lease. Only the auxiliary readers
+    # and legacy executors use the shared 1 GiB per-job limit.
     import win32api
     import win32con
     import win32job
     job = win32job.CreateJobObject(None, "LeduWorkbench-" + secrets.token_hex(16))
     limits = win32job.QueryInformationJobObject(job, win32job.JobObjectExtendedLimitInformation)
-    limits["BasicLimitInformation"]["LimitFlags"] |= (win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-                                                       | win32job.JOB_OBJECT_LIMIT_JOB_MEMORY)
-    limits["JobMemoryLimit"] = 1024 * 1024 * 1024
+    limits["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if limit_memory:
+        limits["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_JOB_MEMORY
+        limits["JobMemoryLimit"] = 1024 * 1024 * 1024
     win32job.SetInformationJobObject(job, win32job.JobObjectExtendedLimitInformation, limits)
     handle = win32api.OpenProcess(win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE, False, child.pid)
     try:

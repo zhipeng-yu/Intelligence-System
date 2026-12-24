@@ -65,7 +65,8 @@ class InstalledSkillTests(unittest.TestCase):
     def test_official_app_server_advertises_skills_and_exec_server_reads_originals(self):
         from automation.workbench_container import container
         from automation.workbench_desktop import installed_cli
-        from automation.workbench_native_session import bridge, check_home
+        from automation.workbench_bridge import bridge
+        from automation.workbench_native_session import check_home
         from automation.workbench_usage import Usage
         from tests.workbench_native_fixture import fixture, code, answer
         try:

@@ -1,0 +1,132 @@
+// Run with node tests/workbench_bench/host_delivery.mjs <temporary directory with playwright-core installed>.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+import { setTimeout as wait } from 'node:timers/promises';
+
+const dir = resolve(process.argv[2]);
+const { chromium } = createRequire(join(dir, 'package.json'))('playwright-core');
+async function run(mode, check) {
+  const preview = spawn(process.execPath, ['tests/preview-server.mjs', '--workbench-demo',
+    '--native-fixture', '--fixture-' + mode, '--exit-on-stdin-close'], {
+    cwd: new URL('../../', import.meta.url), windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'],
+    env: { ...process.env, LEDU_PREVIEW_PORT: '0' }
+  });
+  const closed = once(preview, 'close');
+  try {
+    const lines = createInterface({input: preview.stdout});
+    const [ready] = await once(lines, 'line', { signal: AbortSignal.timeout(15000) });
+    const origin = /http:\/\/127\.0\.0\.1:\d+$/.exec(ready)?.[0];
+    assert.ok(origin);
+    const headers = {Origin:origin};
+    async function api(path, body) {
+      const res = await fetch(origin + '/api/workbench/' + path,
+        {headers, body, method:body ? 'POST' : 'GET', signal:AbortSignal.timeout(10000)});
+      assert.equal(res.headers.get('X-Ledu-Test-Mode'), 'native-fixture');
+      assert.equal(res.status, body ? 202 : 200, path);
+      return res.json();
+    }
+    const until = Date.now() + 45000;
+    while (!(await api('status')).online) {
+      assert.ok(Date.now() < until && preview.exitCode === null);
+      await wait(250);
+    }
+    headers['X-Workbench-User'] = (await api('status')).user_id;
+    await check(origin,api);
+  } finally {
+    preview.stdin.end();
+    if (!await Promise.race([closed,wait(15000,null,{ref:false})])) preview.kill();
+    assert.deepEqual(await closed,[0,null]);
+  }
+}
+
+if (!process.argv.includes('--ui-only')) await run('batch', async (_, api) => {
+  const ids = await Promise.all(Array.from({length:8}, async (_, i) => {
+    const form = new FormData();
+    form.set('request_id',crypto.randomUUID());
+    form.set('content','合成并发任务 ' + i);
+    return (await api('messages',form)).thread_id;
+  }));
+  assert.equal(new Set(ids).size,8);
+  await Promise.all(ids.map(async id => {
+    const until = Date.now()+100000;
+    for (;;) {
+      const result = await api('threads/'+id);
+      if (result.thread.status !== 'processing') {
+        assert.equal(result.messages.at(-1).content,'八路执行通过');
+        return;
+      }
+      assert.ok(Date.now()<until);
+      await wait(500);
+    }
+  }));
+  const {quota} = await api('status');
+  assert.equal(quota.used,8*300);
+  assert.equal(quota.reserved,0);
+  console.log('8 concurrent App Servers, PS/CMD/Node/Python, 2400 points settled');
+});
+
+if (!process.argv.includes('--batch-only')) await run('delivery', async (origin, api) => {
+  const audio = spawnSync('python',['-B','-c',
+    "import pathlib,sys,scipy.io;sys.stdout.buffer.write((pathlib.Path(scipy.io.__file__).parent/'tests/data/test-44100Hz-le-1ch-4bytes.wav').read_bytes())"
+  ], {windowsHide:true});
+  assert.equal(audio.status,0);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  try {
+    for (const [width,height] of [[1440,900],[390,844]]) {
+      const mobile = width === 390;
+      const page = await browser.newPage({viewport:{width,height},hasTouch:mobile,isMobile:mobile});
+      const errors = [];
+      page.on('pageerror',e => errors.push(e.message));
+      page.on('console',msg => { if(msg.type()==='error') errors.push(msg.text().slice(0,100)); });
+      try {
+        await page.goto(origin);
+        await page.waitForSelector('#wbFiles[accept*=".txt"]',{state:'attached'});
+        await page.locator('#wbInput').fill('合成验收，请根据附件制作两班人数汇总。');
+        await page.locator('#wbFiles').setInputFiles([
+          {name:'counts.txt',mimeType:'text/plain',buffer:Buffer.from('18,24')},
+          {name:'original.wav',mimeType:'audio/wav',buffer:audio.stdout}
+        ]);
+        await page.locator('#wbDrafts .wb-file-name').nth(1).waitFor();
+        await page.locator('#wbSend').click();
+        const report = page.locator('a[download="report.docx"]').last();
+        await report.or(page.getByText(/固定回包未取得|未能交付|无法可靠打开/)).first().waitFor({timeout:85000});
+        assert.ok(await report.isVisible());
+        await page.screenshot({path:join(dir,width+'.png')});
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
+        for (const name of ['report.docx','totals.xlsx','class.pptx','handout.pdf','chart.mp4','sample.wav','media.zip','page.png']) {
+          const link = page.locator('a[download="'+name+'"]').last();
+          const [file] = await Promise.all([page.waitForEvent('download'),link.click()]);
+          assert.equal(file.suggestedFilename(),name);
+          await file.saveAs(join(dir,width+'-'+name));
+        }
+        const check = spawnSync('python',['-B','-X','utf8','-c',String.raw`import sys, docx, openpyxl, pptx, pymupdf, zipfile
+from PIL import Image
+p=sys.argv[1]
+assert docx.Document(p+'report.docx').paragraphs[1].text=='42'
+assert [c.value for c in openpyxl.load_workbook(p+'totals.xlsx').active[1]]==[18,24,'=SUM(A1:B1)']
+assert pptx.Presentation(p+'class.pptx').slides[0].shapes.title.text=='Total: 42'
+with pymupdf.open(p+'handout.pdf') as f: assert 'Total: 42' in f[0].get_text()
+with zipfile.ZipFile(p+'media.zip') as z:
+    assert b'ftyp' in z.read('chart.mp4')[:20] and b'44100 Hz' in z.read('audio.txt')
+    assert z.read('chart.mp4') == open(p+'chart.mp4','rb').read()
+Image.open(p+'page.png').verify()
+`,join(dir,width+'-')], {windowsHide:true, timeout:15000});
+        assert.equal(check.status,0,check.stderr?.toString());
+        assert.deepEqual(await readFile(join(dir,width+'-sample.wav')),audio.stdout);
+        assert.deepEqual(errors,[]);
+        console.log(width,height,'2 uploads, 8 downloads, contents, no page errors');
+      } catch(e) {
+        console.error((await page.locator('#workbenchView').innerText()).slice(-450),errors);
+        throw e;
+      } finally {await page.close();}
+    }
+    const {quota} = await api('status');
+    assert.equal(quota.used,900);
+    assert.equal(quota.reserved,0);
+  } finally {await browser.close();}
+});

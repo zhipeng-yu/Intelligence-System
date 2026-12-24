@@ -1,5 +1,5 @@
-// Windows only. Run node tests/workbench_bench/native_wallclock.mjs [--full|--wait] [--https].
-// Production Functions + Python worker + signed App/Exec servers. Only Responses,
+// Windows only. Run node tests/workbench_bench/native_wallclock.mjs [--full|--wait|--lease] [--https].
+// Production Functions + Python worker + signed local App Server. Only Responses,
 // accounts, R2 and D1 are local fixtures. No clock adjustment or production requests.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -16,8 +16,9 @@ import { onRequest } from '../../functions/api/workbench/[[path]].js';
 assert.equal(process.platform, 'win32');
 const full = process.argv[2] === '--full';
 const questionRun = process.argv[2] === '--wait';
+const leaseRun = process.argv[2] === '--lease';
 const https = process.argv.at(-1) === '--https';
-assert.deepEqual(process.argv.slice(2), [...(full ? ['--full'] : questionRun ? ['--wait'] : []),
+assert.deepEqual(process.argv.slice(2), [...(full ? ['--full'] : questionRun ? ['--wait'] : leaseRun ? ['--lease'] : []),
   ...(https ? ['--https'] : [])]);
 const steps = full ? 94 : 2;
 const long = full || questionRun;
@@ -118,7 +119,7 @@ try {
   for (;;) {
     await wait(750);
     assert.equal(worker.exitCode, null);
-    assert.ok(performance.now() - start < (long ? 2700000 : 180000), 'test watchdog');
+    assert.ok(performance.now() - start < (long ? 2700000 : leaseRun ? 300000 : 180000), 'test watchdog');
     const state = await teacher(progress);
     if (state.status !== 'processing') {
       log({ phase: state.status, renewals: renewals.length, lastTokens });
@@ -135,7 +136,7 @@ try {
         log({ phase: 'waiting', blocking: state.question.blocking });
         await teacher(progress, undefined, 1, 404);
       }
-      if (performance.now() - asked >= (questionRun ? 1865000 : 2000)) {
+      if (performance.now() - asked >= (questionRun ? 1865000 : leaseRun ? 125000 : 2000)) {
         const fields = { question_id: state.question.id, answers: ['周二'] };
         await teacher('questions/' + requestId, fields, 1, 404);
         await teacher('questions/' + requestId, fields);
@@ -202,6 +203,7 @@ try {
     assert.ok(renewals.some(t => t - started_ms > 1860000));
   }
   if (questionRun) assert.ok(answered - asked > 1860000);
+  if (leaseRun) assert.ok(answered - asked > 120000);
   log({ phase: 'verified', fixedResponses: true, duration, monotonicMs: Math.round(performance.now() - start),
     owners: 1, renewals: renewals.length, maxGap, questionMs: Math.round(answered - asked),
     commands: calls.length, commandMs, waits, tokens: quota.used, downloadedRows: lines.length, crossUser: 404 });

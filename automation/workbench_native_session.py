@@ -1,4 +1,4 @@
-"""Persistent Codex threads, persistent workspaces with fresh isolated execution, lease-scoped files."""
+"""Persistent Codex threads and workspaces, one App Server per live lease."""
 from __future__ import annotations
 
 import contextlib
@@ -14,8 +14,6 @@ import time
 import uuid
 
 from .workbench_appserver import MissingThread, Rpc, identifier, public_text
-from .workbench_bridge import bridge
-from .workbench_container import container
 from .workbench_desktop import WORKBENCH_DEFAULT, MODEL_ERROR, cli_environment, installed_cli
 from .workbench_execution import (
     Cancelled, ExecutorOffline, TaskError,
@@ -25,7 +23,6 @@ from .workbench_models import discover, exchange
 from .workbench_native_files import collect
 from .workbench_native_inputs import inputs
 from .workbench_native_images import image_access, remove_images, store_images
-from .workbench_official_skills import register
 from .workbench_workspace import restore, save_workspace, safe_info
 
 
@@ -95,6 +92,8 @@ class Native:
     uses_native = uses_history = uses_progress = uses_usage = True
     provider = "openai"
     source = None
+    local = False
+    contain = staticmethod(contain_windows_process)
 
     def __init__(self, *, observe=None):
         self.cli = installed_cli()
@@ -117,16 +116,34 @@ class Native:
     def server_home(self):
         return self.home
 
+    @contextlib.contextmanager
+    def environment(self, root):
+        if self.local:
+            # Local is built into the signed App Server. No extra exec-server,
+            # runtime installation, socket, proxy or filesystem grants.
+            yield None, None
+            return
+        from .workbench_bridge import bridge
+        from .workbench_container import container
+        with container(self.cli, root) as child, bridge(child) as connection:
+            yield child, connection
+
     def register(self, rpc, root):
-        register(rpc, self.cli, root)
+        if not self.local:
+            from .workbench_official_skills import register
+            register(rpc, self.cli, root)
 
     def guard(self, rpc, tid):
+        if self.local:
+            return
         status = rpc.call("mcpServerStatus/list", threadId=tid, detail="toolsAndAuthOnly")
         if status.get("nextCursor") or any(s.get("runtimeStatus") != "disabled" or s["tools"]
                                            for s in status["data"]):
             raise ValueError
 
     def image_scope(self, tid, child):
+        if self.local:
+            return contextlib.nullcontext()
         return image_access(self.home, tid, child)
 
     def recorder(self, job):
@@ -150,15 +167,14 @@ class Native:
                 return False
         with tempfile.TemporaryDirectory(prefix="job-", dir=root) as folder:
             task = Path(folder)
-            # Readiness is a real LPAC and exec-server handshake, no paid turn.
+            # Exercise the selected execution path without starting a turn.
             work = task / "work"
             work.mkdir()
-            with container(self.cli, work) as child, bridge(child) as connection:
+            with self.environment(work) as (_, connection):
                 def probe(rpc):
                     self.register(rpc, work)
                     if self.source:
-                        # Check the same account, tagged thread and MCP policy
-                        # as a real task before advertising readiness. No turn.
+                        # Check the same account and tagged thread as a real task.
                         self.authenticate(rpc)
                         tid, _ = rpc.open(connection, work, self.server_home, self.provider,
                                           *WORKBENCH_DEFAULT, None, source=self.thread_source(uuid.uuid4().hex * 2))
@@ -170,7 +186,7 @@ class Native:
                     rpc.call("environment/add", environmentId="ledu", **connection)
                     rpc.call("environment/info", environmentId="ledu")
                     return rpc.call("environment/status", environmentId="ledu")["status"] == "ready"
-                return (self.rpc(task, lambda: False, probe, 60 if self.source else 30)
+                return (self.rpc(task, lambda: False, probe, 120 if self.local else 60 if self.source else 30)
                         and helper(task, {"action": "check"}, lambda: False).get("ok") is True)
 
     def launch(self, task):
@@ -209,7 +225,7 @@ class Native:
                 rpc.finished.set()
 
         try:
-            reply = exchange(args, task, env, stop, timeout, handle, contain=contain_windows_process)
+            reply = exchange(args, task, env, stop, timeout, handle, contain=self.contain)
         except TimeoutError:
             if server and server.failure and not cancelled():
                 raise server.failure from None
@@ -226,7 +242,7 @@ class Native:
             task = Path(folder)
             self.rpc(task, cancelled, lambda rpc: self.authenticate(rpc, True), 45)
             args, env = self.launch(task)
-            rows = discover(args, task, env, cancelled, contain=contain_windows_process)
+            rows = discover(args, task, env, cancelled, contain=self.contain)
         model, effort = WORKBENCH_DEFAULT
         for row in rows:
             row["is_default"] = row["id"] == model and effort in row["efforts"]
@@ -347,6 +363,12 @@ class Native:
                 previous = None
 
         data = inputs(task, root, job, messages, history, bool(previous), cancelled)
+        if self.local:
+            # The web client receives attachments through the lease, whereas
+            # desktop links can point anywhere on the machine.
+            data.append({"type": "text", "text_elements": [], "text":
+                         "\n\n网页交付说明：如有成品，请在本轮工作目录保存一份，在最终答复中用 "
+                         "[下载文件名](相对路径) 逐一链接。"})
         state = dict(scope=job["native_scope"], thread_id=identifier(job["thread_id"]),
                      job_id=identifier(job["id"]), files=job["native_files"], total=0)
         directory = self.workspaces / state["scope"]
@@ -379,7 +401,7 @@ class Native:
                 return rpc.run(tid, env, data, model, effort, previous["total"] if previous else 0,
                                usage, progress, self.recorder(job), state["agents"], checkpoint)
 
-        with container(self.cli, root) as child, bridge(child) as connection:
+        with self.environment(root) as (child, connection):
             text, images, total = self.rpc(task, cancelled, run)
         # Writers are dead before any host-side path or file inspection.
         text, generated = store_images(root, text, images)

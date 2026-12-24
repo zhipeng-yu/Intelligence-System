@@ -4,7 +4,8 @@ Starts the production Ledu workbench supervisor for this Windows user.
 .DESCRIPTION
 Run .\automation\start-workbench.ps1 with no options to start now, or
 with -Install to add a shortcut for future sign-ins. Use -NativeCurrentLogin
-when starting or installing to select the native worker with current login.
+when starting or installing to run Codex locally as the signed-in Windows
+user, with that user's applications, network and Codex tools.
 An install changes future sign-ins only. -Status reports the installed mode
 and supervisor presence. The website's heartbeat determines availability.
 -Stop requests shutdown until the next start or sign-in. -Uninstall also

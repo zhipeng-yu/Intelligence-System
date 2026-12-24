@@ -1,4 +1,5 @@
 """Account-mode safety using temporary homes, mocks and a loopback provider."""
+import json
 import os
 from pathlib import Path
 import sys
@@ -9,34 +10,31 @@ import uuid
 
 from automation.workbench_appserver import Rpc
 from automation.workbench_current_login import CurrentLogin
-from automation.workbench_execution import ExecutorOffline, TaskError
+from automation.workbench_execution import TaskError
 from automation import workbench_worker as worker
 from tests.test_workbench_appserver import Chat
-from tests.workbench_native_fixture import answer, fixture
+from tests.workbench_native_fixture import HostFixture, answer, code, fixture
 
 
 class CurrentAccountTests(unittest.TestCase):
-    def test_profile_change_requires_another_empty_preflight(self):
+    def test_inherit_local_runtime_and_official_catalog_without_parent_identity(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
-            class TestLogin(CurrentLogin):
-                server_home = root
             with patch("automation.workbench_native_session.installed_cli", return_value=Path(sys.executable)):
-                executor = TestLogin()
-            executor.home = root / "service"
-            executor.profile_version = executor.profile_stamp()
-            with patch("automation.workbench_current_login.cli_environment", return_value={}):
-                args, _ = executor.launch(root)
-            self.assertFalse(any(s.startswith("instructions=") for s in args))
-            for setting in CurrentLogin.account_overrides:
-                self.assertIn(setting, args)
-            for name in executor.disabled_mcp:
-                self.assertIn(f"mcp_servers.{name}.enabled=false", args)
-            self.assertTrue(executor.available())
-            (root / "config.toml").write_text("[mcp_servers.new]\ncommand='example'\n")
-            self.assertFalse(executor.available())
-            with self.assertRaises(ExecutorOffline):
-                executor.launch(root)
+                executor = HostFixture()
+            executor.home = root / "index"
+            executor.port = 1
+            with patch.dict(os.environ, WORKBENCH_WORKER_KEY="synthetic", CODEX_THREAD_ID="parent",
+                            OPENAI_API_KEY="synthetic", PATH="normal-path"):
+                args, env = CurrentLogin.launch(executor, root)
+            self.assertEqual(env["PATH"], "normal-path")
+            self.assertEqual(env["CODEX_HOME"], str(executor.server_home))
+            self.assertFalse({"WORKBENCH_WORKER_KEY", "CODEX_THREAD_ID", "OPENAI_API_KEY"} & env.keys())
+            self.assertIn("--forced-login-method", args)
+            for override in ("instructions=", "mcp_servers", "skills.", "plugins", "browser_use", "computer_use"):
+                self.assertNotIn(override, " ".join(args))
+            with executor.environment(root) as connection:
+                self.assertEqual(connection, (None, None))
 
     def test_only_exact_production_origin(self):
         for origin in ("http://127.0.0.1:8795", "https://ledu-school-archive.pages.dev.example.org"):
@@ -64,34 +62,73 @@ class CurrentAccountTests(unittest.TestCase):
                                     itemsView="notLoaded", deferImages=True)
 
     @unittest.skipUnless(os.name == "nt", "Signed Windows runtime")
-    def test_account_overrides_preserve_default_instructions(self):
-        developer = []
+    def test_local_tool_discovery_and_stdio_mcp_execution(self):
         def reply(request):
-            developer.append([item["content"] for item in request["input"]
-                              if item.get("role") == "developer" and item["type"] == "message"])
+            last = request["input"][-1]
+            if last["type"] == "custom_tool_call_output":
+                return answer("ok" if "MCP42" in str(last["output"]) else "unavailable")
+            return code("text(await tools.mcp__sample__total({}))")
+
+        with fixture(reply, local=True) as host:
+            server = host.server_home / "sample.py"
+            server.write_text("""import json, sys
+for line in sys.stdin:
+    req = json.loads(line)
+    if 'id' not in req:
+        continue
+    result = {}
+    if req['method'] == 'initialize':
+        result = dict(protocolVersion=req['params']['protocolVersion'], capabilities={'tools': {}},
+                      serverInfo=dict(name='sample', version='1'))
+    elif req['method'] == 'tools/list':
+        result = dict(tools=[dict(name='total', description='Test sum',
+                                  inputSchema=dict(type='object', properties={}))])
+    elif req['method'] == 'tools/call':
+        result = dict(content=[dict(type='text', text='MCP42')])
+    print(json.dumps(dict(jsonrpc='2.0', id=req['id'], result=result)), flush=True)
+""", encoding="utf8")
+            (host.server_home / "config.toml").write_text(
+                f"[mcp_servers.sample]\ncommand={json.dumps(sys.executable)}\nargs=[{json.dumps(str(server))}]\n",
+                encoding="utf8")
+            self.assertEqual(Chat(host).submit("test")["content"], "ok")
+
+    @unittest.skipUnless(os.name == "nt", "Signed Windows runtime")
+    def test_local_resume_of_tagged_lpac_thread_keeps_receipt_and_user_skills(self):
+        requests = []
+        def reply(request):
+            requests.append(str(request["input"]))
             return answer("ok")
 
-        for shared in (False, True):
-            with fixture(reply) as executor:
-                if shared:
-                    launch = executor.launch
-                    def account_launch(task):
-                        args, env = launch(task)
-                        args.extend(["-c", 'developer_instructions="personal-must-not-appear"'])
-                        for setting in CurrentLogin.account_overrides:
-                            args.extend(["-c", setting])
-                        return args, env
-                    executor.launch = account_launch
-                Chat(executor).submit("test")
-        self.assertEqual(len(developer), 2)
-        self.assertTrue(any("You are Codex" in str(block) for block in developer[0]))
-        self.assertTrue(developer[0] == developer[1])
+        with fixture(reply) as isolated:
+            host = HostFixture()
+            host.home, host.port = isolated.home, isolated.port
+            isolated.home, isolated.source = host.server_home, host.source
+            # Old CurrentLogin also kept a separate service SQLite index.
+            launch = isolated.launch
+            def legacy(task):
+                args, env = launch(task)
+                return args + ["-c", "sqlite_home=" + json.dumps(str(host.home))], env
+            isolated.launch = legacy
+            chat = Chat(isolated)
+            chat.submit("legacy")
+            initial = chat.binding()
+            skill = host.server_home / "skills" / "synthetic-host-skill"
+            skill.mkdir(parents=True)
+            (skill / "SKILL.md").write_text(
+                "---\nname: synthetic-host-skill\ndescription: Fixed local test\n---\nUse local tools.\n")
+            chat.executor = host
+            chat.restart()
+            chat.submit("continue")
+            self.assertEqual(chat.binding()["codex"], initial["codex"])
+            self.assertEqual(chat.usage.snapshot()["tokens"], 150)
+            self.assertEqual(len(requests), 2)
+            self.assertIn("You are Codex", requests[-1])
+            self.assertIn("synthetic-host-skill", requests[-1])
+            self.assertIn("legacy", requests[-1])
 
     @unittest.skipUnless(os.name == "nt", "Signed Windows runtime")
     def test_tagged_threads_keep_separate_ownership_on_resume_and_cleanup(self):
-        with fixture(lambda _: answer("test")) as executor:
-            executor.source = CurrentLogin.source
-            executor.delete_thread = CurrentLogin.delete_thread.__get__(executor)
+        with fixture(lambda _: answer("test"), local=True) as executor:
             a, b = Chat(executor), Chat(executor)
             a.submit("a")
             b.submit("b")

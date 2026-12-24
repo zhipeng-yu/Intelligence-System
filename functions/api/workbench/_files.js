@@ -7,6 +7,14 @@ const types = {
   jpg: ['image/jpeg', 'image/jpg', 'image/pjpeg'],
   png: ['image/png', 'image/x-png'],
   webp: ['image/webp'],
+  mp4: ['video/mp4', 'video/x-m4v'],
+  mov: ['video/quicktime', 'video/mp4'],
+  webm: ['video/webm', 'audio/webm'],
+  m4a: ['audio/mp4', 'audio/x-m4a', 'audio/m4a'],
+  mp3: ['audio/mpeg', 'audio/mp3'],
+  wav: ['audio/wav', 'audio/x-wav', 'audio/wave', 'audio/vnd.wave'],
+  ogg: ['audio/ogg', 'application/ogg'],
+  flac: ['audio/flac', 'audio/x-flac'],
   pdf: ['application/pdf', 'application/x-pdf'],
   docx: ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
   xlsx: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
@@ -65,6 +73,22 @@ function signature(data, expected, offset = 0) {
 function validBinary(ext, size, head, tail) {
   const view = new DataView(head.buffer, head.byteOffset, head.length);
   switch (ext) {
+    case 'mp4':
+    case 'mov':
+    case 'm4a':
+      // ISO base media files share the same file-type box.
+      return size >= 24 && signature(head, [102, 116, 121, 112], 4) &&
+        view.getUint32(0) >= 16 && view.getUint32(0) <= size - 8;
+    case 'webm':
+      return size >= 32 && signature(head, [26, 69, 223, 163]);
+    case 'mp3':
+      return size >= 10 && (signature(head, [73, 68, 51]) || (head[0] === 255 && (head[1] & 224) === 224));
+    case 'wav':
+      return size >= 44 && signature(head, [82, 73, 70, 70]) && signature(head, [87, 65, 86, 69], 8);
+    case 'ogg':
+      return size >= 27 && signature(head, [79, 103, 103, 83, 0]);
+    case 'flac':
+      return size >= 42 && signature(head, [102, 76, 97, 67]);
     case 'jpg':
     case 'jpeg':
       return size >= 5 && signature(head, [255, 216, 255]) && signature(tail, [255, 217], tail.length - 2);

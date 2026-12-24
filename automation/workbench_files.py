@@ -19,6 +19,7 @@ from PIL import Image, ImageOps, features
 
 
 IMAGES = {"jpg": "JPEG", "jpeg": "JPEG", "png": "PNG", "webp": "WEBP"}
+MEDIA = {"mp4", "mov", "webm", "m4a", "mp3", "wav", "ogg", "flac"}
 OFFICE = {"docx": "word/document.xml", "xlsx": "xl/workbook.xml", "pptx": "ppt/presentation.xml"}
 MAX_EXPANDED = 100 * 1024 * 1024
 
@@ -155,6 +156,10 @@ def inspect_file(path, preview=True):
         return picture(path, ext, preview)
     if ext == "pdf":
         return document(path, preview)
+    if ext in MEDIA:
+        # Pages checks the container signature on both upload paths. Leave
+        # decoding to the local tools selected for the actual task.
+        return f"{ext.upper()} 媒体文件　{path.stat().st_size} 字节", None
     if ext in OFFICE or ext == "zip":
         if path.stat().st_size > MAX_EXPANDED + 4 * 1024 * 1024:
             raise ValueError

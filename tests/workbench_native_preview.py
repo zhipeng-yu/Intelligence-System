@@ -50,7 +50,6 @@ class SignedPreview(CurrentLogin):
     def __init__(self, port):
         super().__init__()
         self.home = self.home.parents[1] / "preview" / "signed" / str(port) / "codex"
-        self.disabled_mcp = tuple(os.environ["LEDU_DISABLE_MCP"].split(","))
 
 
 if __name__ == "__main__":

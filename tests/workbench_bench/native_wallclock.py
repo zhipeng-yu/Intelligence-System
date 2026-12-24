@@ -108,7 +108,7 @@ if __name__ == "__main__":
     site.metered = sys.argv[3] == "https"
     stop = threading.Event()
     threading.Thread(target=watch_input, args=(stop,), daemon=True).start()
-    with fixture(sequence(94 if sys.argv[2] == "full" else 2, site.metered)) as executor:
+    with fixture(sequence(94 if sys.argv[2] == "full" else 2, site.metered), local=True) as executor:
         if site.metered:
             from tests.workbench_native_preview import recorder
             executor.source = CurrentLogin.source
