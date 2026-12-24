@@ -115,7 +115,7 @@ if (!process.argv.includes('--batch-only')) await run('delivery', async (origin,
           await panel.getByText('关闭').click();
         }
         await page.getByRole('button',{name:'预览图片 page.png'}).last().click();
-        await page.locator('#imagePreviewDialog').waitFor();
+        await page.locator('#wbViewer .wb-picture img').waitFor();
         await page.keyboard.press('Escape');
         await page.locator('#wbTitle').click();
         await page.getByText('文件与版本',{exact:true}).click();
