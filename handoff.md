@@ -8,9 +8,9 @@
 
 ### 本机执行权限
 
-`NativeCurrentLogin` 通过官方 Codex App Server 的 `local` 环境执行，使用当前 Windows 登录用户、`dangerFullAccess` 和 `approvalPolicy=never`。任务可读写该用户能访问的文件，使用软件、网络、Skills 和已授权工具。工作目录及网页归属不能隔离宿主机权限。请勿在桌面端续写工作台线程，勿将手机号、凭据或会话写入日志和仓库。
+正式处理器按[架构硬性规则](AGENTS.md)使用当前 Windows 用户的本机权限。网页账号和工作目录不隔离宿主机权限。请勿在桌面端续写工作台线程，勿将手机号、凭据或会话写入日志和仓库。
 
-正式链路不依赖 LPAC、专用 curl、代理桥或四项技能目录。独立账号旧模式 `--native` 仍使用原隔离路径。升级 CLI 后先做空线程和固定回包验收。环境需 Windows 登录会话、Conda base、pywin32、PyMuPDF、Pillow、defusedxml 及已登录的官方 Codex。详见[本机验收记录](artifacts/workbench-host/report.md)。
+旧模式 `--native` 仍使用 LPAC。正式环境需 Windows 登录会话、Conda base、pywin32、PyMuPDF、Pillow、defusedxml 及已登录的官方 Codex。升级 CLI 后先做空线程和[固定回包验收](artifacts/workbench-host/report.md)。
 
 ### 运行与回退
 
