@@ -2,7 +2,7 @@
 
 ## 正式环境
 
-2026-12-24 [正式站](https://ledu-school-archive.pages.dev/) Pages `d1b53ad9` 对应 `1139cd7`。本次仅更新附件上传及 PDF 校验，处理器仍为 `ba51179`，D1 保持 29 项迁移。回退用 Pages `d00f48d6`，保留处理器及数据。[验收记录](artifacts/workbench-host/report.md)。
+2026-12-24 [正式站](https://ledu-school-archive.pages.dev/) Pages `3a55a877` 对应 `04c36ce`。侧边栏「最近」默认收起，展开后按更新时间排序。桌面和手机视口用合成账号复测展开、搜索、分页与归档。处理器为 `ba51179`，D1 保持 29 项迁移。回退用 Pages `d1b53ad9`，保留处理器及数据。[验收记录](artifacts/workbench-host/report.md)。
 
 ## 运行
 
