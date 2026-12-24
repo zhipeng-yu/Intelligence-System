@@ -498,6 +498,8 @@ class Site:
     def heartbeat(self, ready, catalog=None):
         data = {"ready": ready, "demo": self.demo}
         if ready:
+            if getattr(self, "branch", False):
+                data["branch"] = True
             if self.desktop or self.demo:
                 data["metered"] = True
                 data["points"] = True
@@ -960,6 +962,8 @@ def process(site, executor, root, job, lease):
         completed = False
         try:
             options = {}
+            if (job.get("branch") or job.get("branch_chat")) and not getattr(executor, "local", False):
+                raise TaskError("当前处理器不支持原生分支，原聊天已保留。")
             if getattr(executor, "uses_progress", False) is True:
                 if job.get("live") and getattr(executor, "local", False) is True:
                     from .workbench_activity import Activity
@@ -1190,6 +1194,7 @@ def run(site, executor, stop, once=False):
 def _run(site, executor, stop, once):
     if isinstance(site, Site) and getattr(executor, "local", False) is True and not once:
         site.office = threading.Event()
+    site.branch = getattr(executor, "local", False) is True and getattr(executor, "uses_native", False) is True
     parallel = not once and (executor.demo or getattr(executor, "uses_progress", False) is True)
     site.max_parallel = MAX_PARALLEL if parallel else 1
     with workspace(site) as root:

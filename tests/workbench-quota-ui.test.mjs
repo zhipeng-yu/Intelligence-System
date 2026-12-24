@@ -34,11 +34,11 @@ test('the weekly meter uses available points, keeps small balances visible and f
   assert.match(paused.notice, /暂停/);
 });
 
-test('zero balance blocks new chats, file sends, follow-ups and regeneration without changing the draft', () => {
-  const state = { id: '', status: { online: true, quota: { ...quota, remaining: 0 } } };
+test('zero balance blocks new chats, file sends, follow-ups and regeneration without changing the draft', async () => {
+  const state = { id: '', status: { branch:true, online: true, quota: { ...quota, remaining: 0 } } };
   const ui = { state, input: { value: '' }, draft: () => ({ text: '', files: [] }) };
-  runInNewContext(helpers + snippet('      function retryMessage()', '      function confirmDeletion('), ui);
-  ui.retryMessage();
+  runInNewContext(helpers + snippet('      async function branchMessage(', '      function confirmDeletion('), ui);
+  await ui.branchMessage({request_id:'previous'});
   assert.equal(ui.input.value, '');
   const draft = { text: '帮我做海报', files: [] };
   assert.equal(ui.workbenchCanSend(state, draft), false);

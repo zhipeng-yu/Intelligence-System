@@ -336,6 +336,8 @@ class Native:
                 try:
                     return self._execute(path, task, messages, *args)
                 except MissingThread:
+                    if job.get("branch") or job.get("branch_chat"):
+                        raise TaskError("未找到官方分支会话，无法继续。原聊天和网站记录已保留。") from None
                     # Only a confirmed missing rollout, before turn/start.
                     # Re-fetch the authoritative history under the same lease.
                     old = json.loads(path.read_bytes())
@@ -351,9 +353,36 @@ class Native:
     def turn_rpc(self, task, cancelled, run, state):
         return self.rpc(task, cancelled, run)
 
+    def branch_source(self, point, check):
+        error = "找不到与原聊天一致的官方会话或附件，无法创建分支。原聊天已保留。"
+        if not self.local or not self.source or point.get("missing"):
+            raise TaskError(error)
+        scope = point["scope"]
+        source = self.thread_source(scope)
+        path = self.states / (scope + ".json")
+        if not path.exists():
+            if point["position"] == 0 and point["status"] == "failed":
+                # Submission failed before a first turn existed. No prefix to inherit.
+                return None
+            raise TaskError(error)
+        parent = json.loads(path.read_bytes())
+        entry = {k: parent[k] for k in ("scope", "thread_id", "job_id", "files")}
+        if (entry["scope"] != scope or entry["thread_id"] != point["thread_id"]
+                or check(entry, workspace=True)["keep"] != [entry["job_id"]]):
+            raise TaskError(error)
+        if parent["job_id"] == point["prior"] and point["status"] == "failed" and parent["total"] > 0:
+            # A failed upload or admission may never have started a native turn.
+            point = dict(point, through_prior=True, turns=point["position"])
+        elif parent["job_id"] != point["head"]:
+            raise TaskError(error)
+        return dict(point, source=source), parent
+
     def _execute(self, path, task, messages, cancelled, model, effort, history, progress, usage, job, verify, check, poll_question, *, recovered=None):
         root = Path(tempfile.mkdtemp(dir=task, prefix="work-"))
         previous = json.loads(path.read_bytes()) if path.exists() else None
+        branch = self.branch_source(job["branch"], check) if job.get("branch") else None
+        if job.get("branch_chat") and not previous:
+            raise TaskError("找不到官方分支会话，无法继续。请从原聊天重新创建分支。")
         if previous:
             if previous["thread_id"] != job["thread_id"] or previous["scope"] != job["native_scope"]:
                 raise ValueError
@@ -364,6 +393,8 @@ class Native:
                     or previous["total"] <= 0
                     or check({k: previous[k] for k in ("scope", "thread_id", "job_id", "files")})["keep"]
                     != [previous["job_id"]]):
+                if job.get("branch_chat"):
+                    raise TaskError("官方分支与网站记录或附件不一致，无法继续。请从原聊天重新创建分支。")
                 # An interrupted thread must not be resumed. Independently
                 # verify its workspace against this owner's immutable files.
                 if self.local and previous.get("workspace") and previous["total"] == 0:
@@ -374,7 +405,7 @@ class Native:
                 path.unlink()
                 previous = None
 
-        data = inputs(task, root, job, messages, history, bool(previous), cancelled)
+        data = inputs(task, root, job, messages, history, bool(previous or branch), cancelled)
         if self.local:
             if job.get("project_instructions"):
                 data.append({"type": "text", "text_elements": [], "text":
@@ -387,6 +418,10 @@ class Native:
                          "视频可优先使用兼容网页播放的 H.264 MP4。若需展示浏览器操作，可把适合向本聊天公开且不含凭据的页面截图更新到 browser-preview.png。"})
         state = dict(scope=job["native_scope"], thread_id=identifier(job["thread_id"]),
                      job_id=identifier(job["id"]), files=job["native_files"], total=0)
+        if branch:
+            state["forked_from"] = identifier(branch[1]["codex"])
+        elif previous and previous.get("forked_from"):
+            state["forked_from"] = identifier(previous["forked_from"])
         directory = self.workspaces / state["scope"]
         directory.mkdir(exist_ok=True, mode=0o700)
         saved = directory / state["job_id"]
@@ -427,6 +462,7 @@ class Native:
             rpc.poll_question = poll_question
             self.register(rpc, root)
             tid, env = rpc.open(connection, root, self.server_home, self.provider, model, effort, previous,
+                                **({"branch": branch} if branch else {}),
                                 **({"source": self.thread_source(state["scope"])} if self.source else {}))
             self.guard(rpc, tid)
             state["codex"] = tid
@@ -440,7 +476,8 @@ class Native:
 
             checkpoint()
             with self.image_scope(tid, child):
-                return rpc.run(tid, env, data, model, effort, previous["total"] if previous else 0,
+                initial = previous["total"] if previous else None if branch and branch[0]["position"] else 0
+                return rpc.run(tid, env, data, model, effort, initial,
                                usage, progress, self.recorder(job), state["agents"], checkpoint)
 
         with self.environment(root) as (child, connection):

@@ -254,7 +254,40 @@ class Rpc:
                 raise ExecutorOffline
         return True
 
-    def open(self, connection, root, home, provider, model, effort, previous, *, source=None):
+    def fork_before(self, point, parent, source, opts):
+        """Resolve a website position only against the verified paginated source."""
+        try:
+            saved = identifier(parent["codex"])
+            info = self.call("thread/read", threadId=saved, includeTurns=False)["thread"]
+            self.check_owner(info, point["source"], saved, parent, deleting=parent["total"] == 0)
+            turns, cursor = [], None
+            while True:
+                page = self.call("thread/turns/list", threadId=saved, limit=100, sortDirection="asc",
+                                 itemsView="notLoaded", deferImages=True, cursor=cursor)
+                turns.extend(page["data"])
+                cursor = page.get("nextCursor")
+                if not cursor:
+                    break
+            position = point["position"]
+            through = point.get("through_prior")
+            valid_cut = position == len(turns) if through else 0 <= position < len(turns)
+            if (not turns or len(turns) != point["turns"] or not valid_cut
+                    or turns[-1]["id"] != parent["turn"]):
+                raise TaskError("官方会话与网站历史轮次不一致，无法定位原问题。原聊天已保留。")
+            cut = {"lastTurnId": parent["turn"]} if through else {"beforeTurnId": identifier(turns[position]["id"])}
+            result = self.call("thread/fork", threadId=saved, threadSource=source, excludeTurns=True,
+                               deferGoalContinuation=True, **cut, **opts)
+            tid = identifier(result["thread"]["id"])
+            tail = self.call("thread/turns/list", threadId=tid, limit=1, sortDirection="desc",
+                             itemsView="notLoaded", deferImages=True)["data"]
+            expected = [turns[position - 1]["id"]] if position else []
+            if tid == saved or [t["id"] for t in tail] != expected:
+                raise ValueError
+            return result
+        except (MissingThread, ValueError, KeyError, TypeError):
+            raise TaskError("未能从官方会话的指定轮次创建分支。原聊天已保留，请检查本机 Codex 会话和版本。") from None
+
+    def open(self, connection, root, home, provider, model, effort, previous, *, source=None, branch=None):
         local = connection is None
         self.environment_id = LOCAL if local else ENVIRONMENT
         if not local:
@@ -273,7 +306,12 @@ class Rpc:
             opts["useSearchMcp"] = False
         if effort != "default":
             opts["config"] = {"model_reasoning_effort": effort}
-        if previous:
+        forked_from = previous.get("forked_from") if previous else None
+        if branch:
+            point, parent = branch
+            forked_from = parent["codex"]
+            result = self.fork_before(point, parent, source, opts)
+        elif previous:
             if source:
                 saved = identifier(previous["codex"])
                 info = self.call("thread/read", threadId=saved, includeTurns=False)["thread"]
@@ -291,7 +329,7 @@ class Rpc:
         expected = {"type": "dangerFullAccess"} if local else {"type": "readOnly", "networkAccess": False}
         if (thread["ephemeral"] is not False or result.get("isolatedDynamicTools")
                 or not Path(thread["path"].removeprefix("\\\\?\\")).is_relative_to(home / "sessions")
-                or thread["parentThreadId"] or thread["forkedFromId"]
+                or thread["parentThreadId"] or thread["forkedFromId"] != forked_from
                 or thread["status"]["type"] != "idle"
                 or (not local and result["instructionSources"]) or result["approvalPolicy"] != "never"
                 or result["sandbox"] != expected
@@ -303,7 +341,7 @@ class Rpc:
                     e["environmentId"] == ENVIRONMENT for e in thread["environments"])):
             raise ExecutorOffline
         if source:
-            self.check_owner(thread, source, tid, previous)
+            self.check_owner(thread, source, tid, previous, forked_from=forked_from)
         if previous:
             self.call("thread/settings/update", threadId=tid, environments=[env])
             selected = self.call("thread/read", threadId=tid, includeTurns=False)["thread"]
@@ -311,11 +349,12 @@ class Rpc:
                 raise ExecutorOffline
         return tid, env
 
-    def check_owner(self, thread, source, tid, previous, *, deleting=False):
+    def check_owner(self, thread, source, tid, previous, *, deleting=False, forked_from=None):
         # A desktop user may have opened or continued a service thread.
         # Only resume the exact last turn acknowledged by this chat.
         if (thread.get("id") != tid or thread.get("threadSource") != source or thread.get("sessionId") != tid
-                or thread.get("parentThreadId") or thread.get("forkedFromId")
+                or thread.get("parentThreadId")
+                or thread.get("forkedFromId") != (previous.get("forked_from") if previous else forked_from)
                 or thread.get("historyMode") != "paginated"):
             raise ValueError
         if previous:
@@ -409,7 +448,7 @@ class Rpc:
                     if (done.get("error") or {}).get("codexErrorInfo") in ("unauthorized", "usageLimitExceeded"):
                         raise ExecutorOffline
                     raise ValueError
-                if totals[tid] <= baseline:
+                if baseline is None or totals[tid] <= baseline:
                     raise TaskError("本次未收到模型用量，暂时无法确认结果，请联系管理员。")
                 # The signed server may finish the parent before background
                 # work. Preserve every receipt, flag any interrupted totals.
@@ -422,6 +461,13 @@ class Rpc:
                 self.activity.event(method, data, None if main else sender)
             if method == "thread/tokenUsage/updated":
                 count = data["tokenUsage"]["total"]["totalTokens"]
+                if main and baseline is None:
+                    # A fork inherits the prefix's cumulative total. Its first
+                    # new official event identifies this request's own delta.
+                    last = data["tokenUsage"]["last"]["totalTokens"]
+                    if type(last) is not int or not 0 < last <= count:
+                        raise ValueError
+                    baseline = before[tid] = totals[tid] = count - last
                 if type(count) is not int or count < totals[sender] or count > (1 << 53) - 1:
                     raise ValueError
                 totals[sender] = count

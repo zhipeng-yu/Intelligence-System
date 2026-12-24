@@ -24,8 +24,9 @@ async function setup(t, questions = true) {
     if (!questions && file === '0024_workbench_questions.sql') continue;
     db.sql.exec(readFileSync(new URL(file, dir), 'utf8'));
   }
+  const deleted = [];
   Object.assign(env, { WORKBENCH_ENABLED: '1', WORKBENCH_WORKER_KEY: id(),
-    BUCKET: { async put() {}, async delete() {} } });
+    BUCKET: { async put() {}, async delete(keys) { deleted.push(...keys); } } });
   async function call(path, body, { user = 0, auth = path.startsWith('worker/'), method, status = 200 } = {}) {
     const headers = new Headers();
     if (auth) headers.set('X-Workbench-Key', env.WORKBENCH_WORKER_KEY);
@@ -44,7 +45,7 @@ async function setup(t, questions = true) {
     assert.equal(response.status, status, path + ' ' + (data.error || response.status));
     return data;
   }
-  await call('worker/heartbeat', { ready: true, demo: false, metered: true, points: true,
+  await call('worker/heartbeat', { ready: true, demo: false, metered: true, points: true, branch: true,
     catalog: [{id:'gpt-6.2-sol',name:'GPT-6.2 Sol',efforts:['medium'],default_effort:'medium',is_default:true}], parallel: 4, max_parallel: 8 });
   const send = (thread_id = '', attachment, user = 0) => call('messages',
     form({ thread_id, request_id: id(), content: '练习' }, attachment), { status: 202, user });
@@ -55,7 +56,7 @@ async function setup(t, questions = true) {
   }, attachment));
   const check = (entries, options) => call('worker/native-check', { entries }, options);
   const remove = path => call(path, null, { method: 'DELETE' });
-  return { db, call, send, claim, finish, check, remove };
+  return { db, call, send, claim, finish, check, remove, deleted };
 }
 
 test('idle claims are read-only, a waiting native claim picks up one new job and still expires lost leases', async t => {
@@ -90,6 +91,60 @@ test('authenticated detail reports queued work and expires a lost running lease 
   assert.equal(running.lease_until, undefined);
   db.sql.exec('UPDATE workbench_jobs SET lease_until=0');
   assert.equal((await call(path)).thread.status, 'failed');
+});
+
+test('branches copy an authorized prefix and exact question inputs without new charges for history', async t => {
+  const { db, call, send, claim, finish, remove, deleted } = await setup(t);
+  const first = await send('', '源文件');
+  const parent = await claim();
+  await finish(parent, '第一版');
+  const second = await send(first.thread_id, '本轮原件');
+  const source = await claim();
+  await finish(source, '第二版');
+  const third = await send(first.thread_id, '未来文件');
+  const head = await claim();
+  await finish(head);
+  const path = 'branches/' + second.request_id;
+  const data = {request_id: id(), model: 'gpt-6.2-sol', effort:'medium', content:'修改第二问'};
+  await call(path, data, {user:1, status:404});
+  await call(path, {...data,model:'unknown'}, {status:400});
+  const created = await call(path, data, {status:202});
+  assert.notEqual(created.thread_id, first.thread_id);
+  assert.deepEqual(await call(path, data), created);
+  const fork = await claim();
+  assert.equal(fork.branch.scope, parent.native_scope);
+  assert.equal(fork.branch.turns, 3);
+  assert.equal(fork.branch.position, 1);
+  assert.equal(fork.branch.head, head.id);
+  assert.equal(fork.native_files, 3);
+  assert.deepEqual(fork.messages.map(m => m.content), ['练习', '答复', data.content]);
+  const query = db.sql.prepare('SELECT object_key FROM workbench_files WHERE id=?');
+  const shared = fork.messages.map(m => query.get(m.files[0].id).object_key);
+  for (const [i, m] of fork.messages.entries()) {
+    const old = source.messages[i].files[0].id, copy = m.files[0].id;
+    assert.notEqual(old, copy);
+    assert.deepEqual(query.get(old), query.get(copy));
+  }
+  assert.equal(db.sql.prepare('SELECT count(*) n FROM workbench_token_holds').get().n,1);
+  await finish(fork);
+  assert.equal((await call('status')).quota.used, 4 * 17);
+  assert.equal((await call('threads/' + first.thread_id)).messages.at(-1).request_id, third.request_id);
+  await remove('threads/' + first.thread_id);
+  assert.equal(deleted.length, 2);
+  assert.ok(deleted.every(key => !shared.includes(key)));
+  assert.equal((await call('threads/' + created.thread_id)).messages.length,4);
+  assert.equal(db.sql.prepare('SELECT count(*) n FROM workbench_files').get().n,3);
+  await send(created.thread_id);
+  const follow = await claim();
+  assert.equal(follow.branch_chat, true);
+  assert.equal(follow.branch, undefined);
+  await finish(follow);
+  await remove('files/' + fork.messages[2].files[0].id);
+  assert.deepEqual(deleted.slice(2), shared.slice(2));
+  await call('branches/' + created.request_id, {request_id:id()}, {status:409});
+  await remove('threads/' + created.thread_id);
+  assert.deepEqual(deleted.slice(2).sort(), shared.sort());
+  assert.equal((await call('status')).quota.used, 5 * 17);
 });
 
 test('only native claims get opaque chat scopes and counts across paginated history', async t => {

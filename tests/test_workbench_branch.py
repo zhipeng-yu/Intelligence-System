@@ -1,0 +1,101 @@
+"""Fork real signed App Server threads with a temporary account and local replies."""
+import os
+import threading
+import unittest
+from unittest.mock import patch
+
+from automation.workbench_execution import Cancelled, TaskError
+from tests.test_workbench_appserver import Chat, uid
+from tests.workbench_native_fixture import answer, fixture, question
+
+
+def send(chat, text, **fields):
+    execute = chat.executor.execute
+
+    def dispatch(*args, job, **kwargs):
+        return execute(*args, job=dict(job, **fields), **kwargs)
+
+    with patch.object(chat.executor, "execute", dispatch):
+        chat.submit(text)
+    return chat.usage.snapshot()["tokens"]
+
+
+def point(source, position, status="completed"):
+    return dict(scope=source.scope, thread_id=source.thread,
+                head=source.rows[-1]["id"].rsplit("-", 1)[0],
+                position=position, turns=(len(source.rows) + 1) // 2, status=status,
+                prior=source.rows[2 * position - 2]["id"][:-5] if position else None)
+
+
+@unittest.skipUnless(os.name == "nt", "requires signed Windows App Server")
+class NativeBranch(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+
+        def reply(req):
+            questions = [p["text"].splitlines()[0] for m in req["input"] if m.get("role") == "user"
+                         for p in m["content"] if p.get("text", "").startswith("Q-")]
+            self.calls.append(questions)
+            return question(req) if questions[-1] == "Q-INTERRUPT" else answer("ok")
+
+        self.host = self.enterContext(fixture(reply, local=True, port=8933))
+        self.source = Chat(self.host)
+        self.source.submit("Q-ONE")
+
+    def test_fork_first_turn_and_prefix_once_with_independent_continuation(self):
+        source = self.source
+        source.submit("Q-TWO")
+        source.submit("Q-THREE")
+        parent = source.binding()
+        first = Chat(self.host)
+        self.assertEqual(send(first, "Q-FIRST", branch=point(source, 0)), 150)
+        self.assertEqual(self.calls[-1], ["Q-FIRST"])
+        edited = Chat(self.host)
+        edited.rows = source.rows[:2]
+        self.assertEqual(send(edited, "Q-EDIT", branch=point(source, 1)), 150)
+        self.assertEqual(self.calls[-1], ["Q-ONE", "Q-EDIT"])
+        self.assertEqual(edited.binding()["forked_from"], parent["codex"])
+        self.assertEqual(source.binding(), parent)
+        source.submit("Q-ORIGINAL")
+        self.assertEqual(self.calls[-1], ["Q-ONE", "Q-TWO", "Q-THREE", "Q-ORIGINAL"])
+        self.assertEqual(send(edited, "Q-FOLLOW", branch_chat=True), 150)
+        self.assertEqual(self.calls[-1], ["Q-ONE", "Q-EDIT", "Q-FOLLOW"])
+        for chat in (first, edited, source):
+            self.host.forget(chat.root, chat.binding(), lambda: False)
+
+    def test_missing_native_history_never_reconstructed_for_a_branch(self):
+        source = self.source
+        source.submit("Q-TWO")
+        parent = source.binding()
+        self.host.idle.close()
+        self.host.rpc(source.root, lambda: False, lambda rpc: rpc.call("thread/delete", threadId=parent["codex"]))
+        with self.assertRaisesRegex(TaskError, "官方会话"):
+            send(Chat(self.host), "Q-INVALID", branch=point(source, 1))
+        self.assertEqual(len(self.calls), 2)
+
+    def test_before_start_failure_keeps_through_last_successful_turn(self):
+        source = self.source
+        dest = Chat(self.host)
+        dest.rows = source.rows[:]
+        source.rows.append(dict(id=uid() + "-user"))
+        failed = point(source, 1, "failed")
+        with self.assertRaisesRegex(TaskError, "官方会话"):
+            send(Chat(self.host), "Q-INVALID", branch=dict(failed, prior=uid()))
+        self.assertEqual(send(dest, "Q-RETRY", branch=failed), 150)
+        self.assertEqual(self.calls, [["Q-ONE"], ["Q-ONE", "Q-RETRY"]])
+
+    def test_interrupted_native_turn_is_excluded_from_retry(self):
+        source = self.source
+        lost = threading.Event()
+
+        def poll(fields):
+            lost.set()
+            return {"answers": ["周二"]}
+
+        with self.assertRaises(Cancelled):
+            source.submit("Q-INTERRUPT", cancelled=lost.is_set, poll_question=poll)
+        self.assertEqual(source.binding()["total"], 0)
+        dest = Chat(self.host)
+        dest.rows = source.rows[:2]
+        self.assertEqual(send(dest, "Q-RETRY", branch=point(source, 1, "failed")), 150)
+        self.assertEqual(self.calls[-1], ["Q-ONE", "Q-RETRY"])

@@ -174,8 +174,8 @@ def fixture_home():
 
 
 @contextmanager
-def fixture(reply=sample, observe=None, *, local=False):
-    with fixture_home() as folder, ThreadingHTTPServer(("127.0.0.1", 0), Responses) as server:
+def fixture(reply=sample, observe=None, *, local=False, port=0):
+    with fixture_home() as folder, ThreadingHTTPServer(("127.0.0.1", port), Responses) as server:
         server.reply = reply
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
@@ -204,5 +204,8 @@ if __name__ == "__main__":
     if "--batch" in sys.argv or "--delivery" in sys.argv:
         from tests.workbench_bench.host_delivery import batch, delivery
         reply = batch() if "--batch" in sys.argv else delivery
-    with fixture(reply, local=True) as executor:
+    if "--branch" in sys.argv:
+        from tests.workbench_bench.branch import branch
+        reply = branch
+    with fixture(reply, local=True, port=8932 if "--branch" in sys.argv else 0) as executor:
         sys.exit(run(Site(sys.argv[1], os.environ.pop("WORKBENCH_WORKER_KEY"), True), executor, stop))

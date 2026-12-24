@@ -34,7 +34,6 @@ PDF_CONTEXT_PAGES = 2_000
 # Some books embed dozens of font subsets per page. MuPDF keeps resources
 # alive for the life of the document, even after shrinking its shared store.
 PDF_PAGES_PER_OPEN = 20
-RETRY_REQUEST = "请按上一条要求重新处理，沿用当时的附件。"
 IMAGE_TYPES = {"jpg": "JPEG", "jpeg": "JPEG", "png": "PNG", "webp": "WEBP"}
 OFFICE = {"docx": "word/document.xml", "pptx": "ppt/presentation.xml", "xlsx": "xl/workbook.xml"}
 
@@ -504,10 +503,8 @@ class Materials:
                 self.count(attachment["name"])
         request = ""
         if sum(item[3] == "pdf" for item in pending) == 1:
-            # A retry has no new attachments. Recover the teacher's page or
-            # book hint without changing the conversation or the file list.
             for message in reversed(messages):
-                if message["role"] == "user" and (message["files"] or message["content"] != RETRY_REQUEST):
+                if message["role"] == "user":
                     request = message["content"]
                     break
         # Standalone images and other files retain their original limits.

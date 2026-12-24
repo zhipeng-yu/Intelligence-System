@@ -347,6 +347,75 @@ async function accept({ request, env }, userId) {
   return json({ thread_id: threadId, request_id: requestId, status: 'processing' }, 202);
 }
 
+// The browser identifies one of its own questions. No official thread id,
+// turn id, R2 key or client-assembled history is accepted from the website.
+const copyId = `lower(hex(randomblob(4))||'-'||hex(randomblob(2))||'-4'||substr(hex(randomblob(2)),2)||
+  '-8'||substr(hex(randomblob(2)),2)||'-'||hex(randomblob(6)))`;
+
+async function branch({ request, env }, userId, source) {
+  const db = env.DB;
+  const data = await readBody(request, false, 121000);
+  const requestId = data.request_id;
+  if (!uuid(requestId) || ('content' in data && !validText(data.content, 20000))) return bad('请求编号或内容无效。');
+  const prior = await receipt(db, userId, requestId);
+  if (prior) return prior;
+  const available = await service(env);
+  if (!available.online) return offline();
+  if (!available.branch) return bad('当前处理器不支持原生分支，原聊天已保留。', 409);
+  const budget = await quota(env, userId);
+  if (!budget && !available.demo) return offline();
+  if (budget?.remaining === 0) return exhausted(budget);
+  const choice = resolveSelection(available, data.model ?? 'default', data.effort ?? 'default');
+  if (!choice) return invalidSelection();
+  const rate = Object.hasOwn(rates, choice.model) ? rates[choice.model] : available.demo ? SCALE : null;
+  if (!rate) return invalidSelection();
+  const old = await one(db, `SELECT j.id,j.thread_id,j.seq,j.content,j.input_removed,j.status,
+      EXISTS(SELECT 1 FROM workbench_files f WHERE f.job_id=j.id AND f.role='user') has_files
+      FROM workbench_jobs j WHERE j.user_id=?1 AND j.request_id=?2`, userId, source);
+  if (!old) return missing();
+  if (active(old.status)) return bad('这条消息仍在处理中。', 409);
+  if (old.input_removed) return bad('原附件已删除，无法完整重发。请新建聊天并重新添加。', 409);
+  const text = 'content' in data ? data.content.trim() : old.content;
+  if (!text && !old.has_files) return bad('请填写需求或添加附件。');
+  const thread = crypto.randomUUID(), job = crypto.randomUUID(), now = Date.now();
+  try {
+    await db.batch([
+      statement(db, `INSERT INTO workbench_threads(id,user_id,title,project_id)
+        SELECT ?1,t.user_id,'分支 · '||substr(t.title,1,75),t.project_id FROM workbench_threads t
+        JOIN workbench_jobs j ON t.id=j.thread_id AND j.user_id=t.user_id
+        WHERE j.id=?2 AND j.user_id=?3 AND j.input_removed=0 AND NOT EXISTS(
+          SELECT 1 FROM workbench_jobs a WHERE a.thread_id=t.id AND a.status IN ('queued','running'))`,
+        thread, old.id, userId),
+      statement(db, `INSERT INTO workbench_jobs(id,thread_id,user_id,request_id,content,created_ms,updated_ms,
+          status,reply,model,effort,point_rate,activity,receipt,feedback,copied_from,input_removed)
+        SELECT ${copyId},?1,user_id,${copyId},content,created_ms,updated_ms,status,reply,model,effort,point_rate,
+          activity,receipt,feedback,seq,input_removed FROM workbench_jobs
+        WHERE thread_id=?2 AND user_id=?3 AND seq<?4 ORDER BY seq`, thread, old.thread_id, userId, old.seq),
+      statement(db, `INSERT INTO workbench_signals(job_id,nonce,kind,message,outcome)
+        SELECT j.id,s.nonce,s.kind,s.message,s.outcome FROM workbench_jobs j
+        JOIN workbench_jobs o ON o.seq=j.copied_from JOIN workbench_signals s ON s.job_id=o.id
+        WHERE j.thread_id=?1 ORDER BY s.rowid`, thread),
+      statement(db, `INSERT INTO workbench_jobs(id,thread_id,user_id,request_id,content,created_ms,updated_ms,
+          status,model,effort,point_rate,branch_from)
+        VALUES(?1,?2,?3,?4,?5,?6,?6,'queued',?7,?8,?9,?10)`, job, thread, userId, requestId, text, now,
+        choice.model, choice.effort, rate, old.id),
+      statement(db, `INSERT INTO workbench_files(id,job_id,role,name,mime,size,object_key)
+        SELECT ${copyId},j.id,f.role,f.name,f.mime,f.size,f.object_key FROM workbench_jobs j
+        JOIN workbench_jobs o ON o.seq=coalesce(j.copied_from,?2) AND o.user_id=j.user_id
+        JOIN workbench_files f ON f.job_id=o.id WHERE j.thread_id=?1 AND (j.id<>?3 OR f.role='user')
+        ORDER BY f.rowid`, thread, old.seq, job)
+    ]);
+  } catch (error) {
+    const saved = await receipt(db, userId, requestId);
+    if (saved) return saved;
+    if (/model unavailable/.test(String(error))) return invalidSelection();
+    const balance = await quota(env, userId);
+    if (balance?.remaining === 0) return exhausted(balance);
+    return bad('未创建分支。请刷新原聊天，确认附件仍在且处理已结束。', 409);
+  }
+  return json({ thread_id: thread, request_id: requestId, status: 'processing' }, 202);
+}
+
 async function remove(env, userId, type, id) {
   const db = env.DB;
   if (type === 'threads') {
@@ -402,6 +471,7 @@ export async function teacher(context, user, parts) {
     return json(await one(db, `SELECT COUNT(*) FILTER (WHERE seq>read_seq AND status IN ('completed','failed')) AS unread,
       COUNT(*) FILTER (WHERE status IN ('queued','running')) AS pending FROM (${railTurn})`, userId));
   }
+  if (request.method === 'POST' && type === 'branches' && id) return branch(context, userId, id);
   if (request.method === 'POST' && type === 'signals' && id) return steer(db, userId, id, request);
   if (get && type === 'library' && !id) return library(db, userId, url);
   if (type === 'versions' && id) return version(db,userId,id,request);
