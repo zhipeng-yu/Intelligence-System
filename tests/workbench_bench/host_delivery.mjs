@@ -96,6 +96,9 @@ if (!process.argv.includes('--batch-only')) await run('delivery', async (origin,
         const report = page.locator('a[download="report.docx"]').last();
         await report.or(page.getByText(/固定回包未取得|未能交付|无法可靠打开/)).first().waitFor({timeout:85000});
         assert.ok(await report.isVisible());
+        // File cards can appear before the last characters of the streamed reply.
+        await page.getByText('媒体',{exact:true}).first().waitFor();
+        await page.mouse.move(1,1);
         await page.screenshot({path:join(dir,width+'.png')});
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
         for (const name of ['report.docx','totals.xlsx','class.pptx','handout.pdf','chart.mp4','sample.wav','media.zip','page.png']) {
