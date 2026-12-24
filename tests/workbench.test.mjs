@@ -89,6 +89,57 @@ test('workbench defaults offline, never authenticates worker via teacher or unre
   assert.equal((await call('status')).online,false);
 });
 
+test('Office print cache follows file ownership, renews leases and is cleaned up on source deletion', async t => {
+  const {env, db, call, request, submit, claim, reply, heartbeat, objects, count} = await setup(t);
+  db.sql.exec(readFileSync(new URL('../migrations/0030_workbench_office.sql', import.meta.url), 'utf8'));
+  await submit({files:[textFile('synthetic source')]});
+  const task = await claim();
+  await reply(task);
+  const file = task.messages[0].files[0].id;
+  db.sql.prepare("UPDATE workbench_files SET name='测试.docx' WHERE id=?").run(file);
+  const preview = 'files/'+file+'/preview', data = {};
+  await call(preview, {data,user:1},404);
+  await call(preview, {data,user:null},401);
+  await call(preview, {data,headers:{'X-Workbench-User':'u1'}},403);
+  assert.equal(count('previews'),0);
+  for (let i=0;i<2;i++) assert.deepEqual(await call(preview,{data}),{status:'queued',pages:0});
+  const claimPrint = async () => (await call('worker/office/claim',{data,worker:true})).job;
+  await call('worker/office/claim',{data},401);
+  assert.equal((await call('worker/heartbeat',{worker:true,data:{ready:true,demo:true,office:true}})).preview,true);
+  const first = await claimPrint();
+  assert.equal(first.id,file);
+  assert.equal(await claimPrint(),null);
+  db.sql.exec('UPDATE workbench_previews SET lease_until=0');
+  const second = await claimPrint();
+  const headers = {'X-Job-Id':file,'X-Job-Lease':second.lease};
+  const options = {worker:true,headers};
+  await call('worker/office/renew',{worker:true,data,headers:{...headers,'X-Job-Lease':first.lease}},409);
+  await call('worker/office/renew',{...options,data});
+  assert.equal(await (await request('worker/office/source',options)).text(),'synthetic source');
+  const png = Uint8Array.of(137,80,78,71,13,10,26,10);
+  for(let i=0;i<2;i++) {
+    const saved = await onRequest({env,request:new Request('http://localhost/api/workbench/worker/office/page/1',
+      {method:'PUT',headers:{...headers,'X-Workbench-Key':env.WORKBENCH_WORKER_KEY},body:png})});
+    assert.equal(saved.status,200);
+  }
+  await call(preview+'/1',{},404);
+  await call('worker/office/finish',{...options,data:{pages:2}},409);
+  await call('worker/office/finish',{...options,data:{pages:1}});
+  await call('worker/office/renew',{...options,data},409);
+  await heartbeat(false);
+  assert.deepEqual(await call(preview,{data}),{status:'completed',pages:1});
+  assert.deepEqual(new Uint8Array(await (await request(preview+'/1')).arrayBuffer()),png);
+  await call(preview+'/1',{user:1},404);
+  await call(preview+'/1',{user:null},401);
+  assert.equal(count('jobs'),1);
+  await call('files/'+file,{method:'DELETE'});
+  await call(preview+'/1',{},404);
+  await heartbeat(true);
+  assert.equal(count('preview_pages'),0);
+  assert.equal(count('previews'),0);
+  assert.equal(objects.size,0);
+});
+
 test('two teachers submit same name, private file links, isolated results and reusable conversation', async t => {
   const { call, request, submit, claim, reply, read, objects } = await setup(t);
   const a = await submit({files:[textFile('甲')]});

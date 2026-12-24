@@ -1,6 +1,7 @@
 import { json } from '../../_shared.js';
 import { EXTENSIONS } from './_files.js';
 import { upload } from './_uploads.js';
+import { officePreview } from './_office.js';
 import { rates, SCALE } from './_pricing.js';
 import { exhausted, quota } from './_quota.js';
 import { recentSignals, steer } from './_live.js';
@@ -299,6 +300,8 @@ export async function teacher(context, user, parts) {
   const url = new URL(request.url);
   const get = request.method === 'GET';
   const poll = get && type === 'threads' && parts.length === 3 && parts[2] === 'progress';
+  if (type === 'files' && uuid(id) && parts[2] === 'preview' && parts.length <= 4)
+    return officePreview(context, userId, parts);
   if ((parts.length > 2 && !poll) || (parts.length >= 2 && !uuid(id))) return missing();
   if (get && type === 'status' && !id) {
     const [availability, balance] = await Promise.all([service(env), quota(env, userId)]);

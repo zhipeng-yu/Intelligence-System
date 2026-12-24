@@ -1,4 +1,4 @@
-// Windows only. Run node tests/workbench_bench/native_wallclock.mjs [--full|--wait|--lease] [--https].
+// Windows only. Run node tests/workbench_bench/native_wallclock.mjs [--full|--wait|--lease|--extended] [--https].
 // Production Functions + Python worker + signed local App Server. Only Responses,
 // accounts, R2 and D1 are local fixtures. No clock adjustment or production requests.
 import assert from 'node:assert/strict';
@@ -16,11 +16,12 @@ import { onRequest } from '../../functions/api/workbench/[[path]].js';
 assert.equal(process.platform, 'win32');
 const full = process.argv[2] === '--full';
 const questionRun = process.argv[2] === '--wait';
-const leaseRun = process.argv[2] === '--lease';
+const extended = process.argv[2] === '--extended';
+const leaseRun = process.argv[2] === '--lease' || extended;
 const https = process.argv.at(-1) === '--https';
-assert.deepEqual(process.argv.slice(2), [...(full ? ['--full'] : questionRun ? ['--wait'] : leaseRun ? ['--lease'] : []),
+assert.deepEqual(process.argv.slice(2), [...(full ? ['--full'] : questionRun ? ['--wait'] : extended ? ['--extended'] : leaseRun ? ['--lease'] : []),
   ...(https ? ['--https'] : [])]);
-const steps = full ? 94 : 2;
+const steps = full ? 94 : extended ? 24 : 2;
 const long = full || questionRun;
 const { env, db } = await fixture({ after() {} }, false, false);
 const migrations = new URL('../../migrations/', import.meta.url);
@@ -70,7 +71,7 @@ origin = 'http://127.0.0.1:' + server.address().port;
 const { SystemRoot, USERPROFILE, LOCALAPPDATA, PATH } = process.env;
 const requestId = crypto.randomUUID();
 const worker = spawn('python', ['-B', '-X', 'utf8', '-m', 'tests.workbench_bench.native_wallclock',
-  origin, full ? 'full' : 'short', https ? 'https' : 'offline'], {
+  origin, full ? 'full' : extended ? 'extended' : 'short', https ? 'https' : 'offline'], {
   windowsHide: true, cwd: new URL('../../', import.meta.url), stdio: ['pipe', 'ignore', 'inherit'],
   env: { SystemRoot, USERPROFILE, LOCALAPPDATA, PATH, TEMP: dir, TMP: dir,
     WORKBENCH_WORKER_KEY: env.WORKBENCH_WORKER_KEY, LEDU_BENCH_EVENTS: events, TEST_REQUEST: requestId }
@@ -119,7 +120,7 @@ try {
   for (;;) {
     await wait(750);
     assert.equal(worker.exitCode, null);
-    assert.ok(performance.now() - start < (long ? 2700000 : leaseRun ? 300000 : 180000), 'test watchdog');
+    assert.ok(performance.now() - start < (long ? 2700000 : extended ? 1200000 : leaseRun ? 300000 : 180000), 'test watchdog');
     const state = await teacher(progress);
     if (state.status !== 'processing') {
       log({ phase: state.status, renewals: renewals.length, lastTokens });

@@ -1,5 +1,6 @@
 import { json, randomToken, sameSecret, sha256Hex } from '../../_shared.js';
 import { upload } from './_uploads.js';
+import { hasPreview, officeWorker } from './_office.js';
 import { rates } from './_pricing.js';
 import { pointBudget, recordUsage } from './_quota.js';
 import { activity, confirm, signals } from './_live.js';
@@ -84,7 +85,8 @@ async function heartbeat(env, body, demo) {
   if (!saved.meta.changes) return bad('执行模式与存储不匹配。', 403);
   await cleanup(env);
   await statement(db, 'DELETE FROM workbench_deleted_requests WHERE deleted_ms<?1', now - 86400000).run();
-  return json({ ok: true, parallel: capacity });
+  const preview = body.office && body.ready && await hasPreview(db).catch(() => false);
+  return json({ ok: true, parallel: capacity, ...(preview && { preview: true }) });
 }
 
 // Files are immutable and a chat can have only one unfinished job. Counting
@@ -291,6 +293,7 @@ export async function worker(context, parts) {
   const demo = env.WORKBENCH_DEMO === '1';
   if (!env.BUCKET || (!demo && env.WORKBENCH_ENABLED !== '1')) return offline();
   const [type, id] = parts;
+  if (type === 'office') return officeWorker(context, parts);
   if (type === 'uploads' && (parts.length === 1 || (parts.length === 2 && uuid(id)))) {
     const [jobId, hash] = await identity(request.headers.get('X-Job-Id'), request.headers.get('X-Job-Lease'));
     const row = await one(env.DB, `SELECT user_id FROM workbench_jobs WHERE ${current}`, jobId, hash, Date.now());

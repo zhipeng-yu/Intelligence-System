@@ -317,6 +317,7 @@ class Site:
         self.origin = None if demo else _SecureOrigin(self.host, self.port)
         self.pool = []
         self.pool_lock = threading.Lock()
+        self.office = None
         self.closed = False
 
     def _tunnel(self, proxy, budget):
@@ -505,7 +506,11 @@ class Site:
             data["parallel"] = min(self.max_parallel, 4)
             if self.max_parallel > 4:
                 data["max_parallel"] = self.max_parallel
+        if self.office is not None and ready:
+            data["office"] = True
         reply = self.post("heartbeat", data)
+        if self.office is not None and reply.get("preview"):
+            self.office.set()
         if ready:
             # Request eight only after Pages confirms it. Rollbacks to four
             # or legacy two-slot deployments take effect on the next heartbeat.
@@ -542,7 +547,7 @@ class Site:
             if offset:
                 headers["Range"] = f"bytes={offset}-"
             try:
-                self.request("files/" + item["id"], None, headers, method="GET",
+                self.request("office/source" if getattr(lease, "office", False) else "files/" + item["id"], None, headers, method="GET",
                              transfer=(item, target, offset, cancelled))
                 if attempt > 1:
                     lease.event("download-resumed", attempt=attempt)
@@ -1173,6 +1178,8 @@ def run(site, executor, stop, once=False):
 
 
 def _run(site, executor, stop, once):
+    if isinstance(site, Site) and getattr(executor, "local", False) is True and not once:
+        site.office = threading.Event()
     parallel = not once and (executor.demo or getattr(executor, "uses_progress", False) is True)
     site.max_parallel = MAX_PARALLEL if parallel else 1
     with workspace(site) as root:
@@ -1197,6 +1204,9 @@ def _run(site, executor, stop, once):
                     return 1
         draining = threading.Event()
         watchers = [threading.Thread(target=monitor, args=(site, executor, stop, draining), daemon=True)]
+        if isinstance(site, Site) and site.office is not None:
+            from .workbench_print_preview import watch_office
+            watchers.append(threading.Thread(target=watch_office, args=(site, stop, draining, Lease), daemon=True))
         if not executor.demo and not once:
             watchers.append(threading.Thread(target=watch_catalog, args=(executor, root, stop, draining), daemon=True))
         if getattr(executor, "uses_native", False) is True and not once:
