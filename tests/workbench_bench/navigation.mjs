@@ -158,7 +158,7 @@ for (const [width,height] of [[1440,900],[390,844]]) test('navigation at ' + wid
   await page.screenshot({path:join(dir,'search-' + width + '.png'),animations:'disabled'});
   assert.equal(await loc('#wbThreads .wb-thread').count(),1);
   await page.getByRole('button',{name:'文件与版本 · 项目资料源'}).click();
-  await loc('#wbLibrary').getByText('加入草稿').click();
+  await loc('#wbLibrary').getByRole('button',{name:'加入草稿',exact:true}).click();
   await loc('#wbDrafts').getByText('资料清单.txt').waitFor();
   assert.equal(await loc('#wbInput').inputValue(),'长对话中的草稿');
   await page.keyboard.press('Control+k');
@@ -193,7 +193,7 @@ for (const [width,height] of [[1440,900],[390,844]]) test('navigation at ' + wid
   await loc('#wbTitle').click();
   await loc('#wbMenuItems').getByText('项目说明与文件').click();
   assert.equal(await page.getByRole('textbox',{name:'项目说明'}).inputValue(),'合成项目说明');
-  await loc('#wbLibrary').getByText('加入草稿').click();
+  await loc('#wbLibrary').getByRole('button',{name:'加入草稿',exact:true}).click();
   await loc('#wbDrafts').getByText('资料清单.txt').waitFor();
   await loc(mobile ? '#wbMobileNew' : '#wbNew').click();
   assert.equal(await loc('#wbDrafts .wb-file').count(),0);
