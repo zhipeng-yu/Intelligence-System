@@ -16,7 +16,7 @@ Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\ff7b6fa"
 - 立即启动用 `-NativeCurrentLogin`，登录自启用 `-Install -NativeCurrentLogin`，停机用 `-Stop`。无参数是旧 Desktop，`--native` 是旧 LPAC。升级 CLI 先验证空线程和固定回包。
 - 每 5 秒心跳，失联 20 秒停收。租约 90 秒，每 20 秒续租，75 秒未确认自行停止。静默约 60 秒探测，约 60 秒仍无响应则中断。追问占一个名额。按账号和聊天保存工作目录，每轮更新 `in`。可复用的 App Server 卸载线程后空闲保留 180 秒。
 - 轮内文字和停止分别走 `turn/steer`、`turn/interrupt`。先查原聊天的回执，结果不明勿重派。工具摘要不含命令参数和原始输出。浏览器仅展示任务主动写出的 `browser-preview.png`。项目说明在领取时读取。
-- 推送与发布分别授权。切换前、旧版停机后、新版启动前检查排队、运行和 `workbench_token_holds` 均为零。从核准提交提取首页、路由和 Functions，保留绑定。旧目录 `-Uninstall` 后从新目录安装并启动。核对唯一进程、自启、连续心跳、在线、非演示、8 路和 9 模型。回退到 Pages `6fefd012`、处理器 `fc68fd0` 时保留迁移和数据，新版持续目录须按绑定的 workspace 路径处理，旧程序按 job_id 查找，不能直接复用。
+- 推送与发布分别授权。切换前、旧版停机后、新版启动前检查排队、运行和 `workbench_token_holds` 均为零。从核准提交提取 `index.html`、`workbench-katex-0.19.1.min.js`、`_routes.json` 和 Functions，保留绑定。旧目录 `-Uninstall` 后从新目录安装并启动。核对唯一进程、自启、连续心跳、在线、非演示、8 路和 9 模型。保留上一版 Pages、处理器、数据和工作目录用于回退。
 
 ## 积分
 
