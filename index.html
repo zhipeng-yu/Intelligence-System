@@ -515,7 +515,20 @@
       .login-card { padding: 28px; }
     }
     /* AI 工作台 uses the existing navigation rail for conversation history. */
-    #appShell.workbench-active { min-height: 0; height: 100dvh; grid-template-rows: minmax(0,1fr); background: var(--white); }
+    .workbench-active, dialog[id^="wb"] {
+      --wb-surface: #fff; --wb-rail: #f9f9f9; --wb-ink: #202123; --wb-muted: #676767;
+      --wb-soft: #f4f4f4; --wb-hover: #ebebeb; --wb-line: #e5e5e5; --wb-pop: #fff;
+      --ink: var(--wb-ink); --ink-soft: var(--wb-muted); --line: var(--wb-line);
+      --paper: var(--wb-soft); --white: var(--wb-surface); --paper-deep: var(--wb-hover);
+      color: var(--wb-ink);
+    }
+    [data-wb-dark] :is(.workbench-active, dialog[id^="wb"]) {
+      color-scheme: dark;
+      --wb-surface: #212121; --wb-rail: #181818; --wb-ink: #ececec; --wb-muted: #b4b4b4;
+      --wb-soft: #303030; --wb-hover: #3b3b3b; --wb-line: #454545; --wb-pop: #2f2f2f;
+      --red-dark: #ffafa7; --tint: #432926; --yellow: #82bfff;
+    }
+    #appShell.workbench-active { min-height: 0; height: var(--wb-height,100dvh); grid-template-rows: minmax(0,1fr); background: var(--wb-surface); }
     .workbench-active main { padding: 0; max-width: none; min-height: 0; }
     .workbench-active :is(.topbar,.footer,.side-note,.side-label) { display: none; }
     .workbench-active .sidebar { min-height: 0; height: auto; padding: 20px 14px 14px; background: #f3f3f5; overflow-y: auto; }
@@ -609,6 +622,9 @@
     #wbDrawer .wb-rail-action { width: 36px; }
     #wbSidebarMenu { position: fixed; width: min(206px,calc(100vw - 20px)); inset: auto; margin: 0; padding: 5px; border-radius: 14px; border-color: #e1e4e8; box-shadow: 0 5px 25px #101d3021; }
     #wbSidebarMenu::backdrop { background: transparent; }
+    #wbSidebarMenu:not(:has(#wbLogout:not([hidden]))) .wb-theme { display: none; }
+    .wb-theme { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px 10px 12px; margin-bottom: 3px; border-bottom: 1px solid var(--wb-line); font-size: 14px; }
+    #wbTheme { border: 0; border-radius: 7px; padding: 4px; color: inherit; background: var(--wb-soft); }
     #wbSidebarMenu button { display: block; width: 100%; padding: 8px 12px; color: #303438; font-size: 14px; border: 0; border-radius: 8px; text-align: left; background: none; }
     #wbSidebarMenu button:hover { background: #f1f3f5; }
     #wbSidebarMenu .danger, #wbSidebarMenu #wbDeleteThread { color: #aa392e; }
@@ -624,9 +640,9 @@
     #wbMobileNew { margin-left: auto; }
     .wb-checking :is(#wbSidebarMenu,#wbEdit) { visibility: hidden; }
     @media (min-width: 851px) {
-      #appShell.workbench-active { grid-template-columns: 264px minmax(0,1fr); background: #f6f9fc; }
-      .workbench-active main { border: 1px solid #eef1f4; border-radius: 14px 0 0 14px; background: #fff; }
-      .workbench-active .sidebar { display: grid; width: 264px; grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto auto minmax(0,1fr) auto; padding: 0 9px 6px 8px; background: #f6f9fc; border: 0; overflow: hidden; }
+      #appShell.workbench-active { grid-template-columns: 264px minmax(0,1fr); }
+      .workbench-active main { border-left: 1px solid color-mix(in srgb,var(--wb-line) 60%,transparent); background: var(--wb-surface); }
+      .workbench-active .sidebar { display: grid; width: 264px; grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto auto minmax(0,1fr) auto; padding: 0 9px 6px 8px; background: var(--wb-rail); border: 0; overflow: hidden; }
       .workbench-active .sidebar:has(#wbQuota[open]) { overflow: visible; z-index: 5; }
       .workbench-active .sidebar > .brand { display: none; }
       .workbench-active .side-nav { grid-row: 3; gap: 0; margin-right: 8px; }
@@ -651,7 +667,12 @@
       box-shadow: 0 2px 8px #19203312; animation: appear 180ms var(--ease);
     }
     #workbenchView #wbLatest:hover { background: var(--paper); }
-    .wb-column { width: min(100% - 56px,812px); margin-inline: auto; }
+    .wb-column { width: min(100% - 56px,768px); margin-inline: auto; }
+    #wbOutgoing { padding: 18px 0; display: grid; gap: 8px; justify-items: end; }
+    #wbOutgoing small { color: var(--wb-muted); }
+    #wbDraftNote { font-size: 13px; margin: 0 10px 6px; color: var(--wb-muted); }
+    #wbDraftNote button { margin-left: 8px; text-decoration: underline; text-underline-offset: 3px; }
+    .wb-checking #wbDraftNote { visibility: hidden; }
     #wbTranscript { padding: 28px 0 10px; display: grid; grid-template-columns: minmax(0,1fr); gap: 28px; font-size: 15px; color: #202327; }
     #wbTranscript:empty { display: none; }
     #wbEarlier { display: block; margin: 18px auto 0; color: var(--ink-soft); padding: 7px 14px; font-size: 13px; }
@@ -741,13 +762,12 @@
     .wb-compose { position: relative; padding-block: 6px max(13px,env(safe-area-inset-bottom)); }
     #workbenchView[data-empty]::after { content: ""; flex: .72; }
     #workbenchView:not([data-empty]) #wbWelcome { display: none; }
-    #wbWelcome { display: flex; justify-content: center; align-items: center; gap: 12px; margin-bottom: 27px; font-size: clamp(23px,3vw,29px); }
-    #wbWelcome svg { width: 28px; height: 28px; stroke-width: 1.45; color: var(--red); }
-    #wbForm { position: relative; padding: 7px; border-radius: 26px; background: white; border: 1px solid #e6e7e9; box-shadow: 0 2px 12px #15233708,0 8px 40px #15233708; transition: border-color 180ms, box-shadow 200ms; }
-    #wbForm:focus-within { border-color: #a3a4ad; box-shadow: 0 3px 14px #1523370d,0 10px 40px #1523370d; }
+    #wbWelcome { text-align: center; margin-bottom: 26px; font-size: clamp(23px,3vw,30px); font-weight: 550; letter-spacing: -.03em; }
+    #wbForm { position: relative; padding: 9px; border-radius: 28px; background: var(--wb-pop); border: 1px solid var(--wb-line); box-shadow: 0 2px 6px #00000008,0 5px 24px #0000000b; transition: border-color 180ms, box-shadow 200ms; }
+    #wbForm:focus-within { border-color: color-mix(in srgb,var(--wb-line) 65%,var(--wb-muted)); box-shadow: 0 3px 10px #0000000a,0 6px 28px #0000000c; }
     #workbenchView.dragging #wbForm { outline: 2px dashed var(--red); outline-offset: 4px; }
-    #wbInput { display: block; flex: 1; min-width: 32px; width: 0; border: 0; background: transparent; border-radius: 5px; resize: none; padding: 5px 3px; min-height: 34px; max-height: min(24dvh,200px); font-size: 15px; line-height: 1.6; color: #202327; }
-    #wbInput::placeholder { color: #898e95; }
+    #wbInput { display: block; flex: 1; min-width: 32px; width: 0; border: 0; background: transparent; border-radius: 5px; resize: none; padding: 5px 4px; min-height: 34px; max-height: min(24dvh,200px); font-size: 16px; line-height: 1.5; color: var(--wb-ink); scrollbar-width: thin; }
+    #wbInput::placeholder { color: var(--wb-muted); }
     #wbInput:focus { outline: none; box-shadow: none; }
     .wb-tools { align-items: end; gap: 3px; }
     #wbForm[data-expanded] .wb-tools { flex-wrap: wrap; }
@@ -757,15 +777,16 @@
     #wbAdd { color: var(--ink); }
     #wbAdd svg { width: 23px; height: 23px; transition: transform 180ms var(--ease); }
     #wbAdd[aria-expanded=true] svg { transform: rotate(45deg); }
-    #wbSend { background: #101113; border-radius: 50%; color: white; margin-left: 2px; transition: opacity 160ms, background-color 140ms, transform 180ms var(--ease); }
-    #wbSend:hover:not(:disabled) { background: #434449; color: white; }
+    #wbSend { background: var(--wb-ink); border-radius: 50%; color: var(--wb-surface); margin-left: 2px; transition: opacity 160ms, background-color 140ms, transform 180ms var(--ease); }
+    #wbSend:hover:not(:disabled) { background: color-mix(in srgb,var(--wb-ink) 85%,var(--wb-surface)); color: var(--wb-surface); }
     #wbSend:disabled { opacity: .38; }
     #wbSend:active:not(:disabled) { transform: scale(.9); }
     #wbForm[aria-busy=true] #wbSend svg { display: none; }
     #wbForm[aria-busy=true] #wbSend::after { content: ""; width: 13px; height: 13px; border: 2px solid #ffffff80; border-top-color: white; border-radius: 50%; animation: spin 750ms linear infinite; }
     #wbOptions { display: flex; align-items: center; column-gap: 6px; max-width: 45%; height: 34px; white-space: nowrap; padding: 0 8px; font-size: 13px; }
     #wbOptions span { overflow: hidden; text-overflow: ellipsis; }
-    #wbEffortLabel { flex: none; max-width: 45%; color: #696e74; }
+    #wbEffortLabel { flex: none; max-width: 45%; color: var(--wb-muted); }
+    #wbOptions::after { content: ""; flex: none; width: 5px; height: 5px; border: solid var(--wb-muted); border-width: 0 1.4px 1.4px 0; margin: 0 2px 3px 0; transform: rotate(45deg); }
     #wbEffortLabel:empty { display: none; }
     .wb-pop { position: absolute; bottom: calc(100% + 7px); z-index: 4; display: grid; gap: 3px; max-height: min(430px,var(--wb-room,53dvh)); overflow-y: auto; width: min(294px,100%); padding: 7px; background: white; border: 1px solid #e5e7ea; border-radius: 17px; box-shadow: 0 8px 36px #1523371f; text-align: left; font-size: 14px; }
     .wb-pop { --wb-anchor: left; transform-origin: var(--wb-anchor) bottom; animation: wb-pop-in 170ms var(--ease); }
@@ -894,6 +915,44 @@
       .wb-entry:not(.wb-user) .wb-file { padding: 8px 5px 8px 9px; }
       #wbInput { min-height: 36px; font-size: 16px; }
     }
+    /* Keep appearance changes within the workbench, including its top-layer dialogs. */
+    #wbTranscript, #wbHistory, .wb-rail-top strong, .workbench-active .side-nav button { color: var(--wb-ink); }
+    #appShell.workbench-active .sidebar, #wbDrawer { background: var(--wb-rail); }
+    #wbHistory :is(.wb-rail-row:has([aria-current]), .wb-project-row[data-draft], .wb-rail-row:hover, #wbAccount:hover, #wbNew:hover),
+    .workbench-active .side-nav button:hover { background: var(--wb-hover); color: var(--wb-ink); }
+    #wbDrawer, #wbSidebarMenu, #wbEdit, #wbConfirm, .wb-sheet { color: var(--wb-ink); border-color: var(--wb-line); }
+    #wbSidebarMenu, #wbEdit, #wbConfirm, .wb-sheet, .wb-pop, .wb-quota-panel, .wb-file {
+      color: var(--wb-ink); background: var(--wb-pop); border-color: var(--wb-line);
+    }
+    #wbSidebarMenu button { color: var(--wb-ink); }
+    #wbSidebarMenu button:hover, #workbenchView .wb-pop button:is(:hover,[aria-pressed=true]) { background: var(--wb-soft); }
+    #wbHistory :is(.wb-icon,.wb-section-label,.wb-rail-empty,.wb-rail-action), #wbQuotaTitle, #wbQuota > summary, .wb-reply-actions { color: var(--wb-muted); }
+    .wb-user, .wb-log { background: var(--wb-soft); color: var(--wb-ink); }
+    #workbenchView #wbInterrupt { margin-left: auto; }
+    #workbenchView[data-empty]::after { flex: 1.35; }
+    #workbenchView[data-empty] .wb-compose { width: min(100% - 40px,740px); }
+    #workbenchView[data-empty] .wb-tools { flex-wrap: wrap; row-gap: 8px; }
+    #workbenchView[data-empty] #wbInput { order: -1; flex: 0 0 100%; padding-inline: 10px; }
+    #workbenchView[data-empty] #wbOptions { margin-left: auto; max-width: calc(100% - 84px); }
+    #wbChoices, #wbAttach { scrollbar-width: thin; }
+    [data-wb-dark] :is(.wb-rail-empty,.wb-meter,.wb-log strong,.wb-icon,.wb-file small,.wb-sheet small,.wb-reply-model) { color: var(--wb-muted); }
+    [data-wb-dark] :is(#wbSearch,#wbEditName,#wbMoveTo,.wb-question input,.wb-sheet textarea,.wb-format,.wb-reply-more,.wb-lesson) {
+      color: var(--wb-ink); background: var(--wb-soft); border-color: var(--wb-line);
+    }
+    [data-wb-dark] .wb-wait { background: none; color: var(--wb-muted); }
+    [data-wb-dark] .wb-step [data-state=completed] { color: #79d9bd; }
+    [data-wb-dark] .wb-step [data-state=inProgress] { color: #96cfff; }
+    [data-wb-dark] #wbSidebarMenu :is(.danger,#wbDeleteThread), [data-wb-dark] .wb-step :is([data-state=failed],[data-state=interrupted]) { color: var(--red-dark); }
+    [data-wb-dark] .workbench-active .side-nav button.active { background: var(--wb-soft); border-color: var(--wb-line); }
+    [data-wb-dark] #wbForm:has(#wbInterrupt:not([hidden])) #wbSend { color: white; }
+    @media (max-width: 680px) {
+      #workbenchView[data-empty] .wb-compose { width: calc(100% - 28px); }
+      .workbench-active:has(#workbenchView:not([data-empty])) #wbForm { padding: 7px; }
+      #wbHistory #wbSearch { font-size: 16px; }
+      #appShell.workbench-active.wb-keyboard { grid-template-rows: minmax(0,1fr); }
+      #appShell.workbench-active.wb-keyboard .sidebar, .wb-keyboard #wbWelcome, .wb-keyboard #workbenchView[data-empty]::after { display: none; }
+      .wb-keyboard #wbInput { max-height: min(24dvh,calc(var(--wb-height,100dvh) * .29)); }
+    }
     @media (max-width: 359px) {
       #appShell .sidebar .brand { display: none; }
     }
@@ -905,8 +964,6 @@
     }
     @media (prefers-reduced-motion: no-preference) {
       #wbWelcome { animation: appear 280ms var(--ease) 55ms backwards; }
-      #wbWelcome svg { animation: wb-spark 400ms var(--ease) 75ms backwards; }
-      @keyframes wb-spark { from { transform: rotate(-24deg) scale(.65); } 65% { transform: rotate(4deg) scale(1.06); } }
       #wbSend:disabled { transform: scale(.92); }
       #wbSearchBox, .wb-reply-more { animation: appear 160ms var(--ease); }
     }
@@ -1401,14 +1458,16 @@
         <div id="wbStream" class="wb-stream" tabindex="0" aria-label="对话内容" role="region">
           <button type="button" id="wbEarlier" hidden>查看更早的消息</button>
           <div id="wbTranscript" class="wb-column" role="log" aria-label="消息"></div>
+          <div id="wbOutgoing" class="wb-column" hidden><div class="wb-entry wb-user wb-text"></div><small role="status">正在发送…</small></div>
         </div>
         <div class="wb-compose wb-column">
           <button id="wbLatest" class="wb-icon" type="button" aria-label="回到最新消息" title="回到最新消息" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></button>
-          <h3 id="wbWelcome"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3c0 6 3 9 9 9-6 0-9 3-9 9 0-6-3-9-8-9 5 0 8-3 8-9ZM19 2v6M16 5h6"/></svg>今天想完成什么？</h3>
+          <h3 id="wbWelcome">今天想完成什么？</h3>
           <div id="wbOffline" role="status" hidden>当前服务离线</div>
           <div id="wbQuotaNotice" role="status" hidden></div>
           <div id="wbModelNotice" role="status" hidden></div>
           <div id="wbNotice" role="status"></div>
+          <div id="wbDraftNote" role="status" hidden>刷新后需重新添加附件。<button type="button" id="wbDismissNote">知道了</button></div>
           <div class="wb-upload" id="wbTransfer" hidden><span id="wbProgressText" role="status"></span><progress id="wbProgress" aria-label="上传进度"></progress><button id="wbStop" type="button">取消上传</button></div>
           <form id="wbForm">
             <div id="wbDrafts" aria-label="待发送的附件"></div>
@@ -1442,6 +1501,7 @@
   <dialog id="wbViewer" class="wb-sheet"></dialog>
   <dialog id="wbLibrary" class="wb-sheet"></dialog>
   <dialog id="wbSidebarMenu" aria-label="操作">
+    <label class="wb-theme">外观<select id="wbTheme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
     <div id="wbMenuItems"></div>
     <button type="button" id="wbLogout" hidden>退出登录</button>
     <div id="wbDeleteAction" hidden><button type="button" id="wbDeleteThread">删除聊天</button></div>
@@ -4073,6 +4133,41 @@
       return name || (/^\d{4}$/.test(last) ? '教师 · ' + last : '教师');
     }
 
+    // Session storage keeps unsent text local to this tab. Never serialize file bodies.
+    function workbenchTab(userId) {
+      const prefix = 'wb-tab:' + encodeURIComponent(userId) + ':';
+      function read(key) {
+        try { return JSON.parse(sessionStorage.getItem(prefix + key)); } catch { return null; }
+      }
+      function save(key, value) {
+        try {
+          if (value == null) sessionStorage.removeItem(prefix + key);
+          else sessionStorage.setItem(prefix + key, JSON.stringify(value));
+        } catch { /* Private browsing or a full tab store. In-memory drafts still work. */ }
+      }
+      function clear() {
+        try {
+          for (const key of Object.keys(sessionStorage)) if (key.startsWith(prefix)) sessionStorage.removeItem(key);
+        } catch {}
+      }
+      function key(id, projectId) { return id ? 'chat:' + id : 'new:' + projectId; }
+      return {
+        clear,
+        get choice() { return read('choice'); },
+        set choice(value) { save('choice', value); },
+        load(id, projectId) {
+          const item = read(key(id, projectId));
+          return { text: typeof item?.text === 'string' ? item.text : '', files: [],
+            requestId: item?.requestId || '', missingFiles: Boolean(item?.missingFiles) };
+        },
+        write(id, projectId, draft) {
+          const missingFiles = Boolean(draft?.files.length || draft?.missingFiles);
+          save(key(id, projectId), draft && (draft.text || missingFiles || draft.requestId)
+            ? { text: draft.text, requestId: draft.requestId, missingFiles } : null);
+        }
+      };
+    }
+
     const workbench = (() => {
       const el = name => document.getElementById('wb' + name);
       const view = document.getElementById('workbenchView');
@@ -4088,6 +4183,41 @@
       const visible = () => state && !view.hidden && !appShell.hidden && !document.hidden;
       const form = el('Form');
       const latest = el('Latest');
+      const theme = el('Theme');
+      const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+      function applyTheme() {
+        document.body.toggleAttribute('data-wb-dark', !view.hidden &&
+          (theme.value === 'dark' || (theme.value === 'system' && systemDark.matches)));
+      }
+      theme.addEventListener('change', () => {
+        applyTheme();
+        try { localStorage.setItem('wb-appearance', theme.value); } catch {}
+      });
+      systemDark.addEventListener('change', applyTheme);
+      function fitViewport() {
+        const viewport = window.visualViewport;
+        const keyboard = !view.hidden && mobile.matches && viewport?.scale === 1 &&
+          window.innerHeight - viewport.height > 100;
+        appShell.classList.toggle('wb-keyboard', Boolean(keyboard));
+        if (keyboard) appShell.style.setProperty('--wb-height', Math.round(viewport.height) + 'px');
+        else appShell.style.removeProperty('--wb-height');
+      }
+      window.visualViewport?.addEventListener('resize', fitViewport);
+      try {
+        const saved = localStorage.getItem('wb-appearance');
+        if (saved === 'light' || saved === 'dark') theme.value = saved;
+      } catch {}
+
+      function showOutgoing(text = '') {
+        const bubble = el('Outgoing');
+        bubble.hidden = !text;
+        bubble.firstElementChild.textContent = text;
+        if (text) {
+          bubble.lastElementChild.textContent = '正在发送…';
+          view.removeAttribute('data-empty');
+          stream.scrollTop = stream.scrollHeight;
+        } else view.toggleAttribute('data-empty', !state?.id);
+      }
 
       function updateLatest() {
         latest.hidden = !state?.id || stream.scrollHeight - stream.clientHeight - stream.scrollTop < 16;
@@ -4117,6 +4247,8 @@
       reducedMotion.addEventListener('change', () => composerMove?.cancel());
 
       function reset() {
+        state?.tab.clear();
+        showOutgoing();
         if (history.state?.workbench) history.replaceState(null, '');
         composerMove?.cancel();
         releaseLiveReply();
@@ -4156,7 +4288,10 @@
       }
 
       function signIn(userId) {
+        const tab = workbenchTab(userId);
+        const choice = tab.choice;
         state = {
+          tab, model: choice?.model, effort: choice?.effort,
           userId, controller: new AbortController(), status: null, id: '', detail: null,
           initialized: false, checking: false, receiptIndex: 0, deletedFiles: new Set(),
           projectId: '', projectDrafts: new Map(), projects: [], folded: new Set(), recentIds: new Set(),
@@ -4190,7 +4325,7 @@
       }
 
       function draft() {
-        if (!state.drafts.has(state.id)) state.drafts.set(state.id, { text: '', files: [], requestId: '' });
+        if (!state.drafts.has(state.id)) state.drafts.set(state.id, state.tab.load(state.id, state.projectId));
         return state.drafts.get(state.id);
       }
 
@@ -4254,6 +4389,7 @@
           button.addEventListener('click', () => {
             if (state.posting) return;
             choose();
+            state.tab.choice = { model: state.model, effort: state.effort };
             updateControls();
           });
           group.append(button);
@@ -4359,7 +4495,8 @@
         const send = el('Send');
         send.title = running ? '追加要求或纠正方向' : '发送';
         send.setAttribute('aria-label', send.title);
-        input.placeholder = running ? '追加要求或纠正方向…' : id ? '继续对话' : '询问 Codex';
+        input.placeholder = running ? '追加要求或纠正方向…' : id ? '继续对话' : '有问题，尽管问';
+        el('DraftNote').hidden = !draft().missingFiles;
         send.disabled = running ? el('Interrupt').disabled || !input.value.trim() || !!draft().files.length
           : !workbenchCanSend(state, draft());
         form.setAttribute('aria-busy', String(Boolean(posting || (state.sentId && state.loading))));
@@ -4387,8 +4524,11 @@
       });
 
       function updateDraft() {
-        draft().text = input.value;
-        draft().requestId = '';
+        const item = draft();
+        item.text = input.value;
+        item.requestId = '';
+        if (item.files.length || !item.text) item.missingFiles = false;
+        state.tab.write(state.id, state.projectId, item);
         notice();
         resizeInput();
         updateControls();
@@ -5736,10 +5876,12 @@
             else if (sessionStorage.getItem(key) === owner.id) sessionStorage.removeItem(key);
           } catch {}
           owner.sentId = '';
+          if (!el('Outgoing').hidden) showOutgoing();
           renderDetail(mode, arrival, previous);
         } catch (error) {
           if (!current()) return;
           if (error.status === 404) {
+            owner.tab.write(owner.id, owner.projectId, null);
             owner.drafts.delete(owner.id);
             select('');
             loadHistory();
@@ -5756,6 +5898,7 @@
 
       function select(id, focus = true, projectId = '', sentId = '') {
         if (!state || state.posting || state.deleting) return;
+        if (!sentId && !el('Outgoing').hidden) showOutgoing();
         const moving = Boolean(id) !== Boolean(state.id) && visible() && !state.checking && !reducedMotion.matches;
         const top = moving ? form.getBoundingClientRect().top : null;
         const followUp = Boolean(sentId && id === state.id);
@@ -5821,17 +5964,26 @@
               el('Progress').value = bytes;
               el('ProgressText').textContent = '上传 ' + nth + '/' + count + ' · ' + Math.floor(bytes * 100 / total) + '%';
             },
-            committing() { if (state === owner) el('Transfer').hidden = true; }
+            committing() {
+              if (state !== owner) return;
+              el('Transfer').hidden = true;
+              owner.tab.write(owner.id, owner.projectId, draft());
+              showOutgoing(draft().text.trim() || draft().files.map(file => file.name).join('、'));
+            }
           });
           if (owner !== state) return;
+          owner.tab.write(owner.id, owner.projectId, null);
           owner.drafts.delete(owner.id);
           owner.posting = false;
           select(result.thread_id, false, '', result.request_id);
+          el('Outgoing').lastElementChild.textContent = '已发送';
           loadHistory();
           if (visible() && !mobile.matches) input.focus({ preventScroll: true });
         } catch (error) {
           if (owner !== state) return;
           owner.posting = false;
+          owner.tab.write(owner.id, owner.projectId, draft());
+          showOutgoing();
           if (error.name === 'AbortError') {
             notice('上传已取消，草稿已保留。');
             updateControls();
@@ -5898,6 +6050,7 @@
             if (project) {
               owner.projects = owner.projects.filter(item => item.id !== id);
               owner.projectDrafts.delete(id);
+              owner.tab.write('', id, null);
               owner.folded.delete(id);
               if (owner.projectId === id) owner.projectId = '';
               for (const item of owner.threads) if (item.project_id === id) item.project_id = null;
@@ -5912,6 +6065,7 @@
               if (visible()) stream.focus({ preventScroll: true });
             } else {
               owner.drafts.delete(id);
+              owner.tab.write(id, '', null);
               owner.threads = owner.threads.filter(thread => thread.id !== id);
               owner.matches.threads = owner.matches.threads.filter(thread => thread.id !== id);
               if (selected === id) select('');
@@ -6000,6 +6154,8 @@
 
       function display(active) {
         view.hidden = historyPanel.hidden = !active;
+        applyTheme();
+        fitViewport();
         appShell.classList.toggle('workbench-active', active);
         setSidebar();
         clearTimeout(pollTimer);
@@ -6167,6 +6323,12 @@
         addFiles(event.dataTransfer.files);
       });
       input.addEventListener('input', updateDraft);
+      el('DismissNote').addEventListener('click', () => {
+        draft().missingFiles = false;
+        state.tab.write(state.id, state.projectId, draft());
+        updateControls();
+        input.focus();
+      });
       input.addEventListener('keydown', event => {
         if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || event.shiftKey ||
             (mobile.matches && !event.ctrlKey && !event.metaKey)) return;
