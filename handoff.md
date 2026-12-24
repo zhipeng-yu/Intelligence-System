@@ -2,7 +2,7 @@
 
 ## 正式环境
 
-2026-12-24 [正式站](https://ledu-school-archive.pages.dev/) Pages `74f7efb3` 对应 `678ab72`，支持原样上传可直接打开的受限 PDF。「最近」默认收起。处理器 `ba51179`，D1 共 29 项迁移。回退用 Pages `3a55a877`，保留处理器及数据。[验收记录](artifacts/workbench-host/report.md)。
+2026-12-24 [正式站](https://ledu-school-archive.pages.dev/) Pages `d23b3caf` 对应 `da9e919`。「已归档」位于项目末尾，与「最近」独立展开、分页。处理器 `ba51179`，D1 共 29 项迁移。回退用 Pages `74f7efb3`，保留处理器及数据。[验收记录](artifacts/workbench-host/report.md)。
 
 ## 运行
 
