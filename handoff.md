@@ -2,14 +2,14 @@
 
 ## 正式环境
 
-2026-12-23 核对[正式站](https://ledu-school-archive.pages.dev/)。Pages `main` 部署 `570773f8` 和 Windows 原生处理器均来自 `f144495`。首页与提交一致，匿名受保护接口返回 401。D1 已登记 0001～0022、0024、0026 共 24 项。勿批量补跑跳过的迁移。
+2026-12-24 核对[正式站](https://ledu-school-archive.pages.dev/)。Pages `main` 部署 `3b2b6057`，首页与 `b1b070f` 一致，仅改倍率符号。匿名访问受保护接口返回 401。Windows 处理器仍为 `f144495`。D1 共 24 项（0001～0022、0024、0026），勿补跑跳过的迁移。
 
-心跳每 5 秒一次，`ready=1`、`demo=0`、`parallel=8`，9 个模型，默认 GPT-6.2 Sol 1X · 中。心跳中断 20 秒停收。租约 90 秒，每 20 秒续租。交付不明先查站内结果，禁止重派已开始推理的请求。
+处理器 `ready=1`、`demo=0`、`parallel=8`，9 个模型，默认 GPT-6.2 Sol 1× · 中。心跳间隔 5 秒，中断 20 秒停收。租约 90 秒，每 20 秒续租。交付不明先查站内结果，禁止重派已开始推理的请求。
 
 ### 教师额度
 
-- 费率见 [OpenAI Work / Codex 标准费率](https://help.openai.com/en/articles/11481834-chatgpt-rate-card-for-enterprise-and-edu-credit-based-pricing) 和 [定价表](functions/api/workbench/_pricing.js)。普通输入、缓存输入、输出分别除以 GPT-6.2 Sol 1X 的对应价，取三项比值的中位数。项目统一倍率不假设缓存命中率。新模型核价前不开放。
-- 按提交时间分周，北京时间周一零点重置。低、中、高档每周 1,000 万、3,500 万、1 亿点。`weekly_tokens` 沿用原字段存整点，0 暂停。0026 将历史用量按 1X 转点，原始 Token、档位和自定义限额不变。
+- 费率见 [OpenAI Work / Codex 标准费率](https://help.openai.com/en/articles/11481834-chatgpt-rate-card-for-enterprise-and-edu-credit-based-pricing) 和 [定价表](functions/api/workbench/_pricing.js)。普通输入、缓存输入、输出分别除以 GPT-6.2 Sol（1×）的对应价，取三项比值的中位数。项目统一倍率不假设缓存命中率。新模型核价前不开放。
+- 按提交时间分周，北京时间周一零点重置。低、中、高档每周 1,000 万、3,500 万、1 亿点。`weekly_tokens` 沿用原字段存整点，0 暂停。0026 将历史用量按 1× 转点，原始 Token、档位和自定义限额不变。
 - 本轮按官方累计差值分模型计费，含子任务。`point_rate`、`point_units` 以百分之一点为单位。提交和接单查余额，不预扣。进度、续租报累计值，结束按任务去重结算。并发或分批回报可超额，余额最低为零。失败、删除和调额保留已报消耗，回报不完整提示管理员。
 
 ## 处理器启停与回退
