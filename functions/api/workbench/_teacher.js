@@ -40,10 +40,13 @@ async function list(db, userId, url) {
     const { results: projects } = await statement(db,
       'SELECT id,name,pinned FROM workbench_projects WHERE user_id=?1 ORDER BY pinned DESC,rowid DESC', userId).all();
     const { results: organized } = await statement(db,
-      lastTurn + ' AND (t.pinned=1 OR t.project_id IS NOT NULL) ORDER BY j.seq DESC', userId).all();
+      lastTurn + ` AND (t.pinned=1 OR t.project_id IS NOT NULL OR t.id IN (
+        SELECT thread_id FROM workbench_jobs WHERE user_id=?1 AND status IN ('queued','running')
+      )) ORDER BY j.seq DESC`, userId).all();
     page.projects = projects.map(projectView);
     page.pinned = organized.filter(row => row.pinned).map(threadView);
     page.grouped = organized.filter(row => row.project_id).map(threadView);
+    page.processing = organized.filter(row => active(row.status)).map(threadView);
   }
   return json(page);
 }

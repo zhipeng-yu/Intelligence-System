@@ -1,0 +1,238 @@
+// node tests/workbench_bench/navigation.mjs <temp directory with playwright-core>
+// The page runs in an isolated Chrome profile. All requests stay in this process.
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+import { fixture } from '../network-fixture.mjs';
+import { onRequest } from '../../functions/api/workbench/[[path]].js';
+
+const dir = resolve(process.argv[2]);
+const { chromium } = createRequire(join(dir, 'package.json'))('playwright-core');
+const origin = 'http://127.0.0.1:8950';
+const html = readFileSync(new URL('../../index.html', import.meta.url));
+const migrations = new URL('../../migrations/', import.meta.url);
+const id = () => crypto.randomUUID();
+
+async function setup(t) {
+  const { db: { sql }, env } = await fixture(t, false, false);
+  for (const file of readdirSync(migrations).filter(name => name.includes('_workbench')).sort()) {
+    sql.exec(readFileSync(new URL(file, migrations), 'utf8'));
+  }
+  env.WORKBENCH_DEMO = '1';
+  env.WORKBENCH_WORKER_KEY = id();
+  const data = Buffer.from('本地合成附件');
+  env.BUCKET = { get: async () => ({ body: data }), delete: async () => {} };
+  const now = Date.now();
+  sql.prepare('INSERT INTO workbench_service(singleton,ready,demo,seen_ms) VALUES(1,1,1,?)').run(now);
+  function seed(title, age, count = 1, status = 'completed', user = 'u0') {
+    const chat = id(), time = now - age * 86400000;
+    sql.prepare('INSERT INTO workbench_threads(id,user_id,title) VALUES(?,?,?)').run(chat,user,title);
+    let job;
+    for (let i = 1; i <= count; i++) {
+      job = id();
+      sql.prepare(`INSERT INTO workbench_jobs
+        (id,thread_id,user_id,request_id,created_ms,updated_ms,content,reply,status,point_rate)
+        VALUES(?,?,?,?,?,?,?,?,?,100)`).run(job,chat,user,id(),time,time,title + ' · ' + i,
+        status === 'queued' ? null : '固定回包 ' + title + ' · ' + i,status);
+    }
+    return { chat, job };
+  }
+  const pending = seed('处理中的旧聊天', 60, 1, 'queued');
+  seed('其他账号', 60, 1, 'queued', 'u1');
+  for (let i = 35; i > 2; i--) seed('往期聊天 ' + i, i);
+  const slow = seed('延迟回包', 1);
+  const project = id(), source = seed('项目资料源', 1);
+  sql.prepare("INSERT INTO workbench_projects(id,user_id,name) VALUES(?,'u0','阅读小组')").run(project);
+  sql.prepare('UPDATE workbench_threads SET project_id=? WHERE id=?').run(project,source.chat);
+  sql.prepare("INSERT INTO workbench_cleanup VALUES('file',?,1)").run(now + 60000);
+  sql.prepare("INSERT INTO workbench_files VALUES(?,?,'assistant','资料清单.txt','text/plain',?,'file')")
+    .run(id(),source.job,data.length);
+  const second = seed('对照聊天', 1);
+  const first = seed('长对话', 0, 40);
+  return { sql, env, first, second, pending, slow };
+}
+
+for (const [width,height] of [[1440,900],[390,844]]) test('navigation at ' + width, {timeout:60000}, async t => {
+  const { sql, env, first, second, pending, slow } = await setup(t);
+  const mobile = width < 850;
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width,height},hasTouch:mobile,isMobile:mobile});
+  page.setDefaultTimeout(6000);
+  const errors = [], started = Promise.withResolvers(), release = Promise.withResolvers();
+  const searching = Promise.withResolvers(), answer = Promise.withResolvers();
+  page.on('pageerror', err => errors.push(err.message));
+  await page.route('**/*', async route => {
+    const req = route.request(), url = new URL(req.url());
+    assert.equal(url.origin, origin);
+    if (url.pathname === '/') return route.fulfill({ contentType:'text/html', body:html });
+    if (url.pathname === '/api/auth/me') return route.fulfill({json:{authenticated:true,user:{id:'u0'}}});
+    if (!url.pathname.startsWith('/api/workbench/')) return route.fulfill({status:204});
+    const request = new Request(url, {method:req.method(), headers:{...req.headers(),cookie:'ledu_session=session-0'},
+      body:req.postDataBuffer()});
+    const response = await onRequest({request, env});
+    if (url.pathname.endsWith('/' + slow.chat)) {
+      started.resolve();
+      await release.promise;
+    }
+    if (url.searchParams.get('search') === '往期') {
+      searching.resolve();
+      await answer.promise;
+    }
+    await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),
+      body:Buffer.from(await response.arrayBuffer())});
+  });
+  const loc = selector => page.locator(selector);
+  const chat = item => loc('#wbHistory .wb-thread[data-id="' + item.chat + '"]').first();
+  const open = async () => { if (mobile) await loc('#wbDrawerButton').click(); };
+  const has = async text => loc('#wbTranscript').getByText(text, {exact:true}).waitFor();
+  const position = () => loc('#wbStream').evaluate(el => el.scrollTop);
+  await page.goto(origin);
+  await open();
+  await chat(first).waitFor();
+  assert.equal(await loc('#wbDrawerButton').getAttribute('data-count'),'1');
+  assert.equal(await loc('#wbProcessing .wb-thread').count(),1);
+  assert.equal(await loc('#wbProcessing .wb-thread').textContent(),'处理中的旧聊天');
+  assert.equal(await loc('#wbRecentTitle').textContent(),'今天');
+  assert.ok(await loc('#wbThreads').getByText('昨天',{exact:true}).isVisible());
+  await page.screenshot({path:join(dir,'rail-' + width + '.png'),animations:'disabled'});
+  if (mobile) {
+    await page.touchscreen.tap(width - 4, height / 2);
+    await loc('#wbDrawer').waitFor({state:'hidden'});
+    await open();
+  }
+  await page.addStyleTag({content:`
+    .sidebar, #wbDrawer, #wbSidebarMenu {
+      color-scheme: dark; --wb-surface:#212121; --wb-muted:#b4b4b4; --wb-ink:#ececec; --wb-soft:#303030; --wb-line:#484848;
+    }
+  `});
+  await loc('#wbSearchButton').click();
+  await loc('#wbSearch').press('Escape');
+  assert.ok(await chat(first).isVisible());
+  await loc(mobile ? '#wbDrawer' : '.sidebar').screenshot({path:join(dir,'dark-' + width + '.png'),animations:'disabled'});
+  await chat(slow).click();
+  await started.promise;
+  assert.ok(await loc('#wbReading').isVisible());
+  await open();
+  await chat(first).click();
+  await has('固定回包 长对话 · 40');
+  release.resolve();
+  assert.ok(await loc('#wbReading').isHidden());
+  await loc('#wbEarlier').click();
+  await has('固定回包 长对话 · 1');
+  assert.ok(!(await loc('#wbTranscript').textContent()).includes('延迟回包'));
+  await loc('#wbStream').evaluate(el => { el.scrollTop = 238; });
+  await open();
+  await chat(second).click();
+  await has('固定回包 对照聊天 · 1');
+  await page.goBack();
+  await has('固定回包 长对话 · 1');
+  assert.equal(await position(),238);
+  await page.goForward();
+  await has('固定回包 对照聊天 · 1');
+  await page.goBack();
+  await has('固定回包 长对话 · 1');
+  await page.reload();
+  await has('固定回包 长对话 · 1');
+  assert.equal(await position(),238);
+  await loc('#wbInput').fill('长对话中的草稿');
+  if (!mobile) await loc('#wbCollapse').click();
+  await page.keyboard.press('Control+k');
+  const search = loc('#wbSearch');
+  await search.fill('往期');
+  await searching.promise;
+  await search.fill('资料清单');
+  await loc('#wbThreads .wb-thread').waitFor();
+  answer.resolve();
+  await page.screenshot({path:join(dir,'search-' + width + '.png'),animations:'disabled'});
+  assert.equal(await loc('#wbThreads .wb-thread').count(),1);
+  await page.getByRole('button',{name:'文件与版本 · 项目资料源'}).click();
+  await loc('#wbLibrary').getByText('加入草稿').click();
+  await loc('#wbDrafts').getByText('资料清单.txt').waitFor();
+  assert.equal(await loc('#wbInput').inputValue(),'长对话中的草稿');
+  await page.keyboard.press('Control+k');
+  await search.fill('对照聊天');
+  await loc('#wbThreads .wb-thread').waitFor();
+  await search.press('ArrowDown');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.id),second.chat);
+  await page.keyboard.press('Enter');
+  await has('固定回包 对照聊天 · 1');
+  assert.equal(await loc('#wbInput').inputValue(),'');
+  assert.equal(await loc('#wbDrafts .wb-file').count(),0);
+  await page.keyboard.press('Control+k');
+  await search.fill('阅读小组');
+  await loc('#wbThreads .wb-project-row').waitFor();
+  await loc('#wbThreads .wb-thread').first().click();
+  await has('固定回包 项目资料源 · 1');
+  await loc('#wbTitle').click();
+  await loc('#wbMenuItems').getByText('项目说明与文件').click();
+  await page.getByRole('textbox',{name:'项目说明'}).fill('合成项目说明');
+  await page.getByText('保存项目说明').click();
+  await page.getByText('已保存').waitFor();
+  await loc('#wbLibrary header button').click();
+  await loc('#wbTitle').click();
+  await loc('#wbMenuItems').getByText('在项目中新建聊天').click();
+  assert.equal(await loc('#wbTitle').textContent(),'阅读小组 · 新聊天');
+  await page.goBack();
+  await has('固定回包 项目资料源 · 1');
+  await page.goForward();
+  await page.getByText('阅读小组 · 新聊天',{exact:true}).waitFor();
+  await page.reload();
+  await page.getByText('阅读小组 · 新聊天',{exact:true}).waitFor();
+  await loc('#wbTitle').click();
+  await loc('#wbMenuItems').getByText('项目说明与文件').click();
+  assert.equal(await page.getByRole('textbox',{name:'项目说明'}).inputValue(),'合成项目说明');
+  await loc('#wbLibrary').getByText('加入草稿').click();
+  await loc('#wbDrafts').getByText('资料清单.txt').waitFor();
+  await loc(mobile ? '#wbMobileNew' : '#wbNew').click();
+  assert.equal(await loc('#wbDrafts .wb-file').count(),0);
+  await page.goBack();
+  await loc('#wbDrafts').getByText('资料清单.txt').waitFor();
+  await open();
+  await loc('#wbMore').click();
+  await loc('#wbThreads').getByText('往期聊天 35',{exact:true}).waitFor();
+  sql.prepare("UPDATE workbench_jobs SET status='completed',reply='已交付',updated_ms=? WHERE id=?").run(Date.now(), pending.job);
+  await loc('#wbProcessingTitle').waitFor({state:'hidden'});
+  assert.equal(await loc('#wbDrawerButton').getAttribute('data-count'),null);
+  await chat(pending).getByText('已完成').waitFor();
+  await loc('#wbSearchButton').click();
+  await search.fill('对照聊天');
+  await search.press('Enter');
+  await has('固定回包 对照聊天 · 1');
+  const menu = async name => {
+    await loc('#wbTitle').click();
+    await loc('#wbMenuItems').getByText(name,{exact:true}).click();
+  };
+  const edit = async name => {
+    await loc('#wbEditName').fill(name);
+    await loc('#wbApplyEdit').click();
+    await loc('#wbEdit').waitFor({state:'hidden'});
+  };
+  await menu('重命名');
+  await edit('新名称');
+  assert.equal(await loc('#wbTitle').textContent(),'新名称');
+  await menu('移动到项目');
+  await loc('#wbMoveTo').selectOption('new');
+  await edit('归档项目');
+  await open();
+  const projectMenu = page.getByRole('button',{name:'项目选项 · 归档项目'});
+  await projectMenu.click();
+  await loc('#wbMenuItems').getByText('置顶项目').click();
+  await loc('#wbPinned').getByText('新名称',{exact:true}).waitFor();
+  await projectMenu.click();
+  await loc('#wbMenuItems').getByText('删除项目').click();
+  await loc('#wbConfirm [value=delete]').click();
+  await loc('#wbThreads').getByText('新名称',{exact:true}).waitFor();
+  if (mobile) await loc('#wbCloseDrawer').click();
+  await has('固定回包 对照聊天 · 1');
+  await loc('#wbTitle').click();
+  await loc('#wbDeleteThread').click();
+  await loc('#wbConfirm [value=delete]').click();
+  await loc('#workbenchView[data-empty]').waitFor({state:'attached'});
+  assert.equal(await chat(second).count(),0);
+  assert.equal(await page.evaluate(() => history.state.workbench.thread),'');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),width);
+  assert.deepEqual(errors,[]);
+});
