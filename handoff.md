@@ -2,16 +2,16 @@
 
 ## 正式环境
 
-2026-12-24 [正式站](https://ledu-school-archive.pages.dev/) Pages `d23b3caf` 对应 `da9e919`，处理器 `ba51179`，D1 共 29 项迁移。回退用 Pages `74f7efb3`，保留处理器和数据。[验收记录](artifacts/workbench-host/report.md)。
+2026-12-24 [正式站](https://ledu-school-archive.pages.dev/) Pages `1079ae3e`，网页、Functions 与处理器均为 `0083b91`。沿用 29 项 D1 迁移。回退版本为 Pages `d23b3caf`、处理器 `ba51179`。[验收记录](artifacts/workbench-host/report.md)。
 
-对话区改造仅在本地验收。上线需同步 Pages、Functions 和本机处理器，复用 `activity`，无需迁移。旧记录仅显示原有字段。新记录含主任务公开命令和输出，凭据须隐藏，内部推理不传输。
+对话区复用 `activity`。新记录含主任务公开命令和输出，隐藏凭据，不传内部推理。旧记录只显示已有字段。
 
 ## 运行
 
 遵守[硬性规则](AGENTS.md)。当前 Windows 用户需有 Conda base、pywin32、PyMuPDF、Pillow、defusedxml 和已登录的官方 Codex。网页核验账号归属，处理器凭独立密钥按租约领取 D1 任务并交付到 R2。勿在桌面续写工作台线程或记录凭据、手机号。
 
 ```powershell
-Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\ba51179"
+Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\0083b91"
 .\automation\start-workbench.ps1 -Status
 ```
 
@@ -20,7 +20,7 @@ Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\ba51179"
 - 追加、停止走 `turn/steer`、`turn/interrupt`。回执不明先查原聊天，勿重派。分支按官方轮次定位并保留原聊天。浏览器快照用 `browser-preview.png`。
 - 原版式预览由心跳唤醒独立队列，需本机 Word、Excel、PowerPoint。按文件版本缓存打印页，删除源文件时清理。失败可切内容模式。分支共享不可变文件，最后一个引用删除才清理原件。
 - 切换前确认排队、运行和 `workbench_token_holds` 均为零。Pages 从核准提交提取 `.assetsignore` 列出的全部静态文件及路由，另带 Functions，保留绑定。PDF.js 6.5.438 两个脚本和许可来自 npm `pdfjs-dist`，浏览器按需加载。
-- 切换处理器时，旧版停机后、新版启动前均复核三项为零。旧目录 `-Uninstall` 后从新目录安装并启动。核对唯一正式进程、自启、连续心跳、在线、非演示、8 路和 9 模型。保留旧版、数据及工作目录供回退。
+- 切换处理器时，在心跳刚更新且三项为零时用同一条条件更新把 `workbench_service.ready` 置为 0，复核暂停生效且三项仍为零，随即停机。心跳可能恢复接单。停机后、启动前复核三项为零，若有新任务先恢复原服务核对，勿自动重派。旧目录 `-Uninstall` 后从新目录安装并启动。核对唯一正式进程、自启、连续心跳、在线、非演示、8 路和 9 模型。保留旧版、数据及工作目录供回退。
 
 ## 积分
 
