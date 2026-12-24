@@ -11,12 +11,54 @@ import uuid
 from automation.workbench_appserver import Rpc
 from automation.workbench_current_login import CurrentLogin
 from automation.workbench_execution import TaskError
+from automation.workbench_work_mode import work_context, work_prose
 from automation import workbench_worker as worker
 from tests.test_workbench_appserver import Chat
 from tests.workbench_native_fixture import HostFixture, answer, code, fixture
 
 
 class CurrentAccountTests(unittest.TestCase):
+    def test_unknown_desktop_layout_adds_no_substitute_instructions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cli = Path(folder) / "codex.exe"
+            cli.with_name("app.asar").write_bytes(b"unknown")
+            with self.assertLogs(level="WARNING"):
+                self.assertEqual(work_context(cli), {})
+
+    @unittest.skipUnless(os.name == "nt", "Signed Windows runtime")
+    def test_work_prose_on_new_and_existing_chats_survives_cold_resume(self):
+        requests = []
+
+        def reply(req):
+            requests.append(req)
+            return answer("**原样**\n\n[来源](https://example.org)")
+
+        with fixture(reply, local=True) as host:
+            prose = work_prose(host.cli)
+            self.assertTrue(prose, "Installed Work prose section needs review")
+            old, new = Chat(host), Chat(host)
+            with patch("automation.workbench_native_session.work_context", return_value={}):
+                old.submit("old")
+            receipt = old.binding()
+            for chat in (new, old):
+                for text in ("A", "B", "C"):
+                    if text == "C":
+                        host.idle.close()
+                    result = chat.submit(text)
+                    self.assertEqual(result["content"], "**原样**\n\n[来源](https://example.org)")
+                    req = requests[-1]
+                    self.assertEqual(req["model"], "gpt-6.2-sol")
+                    self.assertEqual(req["reasoning"]["effort"], "medium")
+                    self.assertEqual(req.get("instructions"), requests[0].get("instructions"))
+                    self.assertEqual(req.get("text"), requests[0].get("text"))
+                    items = [(m.get("role"), p.get("text", "")) for m in req["input"]
+                             for p in m.get("content", []) if isinstance(p, dict)]
+                    self.assertTrue(("user", text) in items)
+                    self.assertEqual([(r, s.count(prose)) for r, s in items if prose in s], [("developer", 1)])
+                    self.assertTrue(any(r == "user" and "网页交付说明" in s for r, s in items))
+                    self.assertEqual(chat.usage.snapshot()["tokens"], 150)
+            self.assertEqual(old.binding()["codex"], receipt["codex"])
+
     def test_inherit_local_runtime_and_official_catalog_without_parent_identity(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()

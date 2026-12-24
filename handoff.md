@@ -2,20 +2,20 @@
 
 ## 正式环境
 
-2026-12-24 [正式站](https://ledu-school-archive.pages.dev/) Pages `f7dbc2d4`，网页 `58fd5a8`。Functions 和处理器沿用 `0083b91`，D1 仍为 29 项迁移。仅回退选择器用 Pages `1079ae3e`，无需停机。对话区升级前为 Pages `d23b3caf`、处理器 `ba51179`。[验收记录](artifacts/workbench-host/report.md)。
+2026-12-24 [正式站](https://ledu-school-archive.pages.dev/) Pages `f7dbc2d4`，网页 `58fd5a8`，Functions `0083b91`，处理器 `d3d198f`，D1 共 29 项迁移。回退表达指引用处理器 `0083b91`，回退选择器用 Pages `1079ae3e`。[验收记录](artifacts/workbench-host/report.md)。
 
 对话区按 `activity` 展示已有公开事件、命令和输出，隐藏凭据，不传内部推理。模型与强度来自 `status.catalog`，滑杆的「极高」对应 `xhigh`，点闪电可选完整档位。目录变动导致选择失效时，须重新选择。
 
 ## 运行
 
-遵守[硬性规则](AGENTS.md)。当前 Windows 用户需有 Conda base、pywin32、PyMuPDF、Pillow、defusedxml 和已登录的官方 Codex。网页核验账号归属，处理器凭独立密钥按租约领取 D1 任务并交付到 R2。勿在桌面续写工作台线程或记录凭据、手机号。
+遵守[硬性规则](AGENTS.md)。需 Windows 登录会话、Conda base、pywin32、PyMuPDF、Pillow、defusedxml 和已登录的官方 Codex。网页核验归属，处理器凭独立密钥按租约领取 D1 任务，成品存 R2。勿在桌面续写工作台线程或记录凭据、手机号。
 
 ```powershell
-Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\0083b91"
+Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\d3d198f"
 .\automation\start-workbench.ps1 -Status
 ```
 
-- 立即启动用 `-NativeCurrentLogin`，登录自启用 `-Install -NativeCurrentLogin`，停机用 `-Stop`。无参数是旧 Desktop，`--native` 是旧 LPAC。升级 CLI 先验证空线程和固定回包。
+- 启动用 `-NativeCurrentLogin`，自启用 `-Install -NativeCurrentLogin`，停机用 `-Stop`。无参数是旧 Desktop，`--native` 是旧 LPAC。升级 Codex 先验空线程和固定回包，复核 Work 表达指引。
 - 每 5 秒心跳，失联 20 秒停收。租约 90 秒，每 20 秒续租，75 秒未确认自行停止。静默约 60 秒探测，约 60 秒仍无响应则中断。追问占一个名额。按账号和聊天保存工作目录，每轮更新 `in`。可复用的 App Server 卸载线程后空闲保留 180 秒。
 - 追加、停止走 `turn/steer`、`turn/interrupt`。回执不明先查原聊天，勿重派。分支按官方轮次定位并保留原聊天。浏览器快照用 `browser-preview.png`。
 - 原版式预览由心跳唤醒独立队列，需本机 Word、Excel、PowerPoint。按文件版本缓存打印页，删除源文件时清理。失败可切内容模式。分支共享不可变文件，最后一个引用删除才清理原件。
