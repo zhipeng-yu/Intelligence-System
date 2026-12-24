@@ -4046,16 +4046,49 @@
         (draft.text.trim() || draft.files.length));
     }
 
+    // Ask the reader to open the original with its normal permissions. Only a
+    // password request is conclusive. The host also checks with PyMuPDF.
+    async function workbenchPdfAccess(file, signal) {
+      const pdf = await import('/workbench-pdfjs-6.5.438.min.js').catch(() => null);
+      if (!pdf) return '';
+      signal.throwIfAborted();
+      pdf.GlobalWorkerOptions.workerSrc = '/workbench-pdfjs-6.5.438.worker.min.js';
+      const range = new pdf.PDFDataRangeTransport(file.size, null, true);
+      let stopped = false, loading, interrupt;
+      const interrupted = new Promise((_, reject) => { interrupt = reject; });
+      const cancel = () => interrupt(signal.reason);
+      signal.addEventListener('abort', cancel, { once: true });
+      range.requestDataRange = (begin, end) => {
+        file.slice(begin, end).arrayBuffer().then(bytes => {
+          if (!stopped) range.onDataRange(begin, new Uint8Array(bytes));
+        }).catch(interrupt);
+      };
+      try {
+        loading = pdf.getDocument({ range, disableAutoFetch: true, disableStream: true, verbosity: 0 });
+        await Promise.race([loading.promise, interrupted]);
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error.name === 'PasswordException') {
+          return '打开这份 PDF 需要密码。请向文件提供方索取可直接打开的授权版本，无需在聊天里填写密码。';
+        }
+        // A browser reader failure is not evidence that the file is locked.
+      } finally {
+        stopped = true;
+        signal.removeEventListener('abort', cancel);
+        await loading?.destroy().catch(() => {});
+      }
+      return '';
+    }
+
     async function checkWorkbenchPdfs(files, signal) {
       const pdfs = files.filter(file => /\.pdf$/i.test(file.name));
       if (!pdfs.length) return;
-      // If the static helper is not available during rollout, Pages still
-      // performs the identical check before accepting the attachment.
-      const checks = await import('/workbench-pdf.js').catch(() => null);
+      const checks = await import('/workbench-pdf.js?v=2').catch(() => null);
       if (!checks) return;
       for (const file of pdfs) {
         signal.throwIfAborted();
-        const issue = await checks.checkPdf(file).catch(() => '无法读取本地文件，请重新添加。');
+        const issue = await checks.checkPdf(file, pdf => workbenchPdfAccess(pdf, signal))
+          .catch(() => '无法读取本地文件，请重新添加。');
         signal.throwIfAborted();
         if (issue) throw Object.assign(new Error('「' + file.name + '」' + issue), { upload: true });
       }

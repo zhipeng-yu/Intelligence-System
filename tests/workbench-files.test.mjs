@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { EXTENSIONS, MAX_BYTES, metadata, textPart, validateFile } from '../functions/api/workbench/_files.js';
+import { checkPdf } from '../workbench-pdf.js';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64');
 const webp = Buffer.from('UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAUAmJaQAA3AA/vz0AAA=', 'base64');
@@ -55,13 +56,26 @@ test('PDF samples allow ordinary exporter padding and diagnose the failing marke
   assert.equal((await check('讲义.PDF', padded)).mime, 'application/pdf');
   for (const [body, reason] of [
     ['html\n%%EOF', /文件头/], ['%PDF-1.7\ntrailer', /结束标记/],
-    [pdf + 'not PDF data', /结束标记/], ['%PDF-1.7\ntrailer <</Encrypt 7 0 R>>\n%%EOF', /加密标记/]
+    [pdf + 'not PDF data', /结束标记/], ['%PDF-1.7\ntrailer <</Encrypt 7 0 R>>', /结束标记/]
   ]) {
     const issue = await check('讲义.pdf', body);
     assert.equal(issue.status, 400);
     assert.match(issue.error, reason);
   }
   assert.equal((await check('讲义.pdf', '%PDF-1.7\n/EncryptMetadata false\n%%EOF')).mime, 'application/pdf');
+});
+
+test('the encryption entry requests a reader check, not an automatic rejection', async () => {
+  const sample = '%PDF-1.7\ntrailer <</Encrypt 7 0 R>>\nstartxref\n9\n%%EOF\n';
+  const file = new File([sample], '示例.pdf');
+  let opens = 0;
+  const canRead = async f => { opens++; assert.equal(f, file); return ''; };
+  assert.equal(await checkPdf(file, canRead), '');
+  assert.equal(await checkPdf(file, async () => '需要打开密码'), '需要打开密码');
+  assert.equal(await checkPdf(new File([pdf], '普通.pdf'), canRead), '');
+  assert.equal(opens, 1);
+  assert.equal((await validateFile(file)).mime, 'application/pdf');
+  assert.equal((await check('资料.zip', zip([['示例.pdf', sample]]))).mime, 'application/zip');
 });
 
 test('workbench names, declared MIME and actual bytes are independently checked', async () => {
@@ -80,7 +94,7 @@ test('workbench names, declared MIME and actual bytes are independently checked'
   assert.equal((await validateFile(oversized)).status, 413);
   for (const args of [
     ['x.png', png, 'application/pdf'], ['x.pdf', png, 'application/pdf'], ['x.png', png.subarray(0, -1)],
-    ['x.jpg', png], ['x.webp', png], ['x.pdf', '%PDF-1.7'], ['x.pdf', '%PDF-1.7\n/Encrypt 1 0 R\n%%EOF'],
+    ['x.jpg', png], ['x.webp', png], ['x.pdf', '%PDF-1.7'], ['x.pdf', '%PDF-1.7\n/Encrypt 1 0 R'],
     ['x.png', pdf], ['x.txt', pdf], ['x.md', png], ['x.json', '{}', 'image/jpeg']
   ]) assert.equal((await check(...args)).status, 400, args[0]);
 });

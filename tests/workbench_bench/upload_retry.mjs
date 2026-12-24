@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import { mkdtemp, unlink, rmdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -11,11 +13,17 @@ import { createInterface } from 'node:readline';
 const { chromium } = createRequire(resolve(process.argv[2], 'package.json'))('playwright-core');
 const dir = await mkdtemp(join(tmpdir(), 'ledu-upload-'));
 const files = ['合成期末大讲义.pdf', '参考卷.pdf'].map(name => join(dir, name));
+const locked = join(dir, '需要密码.pdf');
 const preview = spawn(process.execPath, ['tests/preview-server.mjs', '--workbench-demo', '--exit-on-stdin-close'], {
   cwd: new URL('../../', import.meta.url), windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'],
   env: { ...process.env, LEDU_PREVIEW_PORT: '0' }
 });
 const closed = once(preview, 'close');
+async function digest(stream) {
+  const hash = createHash('sha256');
+  for await (const bytes of stream) hash.update(bytes);
+  return hash.digest('hex');
+}
 let browser;
 try {
   const [ready] = await once(createInterface({ input: preview.stdout }), 'line', { signal: AbortSignal.timeout(15000) });
@@ -26,9 +34,15 @@ try {
 import pymupdf as pdf, sys, re
 with pdf.open() as doc:
     doc.new_page().insert_text((60, 70), "Synthetic upload test")
-    data = doc.tobytes()
-xref = data.index(b"xref\n")
-for path, size in zip(sys.argv[1:], (131775639,385536)):
+    plain = doc.tobytes()
+    protected = doc.tobytes(encryption=pdf.PDF_ENCRYPT_AES_256, owner_pw="fixture-owner",
+                           permissions=pdf.PDF_PERM_PRINT | pdf.PDF_PERM_COPY)
+    doc.save(sys.argv[3], encryption=pdf.PDF_ENCRYPT_AES_256, owner_pw="fixture-owner", user_pw="fixture-open")
+    assert b"/Encrypt" in protected[-2048:]
+with pdf.open(sys.argv[3]) as doc:
+    assert doc.needs_pass
+for path, size, data in zip(sys.argv[1:3], (131775639,385536), (protected,plain)):
+    xref = data.index(b"xref\n")
     pad = size - len(data)
     for _ in range(3):
         tail = re.sub(rb'startxref\n\d+', b'startxref\n' + str(xref + pad).encode(), data[xref:])
@@ -38,9 +52,9 @@ for path, size in zip(sys.argv[1:], (131775639,385536)):
         f.seek(pad, 1)
         f.write(tail)
     with pdf.open(path) as doc:
-        assert doc.page_count == 1 and not doc.is_repaired
+        assert not doc.needs_pass and doc.page_count == 1 and not doc.is_repaired
         doc[0].get_pixmap()
-`, ...files], { windowsHide: true });
+`, ...files, locked], { windowsHide: true });
   assert.equal(generated.status, 0, generated.stderr.toString());
   browser = await chromium.launch({ channel: 'chrome', headless: true });
   for (const width of [1440, 390]) {
@@ -69,15 +83,18 @@ for path, size in zip(sys.argv[1:], (131775639,385536)):
       await page.waitForSelector('#wbFiles[accept*=".pdf"]', { state: 'attached' });
       await page.locator('#wbInput').fill('合成上传验收');
       const attach = page.locator('#wbFiles'), send = page.locator('#wbSend');
-      for (const [data, reason] of [['wrong', '文件头'], ['%PDF-1.7', '结束标记'],
-        ['%PDF-1.7\n/Encrypt 7 0 R\n%%EOF', '加密标记']]) {
+      for (const [data, reason] of [['wrong', '文件头'], ['%PDF-1.7', '结束标记']]) {
         await attach.setInputFiles({ name: '异常样张.pdf', mimeType: 'application/pdf', buffer: Buffer.from(data) });
         await send.click();
         await page.locator('#wbNotice').filter({ hasText: reason }).waitFor();
         assert.match(await page.locator('#wbNotice').innerText(), /异常样张\.pdf/);
         await page.locator('#wbDrafts .wb-remove').first().click();
       }
+      await attach.setInputFiles(locked);
+      await send.click();
+      await page.locator('#wbNotice').filter({ hasText: /需要密码\.pdf.*需要密码/ }).waitFor({timeout:10000});
       assert.equal(sent + started, 0);
+      await page.locator('#wbDrafts .wb-remove').first().click();
       await attach.setInputFiles(files);
       await page.locator('#wbDrafts .wb-file').nth(1).waitFor();
       await send.click();
@@ -92,11 +109,15 @@ for path, size in zip(sys.argv[1:], (131775639,385536)):
       await send.click();
       await retry.waitFor();
       await page.locator('a[download="课堂练习.pdf"]').last().waitFor({ timeout: 45000 });
+      const href = await page.locator('a[download="合成期末大讲义.pdf"]').first().getAttribute('href');
+      const original = await fetch(new URL(href, origin), { headers: { Origin: origin, 'X-Workbench-User': 'u0' } });
+      assert.equal(original.status, 200);
+      assert.equal(await digest(original.body), await digest(createReadStream(files[0])));
       assert.equal(started, 2);
       assert.equal(sent, 1);
       assert.deepEqual(parts.sort((a,b) => a-b), [1, ...Array.from({length:16}, (_,i)=>i+1), 16, 16]);
       assert.deepEqual(errors, []);
-      console.log(width, 'PDF preflight, cancel, resume, lost ack, 1 submission, 1 PDF delivered');
+      console.log(width, 'locked PDF stopped before upload, readable marked PDF unchanged, cancel, resume, lost ack, 1 submission, 1 PDF delivered');
     } catch (e) {
       console.error({ width, started, sent, parts, errors, notice: await page.locator('#wbNotice').textContent() });
       throw e;
@@ -106,6 +127,6 @@ for path, size in zip(sys.argv[1:], (131775639,385536)):
   await browser?.close();
   preview.stdin.end();
   await closed;
-  for (const f of files) await unlink(f).catch(e => { if (e.code !== 'ENOENT') throw e; });
+  for (const f of [...files,locked]) await unlink(f).catch(e => { if (e.code !== 'ENOENT') throw e; });
   await rmdir(dir);
 }

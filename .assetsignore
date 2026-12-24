@@ -1,5 +1,8 @@
 *
 !index.html
 !workbench-pdf.js
+!workbench-pdfjs-6.5.438.min.js
+!workbench-pdfjs-6.5.438.worker.min.js
+!workbench-pdfjs-6.5.438.LICENSE.txt
 !workbench-katex-0.19.1.min.js
 !_routes.json
