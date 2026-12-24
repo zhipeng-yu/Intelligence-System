@@ -2,7 +2,7 @@
 
 ## 正式环境
 
-2026-12-24 [正式站](https://ledu-school-archive.pages.dev/) Pages `1079ae3e`，网页、Functions 与处理器均为 `0083b91`。沿用 29 项 D1 迁移。回退版本为 Pages `d23b3caf`、处理器 `ba51179`。[验收记录](artifacts/workbench-host/report.md)。
+2026-12-24 [正式站](https://ledu-school-archive.pages.dev/) Pages `f7dbc2d4`，网页 `58fd5a8`。Functions 和处理器沿用 `0083b91`，D1 仍为 29 项迁移。仅回退选择器用 Pages `1079ae3e`，无需停机。对话区升级前为 Pages `d23b3caf`、处理器 `ba51179`。[验收记录](artifacts/workbench-host/report.md)。
 
 对话区按 `activity` 展示已有公开事件、命令和输出，隐藏凭据，不传内部推理。模型与强度来自 `status.catalog`，滑杆的「极高」对应 `xhigh`，点闪电可选完整档位。目录变动导致选择失效时，须重新选择。
 
