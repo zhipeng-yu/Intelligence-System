@@ -7,6 +7,70 @@ import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const { chromium } = createRequire(resolve(process.argv[2], 'package.json'))('playwright-core');
+
+async function checkPicker(page, width, mobile) {
+  const options = page.locator('#wbOptions'), panel = page.locator('#wbChoices');
+  const slider = panel.getByRole('slider', { name: '推理强度' });
+  const choose = locator => mobile ? locator.tap() : locator.click();
+  const snap = async name => {
+    await page.mouse.move(0, 0);
+    await panel.evaluate(el => Promise.all(el.getAnimations({subtree:true}).map(a => a.finished)));
+    const box = await panel.boundingBox(), anchor = await options.boundingBox();
+    const {width:w,height:h} = page.viewportSize();
+    assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= w && box.y + box.height <= h, JSON.stringify(box));
+    if (!mobile) {
+      assert.ok(Math.abs(box.x + box.width - anchor.x - anchor.width) <= 1);
+      assert.ok(Math.abs(anchor.y - box.y - box.height - 8) <= 1);
+      assert.equal(box.width, 280);
+      assert.ok(Math.abs(box.height - (name === 'models' ? 322 : 107)) <= 2, JSON.stringify(box));
+    }
+    const form = await page.locator('#wbForm').boundingBox();
+    if (mobile && name === 'picker' && form.y > box.height + 18)
+      assert.ok(box.y + box.height <= form.y);
+    const x = Math.max(0,form.x-24), y = Math.max(0,Math.min(box.y,form.y)-18);
+    await page.screenshot({path:resolve(process.argv[2], name+'-'+width+'.png'),
+      clip:{x,y,width:Math.min(w-x,form.width+48),height:Math.min(h-y,Math.max(form.y+form.height,box.y+box.height)-y+20)}});
+  };
+  await choose(options);
+  assert.equal(await slider.getAttribute('max'), '4');
+  assert.equal(await slider.getAttribute('aria-valuetext'), '中');
+  assert.equal(await panel.locator('[data-choice]').count(), 0);
+  await choose(panel.locator('.wb-current-model'));
+  assert.equal(await panel.locator('[data-choice^="model-"]').count(), 9);
+  assert.equal(await panel.locator('[aria-pressed=true]').getAttribute('data-choice'), 'model-gpt-6.2-sol');
+  await choose(panel.locator('[data-choice="model-gpt-6.3-astra"]'));
+  const bar = await slider.boundingBox(), mid = bar.y + bar.height/2;
+  const at = fraction => bar.x + 15 + (bar.width - 30)*fraction;
+  if (mobile) await page.touchscreen.tap(at(.75), mid);
+  else {
+    await page.mouse.move(at(.25),mid);
+    await page.mouse.down();
+    await page.mouse.move(at(.75),mid,{steps:14});
+    await page.mouse.up();
+  }
+  assert.equal(await slider.getAttribute('aria-valuetext'), '极高');
+  assert.equal(await page.locator('#wbModelLabel').textContent(), 'GPT-6.3 Astra');
+  assert.equal(await page.locator('#wbEffortLabel').textContent(), '极高');
+  assert.match(await options.getAttribute('title'), /4×/);
+  assert.equal(await panel.locator('.wb-strength-stops i').count(),5);
+  await snap('picker');
+  await choose(panel.locator('.wb-current-model'));
+  assert.equal(await panel.locator('[aria-pressed=true]').getAttribute('data-choice'), 'model-gpt-6.3-astra');
+  await snap('models');
+  await page.keyboard.press('End');
+  assert.equal(await page.locator(':focus').getAttribute('data-choice'), 'model-gpt-5.6-luna');
+  await page.keyboard.press('Escape');
+  assert.equal(await slider.inputValue(), '3');
+  await slider.press('End');
+  assert.equal(await slider.getAttribute('aria-valuetext'), 'Max');
+  await slider.press('ArrowLeft');
+  assert.equal(await slider.getAttribute('aria-valuetext'), '极高');
+  await page.keyboard.press('Escape');
+  assert.ok(await panel.isHidden());
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'wbOptions');
+  console.log(width, 'model list, anchor, slider, keyboard, escape OK');
+}
+
 const preview = spawn(process.execPath, ['tests/preview-server.mjs', '--workbench-demo', '--exit-on-stdin-close'], {
   cwd: new URL('../../', import.meta.url), windowsHide:true, stdio:['pipe','pipe','inherit'],
   env: { ...process.env, LEDU_PREVIEW_PORT: process.env.LEDU_PREVIEW_PORT || '0' }
@@ -18,9 +82,9 @@ try {
   const url = /http:\/\/127\.0\.0\.1:\d+$/.exec(line)?.[0];
   assert.ok(url);
   browser = await chromium.launch({channel:'chrome', headless:true});
-  for (const width of [1440,390]) {
-    const mobile = width === 390;
-    const page = await browser.newPage({ viewport:{width,height:mobile?844:900}, isMobile:mobile, hasTouch:mobile });
+  for (const [width,height] of [[1440,900],[320,720],[844,390],[390,844]]) {
+    const mobile = width < 1000;
+    const page = await browser.newPage({ viewport:{width,height}, isMobile:mobile, hasTouch:mobile });
     const errors = [];
     page.on('pageerror', e=>errors.push(e.message));
     page.setDefaultTimeout(12000);
@@ -32,14 +96,27 @@ try {
       await page.locator('#wbAccount').click();
     };
     await input.waitFor();
+    await input.fill('请根据课程安排整理一份家长通知。');
+    await checkPicker(page, width, mobile);
+    if (width === 320 || width === 844) {
+      assert.deepEqual(errors,[]);
+      await page.close();
+      continue;
+    }
     await account();
     await page.selectOption('#wbTheme','dark');
     await page.keyboard.press('Escape');
     if (mobile) await page.keyboard.press('Escape');
     await page.locator('#wbOptions').click();
-    await page.locator('#wbChoices [data-choice^="model-"]').first().click();
-    await page.locator('#wbChoices [data-choice^="effort-"]').last().click();
+    await page.locator('#wbChoices .wb-strength-label svg').click();
+    assert.equal(await page.locator('#wbChoices [data-choice^="effort-"]').count(),7);
+    await page.locator('#wbChoices [data-choice="effort-persistent"]').click();
+    assert.equal(await page.locator('#wbChoices input').inputValue(),'6');
+    if (mobile) await page.locator('#wbOptions').tap();
+    else await input.click();
+    assert.ok(await page.locator('#wbChoices').isHidden());
     const choice = await page.locator('#wbOptions').innerText();
+    assert.match(choice, /Persistent/);
     const text = '试发草稿 ' + width;
     await input.fill(text);
     await input.dispatchEvent('keydown',{key:'Enter',isComposing:true,bubbles:true});
@@ -76,7 +153,9 @@ try {
     const hold = new Promise(done=>{release=done;});
     await page.route('**/api/workbench/messages', async route=>{
       posts++;
-      assert.ok(route.request().postDataBuffer().includes(file.buffer));
+      const body = route.request().postDataBuffer();
+      assert.ok(body.includes(file.buffer));
+      assert.ok(body.includes('gpt-6.3-astra') && body.includes('persistent'));
       if (posts===1) {
         await hold;
         await route.fulfill({status:400,json:{error:'合成重试'}});

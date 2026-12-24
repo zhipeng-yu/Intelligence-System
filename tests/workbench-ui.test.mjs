@@ -103,6 +103,16 @@ test('legacy model IDs keep their supported controls and newer effort names rema
     ['关闭', '极低', 'Max', 'Persistent', 'Ultra', 'new-level']);
 });
 
+test('the slider maps 极高 to the fourth stop and preserves extended or custom levels', () => {
+  const common = ['low', 'medium', 'high', 'xhigh', 'max'];
+  const all = [...common, 'ultra', 'persistent'];
+  assert.deepEqual([...ui.workbenchSliderEfforts(all, 'xhigh')].map(workbenchEffortLabel),
+    ['低', '中', '高', '极高', 'Max']);
+  for (const level of ['ultra','persistent']) assert.deepEqual(ui.workbenchSliderEfforts(all, level), all);
+  for (const efforts of [['low'], ['none','high','ultra'], ['low','medium','high','xhigh','ultra','new']])
+    assert.deepEqual([...ui.workbenchSliderEfforts(efforts, 'low')], efforts);
+});
+
 test('workbench composer drops the privacy footer and keeps its attachment-limit description', () => {
   assert.doesNotMatch(html, /wbPrivacy|对话与文件会保存在你的账号下/);
   assert.match(html, /id="wbInput"[^>]*aria-describedby="wbLimit"/);

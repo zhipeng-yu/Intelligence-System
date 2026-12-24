@@ -977,7 +977,7 @@
     #workbenchView:not([data-empty]) #wbWelcome { display: none; }
     #wbWelcome { text-align: center; margin-bottom: 26px; font-size: clamp(23px,3vw,30px); font-weight: 550; letter-spacing: -.03em; }
     #wbForm { position: relative; padding: 10px; border-radius: 20px; background: var(--wb-pop); border: 1px solid var(--wb-line); box-shadow: 0 2px 6px #00000008,0 5px 24px #0000000b; transition: border-color 180ms, box-shadow 200ms; }
-    #wbForm:focus-within { border-color: color-mix(in srgb,var(--wb-line) 45%,var(--wb-accent)); box-shadow: 0 3px 10px #0000000a,0 6px 28px #0000000c; }
+    #wbForm:focus-within:not(:has(#wbOptions[aria-expanded=true])) { border-color: color-mix(in srgb,var(--wb-line) 45%,var(--wb-accent)); box-shadow: 0 3px 10px #0000000a,0 6px 28px #0000000c; }
     #workbenchView.dragging #wbForm { outline: 2px dashed var(--red); outline-offset: 4px; }
     #wbInput { display: block; flex: 1; min-width: 32px; width: 0; border: 0; background: transparent; border-radius: 5px; resize: none; padding: 5px 4px; min-height: 34px; max-height: min(24dvh,200px); font-size: 16px; line-height: 1.5; color: var(--wb-ink); scrollbar-width: thin; }
     #wbInput::placeholder { color: var(--wb-muted); }
@@ -995,20 +995,61 @@
     #wbSend:active:not(:disabled) { transform: scale(.9); }
     #wbForm[aria-busy=true] #wbSend svg { display: none; }
     #wbForm[aria-busy=true] #wbSend::after { content: ""; width: 13px; height: 13px; border: 2px solid #ffffff80; border-top-color: white; border-radius: 50%; animation: spin 750ms linear infinite; }
-    #wbOptions { display: flex; align-items: center; column-gap: 6px; max-width: 45%; height: 34px; white-space: nowrap; padding: 0 8px; font-size: 13px; }
+    #wbOptions { display: flex; align-items: center; column-gap: 4px; height: 32px; border-radius: 16px; white-space: nowrap; padding: 0 10px; font-size: 14px; }
+    #wbOptions[aria-expanded=true] { background: color-mix(in srgb,var(--wb-ink) 6%,var(--wb-pop)); }
     #wbOptions span { overflow: hidden; text-overflow: ellipsis; }
     #wbEffortLabel { flex: none; max-width: 45%; color: var(--wb-muted); }
-    #wbOptions::after { content: ""; flex: none; width: 5px; height: 5px; border: solid var(--wb-muted); border-width: 0 1.4px 1.4px 0; margin: 0 2px 3px 0; transform: rotate(45deg); }
     #wbEffortLabel:empty { display: none; }
     .wb-pop { position: absolute; bottom: calc(100% + 7px); z-index: 4; display: grid; gap: 3px; max-height: min(430px,var(--wb-room,53dvh)); overflow-y: auto; width: min(294px,100%); padding: 7px; background: white; border: 1px solid #e5e7ea; border-radius: 17px; box-shadow: 0 8px 36px #1523371f; text-align: left; font-size: 14px; }
     .wb-pop { --wb-anchor: left; transform-origin: var(--wb-anchor) bottom; animation: wb-pop-in 170ms var(--ease); }
     .wb-pop.wb-below { bottom: auto; top: calc(100% + 7px); transform-origin: var(--wb-anchor) top; }
     @keyframes wb-pop-in { from { opacity: 0; transform: scale(.96); } }
-    #wbChoices { --wb-anchor: right; right: 0; max-height: min(560px,var(--wb-room,53dvh)); overscroll-behavior: contain; }
-    .wb-choice-group { display: grid; gap: 2px; overflow-y: auto; min-height: 40px; scrollbar-width: thin; }
-    #wbChoices button:focus-visible { outline-offset: -2px; outline-width: 2px; }
-    #wbChoices .wb-default { flex: none; color: var(--ink-soft); font-size: 12px; }
-    #wbChoices .wb-choice-group + small { border-top: 1px solid #edf0f2; margin-top: 3px; padding-top: 8px; }
+    #wbChoices {
+      --wb-anchor: right; --slider-blue: #0788ff; --slider-text: #076ac5;
+      width: min(280px, 100%); padding: 5px; gap: 0; border-radius: 18px; overscroll-behavior: contain;
+      border-color: color-mix(in srgb,var(--wb-line) 65%,transparent);
+      box-shadow: 0 6px 18px #00000013,0 2px 4px #00000004;
+    }
+    [data-wb-dark] #wbChoices { --slider-text: #78bbff; --slider-blue: #168af9; }
+    #wbChoices :is(button,input):focus-visible { outline: 2px solid var(--slider-blue); outline-offset: -2px; }
+    #wbChoices .wb-choice-title { padding: 3px 8px 4px; font-size: 14px; line-height: 20px; color: var(--wb-muted); }
+    #workbenchView #wbChoices .wb-choice-row { width: 100%; min-height: 31.5px; padding: 4px 9px; line-height: 20px; font-size: 14px; }
+    #wbChoices .wb-choice-row[aria-pressed=true]:not(:hover,:focus-visible) { background: transparent; }
+    #wbChoices .wb-choice-row[aria-pressed=true]::after { content: ''; width: 6px; height: 11px; margin: -3px 4px 0 auto;
+      border: solid currentColor; border-width: 0 1.3px 1.3px 0; transform: rotate(35deg); flex: none; }
+    #wbChoices .wb-choice-rate { color: var(--wb-muted); font-size: 12px; white-space: nowrap; }
+    @media (hover:hover) and (pointer:fine) {
+      .wb-choice-row:not(:hover,:focus-visible) .wb-choice-rate { visibility: hidden; }
+    }
+    #wbChoices .wb-strength { position: relative; padding: 6px 8px 0; min-width: 0; }
+    #workbenchView #wbChoices .wb-strength button {
+      justify-content: center; margin-inline: auto; padding: 0 7px; max-width: 100%; gap: 5px;
+    }
+    #wbChoices .wb-strength-label { width: 100%; min-height: 22px; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--slider-text); }
+    #wbChoices .wb-strength-label svg { position: absolute; left: 5px; width: 16px; height: 16px; stroke-width: 1.4; color: var(--wb-muted); }
+    #wbChoices .wb-current-model { min-height: 18px; line-height: 18px; font-size: 13px; color: var(--wb-muted); }
+    #wbChoices .wb-current-model::after { content: ''; width: 5px; height: 5px; border: solid currentColor; border-width: 1px 1px 0 0; transform: rotate(45deg); }
+    .wb-strength-control { position: relative; height: 44px; margin-top: 5px; display: flex; align-items: center; }
+    .wb-strength-track { display: flex; align-items: center; width: 100%; height: 27px; padding: 0 15px;
+      background: color-mix(in srgb,var(--wb-ink) 10%,var(--wb-pop)); border-radius: 99px; overflow: hidden; }
+    .wb-strength-stops { position: relative; width: 100%; display: flex; align-items: center; justify-content: space-between; }
+    .wb-strength-stops::before { content: ''; position: absolute; left: -15px; width: calc(15px + var(--at)); height: 27px; background: var(--slider-blue); }
+    .wb-strength-stops i { position: relative; width: 4px; height: 4px; margin-inline: -2px; border-radius: 50%; background: currentColor; opacity: .25; }
+    .wb-strength-stops .filled { color: white; opacity: .38; }
+    .wb-strength-control input { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0;
+      border: 0; border-radius: 22px; margin: 0; background: transparent; cursor: pointer; touch-action: none; }
+    .wb-strength-control input::-webkit-slider-thumb { appearance: none; width: 30px; height: 30px; border-radius: 50%;
+      background: white; box-shadow: 0 0 0 1px #0001, 0 1px 4px #0002; }
+    .wb-strength-control input::-moz-range-thumb { width: 30px; height: 30px; border-radius: 50%;
+      background: white; border: 0; box-shadow: 0 0 0 1px #0001, 0 1px 4px #0002; }
+    @media (forced-colors:active) {
+      .wb-strength-control input { appearance: auto; }
+      .wb-strength-track { visibility: hidden; }
+    }
+    @media (pointer:coarse) {
+      #workbenchView #wbChoices .wb-choice-row { min-height: 44px; }
+      #wbChoices .wb-strength-label, #wbChoices .wb-current-model { min-height: 36px; }
+    }
     #wbAttach { left: 0; }
     #workbenchView .wb-pop button { display: flex; align-items: center; gap: 10px; padding: 8px 10px; text-align: left; overflow-wrap: anywhere; }
     #workbenchView .wb-pop button:is(:hover,[aria-pressed=true]) { background: #f2f4f6; }
@@ -1757,7 +1798,7 @@
               <input type="file" id="wbCamera" accept="image/png,image/jpeg,image/webp" capture="environment" hidden>
               <button type="button" id="wbAdd" class="wb-icon" aria-label="添加附件" aria-controls="wbAttach" aria-expanded="false" title="添加附件"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg></button>
               <textarea id="wbInput" rows="1" aria-label="消息内容" aria-describedby="wbLimit" placeholder="询问 Codex" maxlength="20000" autocomplete="off"></textarea>
-              <button type="button" id="wbOptions" aria-controls="wbChoices" aria-expanded="false" aria-label="选择模型和推理强度" aria-describedby="wbModelLabel wbEffortLabel"><span id="wbModelLabel">Codex</span><span id="wbEffortLabel">默认</span></button>
+              <button type="button" id="wbOptions" aria-controls="wbChoices" aria-expanded="false" aria-label="选择模型和推理强度"><span id="wbModelLabel">Codex</span><span id="wbEffortLabel">默认</span></button>
               <span id="wbRunningModel" title="本轮模型与推理强度" hidden></span>
               <button type="button" id="wbInterrupt" aria-label="停止任务" hidden>停止</button>
               <button type="submit" class="wb-icon" id="wbSend" aria-label="发送" title="发送" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
@@ -1769,6 +1810,19 @@
               <small>也可以直接粘贴图片或拖入文件。</small>
             </div>
             <div id="wbChoices" class="wb-pop" role="group" aria-label="模型和推理强度" hidden></div>
+            <template id="wbStrength">
+              <div class="wb-strength">
+                <button type="button" class="wb-strength-label" title="查看全部推理强度">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 3.5 13a1 1 0 0 0 .8 1.7H11L10 22l10.5-11a1 1 0 0 0-.8-1.7H13Z"/></svg>
+                  <span></span>
+                </button>
+                <button type="button" class="wb-current-model"></button>
+                <div class="wb-strength-control">
+                  <div class="wb-strength-track" aria-hidden="true"><div class="wb-strength-stops"></div></div>
+                  <input type="range" min="0" step="1" aria-label="推理强度">
+                </div>
+              </div>
+            </template>
           </form>
         </div>
       </section>
@@ -4092,7 +4146,7 @@
 
     function workbenchEffortLabel(effort) {
       const labels = { default: '默认', none: '关闭', minimal: '极低', low: '低', medium: '中',
-        high: '高', xhigh: '最高', max: 'Max', persistent: 'Persistent', ultra: 'Ultra' };
+        high: '高', xhigh: '极高', max: 'Max', persistent: 'Persistent', ultra: 'Ultra' };
       return Object.hasOwn(labels, effort) ? labels[effort] : effort;
     }
 
@@ -4114,6 +4168,12 @@
 
     function workbenchModelLabel(model) {
       return model.multiplier ? model.name + ' ' + model.multiplier + '×' : model.name;
+    }
+
+    function workbenchSliderEfforts(efforts, level) {
+      const standard = ['low', 'medium', 'high', 'xhigh', 'max'];
+      return standard.includes(level) && standard.every((value, index) => efforts[index] === value)
+        ? standard : efforts;
     }
 
     function chooseWorkbenchModel(state, selected) {
@@ -4930,12 +4990,27 @@
         }
       }
       function fitPopup(panel) {
-        const area = view.getBoundingClientRect(), anchor = el('Form').getBoundingClientRect();
+        const area = view.getBoundingClientRect(), box = form.getBoundingClientRect();
+        const choices = panel === el('Choices');
+        const anchor = choices ? el('Options').getBoundingClientRect() : box;
         const viewport = window.visualViewport;
-        const above = anchor.top - Math.max(area.top, viewport?.offsetTop || 0);
+        const limit = Math.max(area.top, viewport?.offsetTop || 0);
+        // On narrow screens the popover would cover the entire draft. Clear it when space permits.
+        const top = choices && mobile.matches && box.top - limit >= panel.scrollHeight + 18 ? box.top : anchor.top;
+        const above = top - limit;
         const below = Math.min(area.bottom, viewport ? viewport.offsetTop + viewport.height : innerHeight) - anchor.bottom;
-        panel.classList.toggle('wb-below', below > above);
-        panel.style.setProperty('--wb-room', Math.max(0, Math.floor(Math.max(above, below)) - 16) + 'px');
+        const down = below > above && (!choices || above < panel.scrollHeight + 18);
+        panel.classList.toggle('wb-below', down);
+        panel.style.setProperty('--wb-room', Math.max(0, Math.floor(down ? below : above) - 16) + 'px');
+        if (!choices) return;
+        const left = Math.max(area.left, viewport?.offsetLeft || 0) + 8;
+        const right = Math.min(area.right, viewport ? viewport.offsetLeft + viewport.width : innerWidth) - 8;
+        panel.style.maxWidth = Math.max(0, right - left) + 'px';
+        const edge = Math.min(right, Math.max(left + panel.offsetWidth, anchor.right));
+        const origin = box.top + form.clientTop;
+        panel.style.right = box.left + form.clientLeft + form.clientWidth - edge + 'px';
+        panel.style.top = down ? anchor.bottom - origin + 8 + 'px' : 'auto';
+        panel.style.bottom = down ? 'auto' : origin + form.clientHeight - top + 8 + 'px';
       }
       function refitMenus() {
         if (visible()) resizeInput();
@@ -4950,78 +5025,96 @@
         if (!open) return;
         el(id).hidden = false;
         el(popupButtons[id]).setAttribute('aria-expanded', 'true');
-        if (id === 'Choices') syncComposer('model');
+        if (id === 'Choices') syncComposer('slider');
         else {
           fitPopup(el(id));
           el(id).querySelector('button').focus({ preventScroll: true });
         }
       }
-      function renderChoices({ models, selected }, focusGroup) {
-        const panel = el('Choices');
-        const previous = panel.contains(document.activeElement) ? document.activeElement.dataset.choice : null;
-        // Keep focus inside the form as the old option nodes are replaced.
-        if (previous) el('Options').focus({ preventScroll: true });
-        panel.replaceChildren();
-        function section(label) {
-          const group = node('div', '', 'wb-choice-group');
-          group.setAttribute('role', 'group');
-          group.setAttribute('aria-label', label);
-          panel.append(node('small', label), group);
-          return group;
+      function saveChoice(page) {
+        state.tab.choice = { model: state.model, effort: state.effort };
+        syncComposer(page);
+        updateControls();
+      }
+      function renderStrength(panel, selected, level) {
+        panel.append(el('Strength').content.cloneNode(true));
+        const title = panel.querySelector('.wb-strength-label');
+        const name = panel.querySelector('.wb-current-model');
+        name.textContent = selected.name;
+        name.title = '选择模型 · ' + workbenchModelLabel(selected);
+        name.setAttribute('aria-label', name.title);
+        name.onclick = () => syncComposer('model');
+        title.onclick = () => syncComposer('effort');
+        const levels = workbenchSliderEfforts(selected.efforts, level);
+        const range = panel.querySelector('input');
+        const stops = panel.querySelector('.wb-strength-stops');
+        stops.append(...levels.map(() => node('i')));
+        range.max = levels.length - 1;
+        range.disabled = levels.length === 1;
+        range.value = levels.indexOf(level);
+        function draw() {
+          const position = range.valueAsNumber;
+          const text = workbenchEffortLabel(levels[position]);
+          title.querySelector('span').textContent = text;
+          title.setAttribute('aria-label', text + '，查看全部推理强度');
+          range.setAttribute('aria-valuetext', text);
+          stops.style.setProperty('--at', 100 * position / Math.max(1, levels.length - 1) + '%');
+          [...stops.children].forEach((dot, index) => dot.classList.toggle('filled', index <= position));
         }
-        function option(group, key, value, label, isDefault, choose) {
-          const button = node('button', label);
+        draw();
+        range.oninput = () => {
+          if (state.posting) return;
+          state.effort = levels[range.valueAsNumber];
+          draw();
+          saveChoice();
+        };
+      }
+      function renderChoices({ models, selected, level }, page) {
+        const panel = el('Choices');
+        if (panel.contains(document.activeElement)) el('Options').focus({ preventScroll: true });
+        panel.replaceChildren();
+        panel.dataset.page = page;
+        function option(value, label, model) {
+          const button = node('button', label, 'wb-choice-row');
           button.type = 'button';
-          button.dataset.choice = key + '-' + value;
-          button.setAttribute('aria-label', label);
-          button.setAttribute('aria-pressed', String(state[key] === value));
-          if (isDefault && state.status.catalog) button.append(node('span', '默认', 'wb-default'));
+          button.dataset.choice = page + '-' + value;
+          button.setAttribute('aria-pressed', String(value === (model ? selected?.id : level)));
+          if (model?.multiplier) button.append(node('span', model.multiplier + '×', 'wb-choice-rate'));
+          const isDefault = model ? model.is_default : value === selected.default_effort;
+          button.title = (model ? workbenchModelLabel(model) : label) + (isDefault ? ' · 默认' : '');
+          button.setAttribute('aria-label', button.title);
           button.addEventListener('click', () => {
             if (state.posting) return;
-            choose();
-            state.tab.choice = { model: state.model, effort: state.effort };
-            updateControls();
+            if (model) chooseWorkbenchModel(state, model);
+            else state.effort = value;
+            if (model && !model.efforts.length) closePopups(true);
+            saveChoice('slider');
           });
-          group.append(button);
+          panel.append(button);
         }
-        const modelGroup = section('模型');
-        for (const model of models) {
-          option(modelGroup, 'model', model.id, workbenchModelLabel(model), model.is_default, () => {
-            chooseWorkbenchModel(state, model);
-            if (!model.efforts.length) closePopups(true);
-            syncComposer('effort');
-          });
+        if (page === 'slider') renderStrength(panel, selected, level);
+        else if (page === 'model') {
+          panel.append(node('div', '选择模型', 'wb-choice-title'));
+          for (const model of models) option(model.id, model.name, model);
+        } else {
+          panel.append(node('div', '选择推理强度', 'wb-choice-title'));
+          for (const value of selected.efforts) option(value, workbenchEffortLabel(value));
         }
-        let effortGroup;
-        if (selected?.efforts.length) {
-          effortGroup = section('推理强度');
-          for (const value of selected.efforts) {
-            option(effortGroup, 'effort', value, workbenchEffortLabel(value), value === selected.default_effort, () => {
-              state.effort = value;
-              closePopups(true);
-              syncComposer();
-            });
-          }
-        }
-        if (state.status.demo) panel.append(node('small', state.status.native_paid
-          ? '本机合成账号，发送会调用真实模型并消耗额度。' : '本地模拟，使用固定样例，不调用模型。'));
+        if (state.status.demo && state.status.native_paid)
+          panel.append(node('small', '本机合成账号，发送会调用真实模型并消耗额度。'));
         fitPopup(panel);
-        const group = focusGroup === 'effort' && effortGroup ? effortGroup : modelGroup;
-        const kept = !focusGroup && [...panel.querySelectorAll('button')].find(b => b.dataset.choice === previous);
-        const target = kept || group.querySelector('[aria-pressed=true]') || group.querySelector('button');
-        if (previous || focusGroup) {
-          target.focus({ preventScroll: true });
-          target.scrollIntoView({ block: 'nearest' });
-        }
+        const target = panel.querySelector('input:enabled,[aria-pressed=true]') || panel.querySelector('button');
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'nearest' });
       }
-      function syncComposer(focusGroup) {
+      function syncComposer(requestedPage) {
         if (!state?.status || state.posting) return;
         const choice = workbenchModelChoice(state);
         const { models, selected, level, error } = choice;
         // Resolve the initial defaults once. A later update must never silently
         // substitute a different model or effort for the teacher's next send.
         if (!error && state.status.online) chooseWorkbenchModel(state, selected);
-        const label = selected?.id === 'default' ? 'Codex' : selected ? workbenchModelLabel(selected)
+        const label = selected?.id === 'default' ? 'Codex' : selected ? selected.name
           : models.length ? '选择模型' : '暂无模型';
         const strength = !selected?.efforts.length ? '' : error ? '选择强度' : workbenchEffortLabel(level);
         if (el('ModelLabel').textContent !== label || el('EffortLabel').textContent !== strength) {
@@ -5029,13 +5122,19 @@
           el('EffortLabel').textContent = strength;
           if (input.value) resizeInput();
         }
-        el('Options').title = strength ? label + ' · 推理强度 ' + strength : label;
+        const description = selected ? workbenchModelLabel(selected) : label;
+        el('Options').title = description + (strength ? ' · 推理强度 ' + strength : '');
+        el('Options').setAttribute('aria-description', el('Options').title);
         if (el('ModelNotice').textContent !== error) el('ModelNotice').textContent = error;
         if (el('Choices').hidden) return;
         if (!models.length) return closePopups(true);
-        const signature = JSON.stringify([models, state.model, state.effort, state.status.demo]);
-        if (focusGroup || state.choiceSignature !== signature) {
-          renderChoices(choice, focusGroup);
+        let page = requestedPage || el('Choices').dataset.page;
+        if (!selected?.efforts.length) page = 'model';
+        else if (error && page === 'slider') page = 'effort';
+        // The range updates in place so a status poll or input event cannot interrupt a drag.
+        const signature = JSON.stringify([models, selected?.id, page, state.status.demo, state.status.native_paid]);
+        if (requestedPage || state.choiceSignature !== signature) {
+          renderChoices(choice, page);
           state.choiceSignature = signature;
         }
       }
@@ -5047,6 +5146,7 @@
         el('Choices').replaceChildren();
         el('ModelNotice').hidden = true;
         el('ModelNotice').textContent = el('Options').title = '';
+        el('Options').removeAttribute('aria-description');
         el('ModelLabel').textContent = 'Codex';
         el('EffortLabel').textContent = '默认';
         el('Camera').value = '';
@@ -5055,8 +5155,19 @@
         if (!event.target.closest('#wbAttach,#wbChoices,#wbAdd,#wbOptions')) closePopups();
       });
       el('Form').addEventListener('keydown', event => {
-        if (event.key === 'Escape') closePopups(true);
-        if (el('Choices').contains(event.target) && ['ArrowDown','ArrowUp','Home','End'].includes(event.key)) {
+        const panel = el('Choices');
+        if (event.key === 'Escape') {
+          if (!panel.hidden && panel.dataset.page !== 'slider') {
+            const { selected, error } = workbenchModelChoice(state);
+            if (!error && selected?.efforts.length) return syncComposer('slider');
+          }
+          return closePopups(true);
+        }
+        if (event.target.type === 'range' && event.key === 'Enter') {
+          event.preventDefault();
+          return closePopups(true);
+        }
+        if (event.target.dataset.choice && ['ArrowDown','ArrowUp','Home','End'].includes(event.key)) {
           event.preventDefault();
           const buttons = [...el('Choices').querySelectorAll('button')];
           const index = buttons.indexOf(event.target);
@@ -5064,8 +5175,9 @@
           buttons[(next[event.key] + buttons.length) % buttons.length].focus();
         }
       });
-      el('Form').addEventListener('focusout', event => {
-        if (!event.currentTarget.contains(event.relatedTarget)) closePopups();
+      form.addEventListener('focusout', event => {
+        // A tap on a button can blur the range without focusing the button in Safari.
+        if (event.relatedTarget && !form.contains(event.relatedTarget)) closePopups();
       });
 
       function updateControls() {
@@ -5073,6 +5185,7 @@
         liveReply?.watch.sync();
         el('Demo').hidden = !status?.demo;
         el('Demo').textContent = status?.native_paid ? '本机实测 · 真实计费' : '本地模拟';
+        el('Demo').title = status?.native_paid ? '发送会调用真实模型并消耗额度。' : '使用固定样例，不调用模型。';
         el('Offline').hidden = !status || status.online;
         el('Offline').textContent = !status?.disconnected && detail?.thread.status === 'processing'
           ? '暂时不能发送新消息，仍可查看进度和回答问题。' : '当前服务离线';

@@ -4,7 +4,7 @@
 
 2026-12-24 [正式站](https://ledu-school-archive.pages.dev/) Pages `1079ae3e`，网页、Functions 与处理器均为 `0083b91`。沿用 29 项 D1 迁移。回退版本为 Pages `d23b3caf`、处理器 `ba51179`。[验收记录](artifacts/workbench-host/report.md)。
 
-对话区复用 `activity`。新记录含主任务公开命令和输出，隐藏凭据，不传内部推理。旧记录只显示已有字段。
+对话区按 `activity` 展示已有公开事件、命令和输出，隐藏凭据，不传内部推理。模型与强度来自 `status.catalog`，滑杆的「极高」对应 `xhigh`，点闪电可选完整档位。目录变动导致选择失效时，须重新选择。
 
 ## 运行
 
@@ -20,7 +20,7 @@ Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\0083b91"
 - 追加、停止走 `turn/steer`、`turn/interrupt`。回执不明先查原聊天，勿重派。分支按官方轮次定位并保留原聊天。浏览器快照用 `browser-preview.png`。
 - 原版式预览由心跳唤醒独立队列，需本机 Word、Excel、PowerPoint。按文件版本缓存打印页，删除源文件时清理。失败可切内容模式。分支共享不可变文件，最后一个引用删除才清理原件。
 - 切换前确认排队、运行和 `workbench_token_holds` 均为零。Pages 从核准提交提取 `.assetsignore` 列出的全部静态文件及路由，另带 Functions，保留绑定。PDF.js 6.5.438 两个脚本和许可来自 npm `pdfjs-dist`，浏览器按需加载。
-- 切换处理器时，在心跳刚更新且三项为零时用同一条条件更新把 `workbench_service.ready` 置为 0，复核暂停生效且三项仍为零，随即停机。心跳可能恢复接单。停机后、启动前复核三项为零，若有新任务先恢复原服务核对，勿自动重派。旧目录 `-Uninstall` 后从新目录安装并启动。核对唯一正式进程、自启、连续心跳、在线、非演示、8 路和 9 模型。保留旧版、数据及工作目录供回退。
+- 仅更新网页无需停处理器。切换处理器时，趁心跳刚更新用一条条件更新确认三项清零并置 `workbench_service.ready=0`。复核暂停生效、三项仍为零，随即停机。心跳可能恢复接单。停机后、启动前复核三项，若有新任务先恢复原服务核对，勿自动重派。旧目录 `-Uninstall` 后从新目录安装并启动。核对唯一正式进程、自启、连续心跳、在线、非演示、8 路和 9 模型。保留旧版、数据及工作目录供回退。
 
 ## 积分
 

@@ -64,8 +64,14 @@ try {
       assert.match(second.messages.at(-1).content,/Q-ONE\/Q-TWO gpt-6.2-sol medium/);
       await input.fill('原聊天中的独立草稿');
       await page.locator('#wbOptions').click();
+      await page.locator('#wbChoices .wb-current-model').click();
       await page.locator('[data-choice="model-gpt-6.3-astra"]').click();
-      await page.locator('[data-choice="effort-high"]').click();
+      const strength = page.getByRole('slider', {name:'推理强度'});
+      await strength.press('Home');
+      await strength.press('ArrowRight');
+      await strength.press('ArrowRight');
+      assert.equal(await strength.getAttribute('aria-valuetext'), '高');
+      await strength.press('Escape');
       await page.getByRole('button',{name:'编辑消息'}).nth(1).click();
       assert.equal(await edit.inputValue(),'Q-TWO');
       await edit.fill('Q-EDIT');
