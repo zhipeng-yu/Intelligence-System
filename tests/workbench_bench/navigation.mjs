@@ -17,7 +17,8 @@ const id = () => crypto.randomUUID();
 
 async function setup(t) {
   const { db: { sql }, env } = await fixture(t, false, false);
-  for (const file of readdirSync(migrations).filter(name => name.includes('_workbench')).sort()) {
+  const navigation = '0029_workbench_navigation.sql';
+  for (const file of readdirSync(migrations).filter(name => name.includes('_workbench') && name !== navigation).sort()) {
     sql.exec(readFileSync(new URL(file, migrations), 'utf8'));
   }
   env.WORKBENCH_DEMO = '1';
@@ -51,7 +52,25 @@ async function setup(t) {
     .run(id(),source.job,data.length);
   const second = seed('对照聊天', 1);
   const first = seed('长对话', 0, 40);
-  return { sql, env, first, second, pending, slow };
+  // Simulate upgrading an account with history and one pending turn.
+  sql.exec(readFileSync(new URL(navigation, migrations), 'utf8'));
+  return { sql, env, first, second, pending, slow, project, source, seed };
+}
+
+async function serve(page, env, user, beforeReply) {
+  await page.route('**/*', async route => {
+    const req = route.request(), url = new URL(req.url());
+    assert.equal(url.origin, origin);
+    if (url.pathname === '/') return route.fulfill({ contentType:'text/html', body:html });
+    if (url.pathname === '/api/auth/me') return route.fulfill({json:{authenticated:true,user:{id:'u'+user}}});
+    if (!url.pathname.startsWith('/api/workbench/')) return route.fulfill({status:204});
+    const request = new Request(url, {method:req.method(), headers:{...req.headers(),cookie:'ledu_session=session-'+user},
+      body:req.postDataBuffer()});
+    const response = await onRequest({request, env});
+    await beforeReply?.(url);
+    await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),
+      body:Buffer.from(await response.arrayBuffer())});
+  });
 }
 
 for (const [width,height] of [[1440,900],[390,844]]) test('navigation at ' + width, {timeout:60000}, async t => {
@@ -64,15 +83,7 @@ for (const [width,height] of [[1440,900],[390,844]]) test('navigation at ' + wid
   const errors = [], started = Promise.withResolvers(), release = Promise.withResolvers();
   const searching = Promise.withResolvers(), answer = Promise.withResolvers();
   page.on('pageerror', err => errors.push(err.message));
-  await page.route('**/*', async route => {
-    const req = route.request(), url = new URL(req.url());
-    assert.equal(url.origin, origin);
-    if (url.pathname === '/') return route.fulfill({ contentType:'text/html', body:html });
-    if (url.pathname === '/api/auth/me') return route.fulfill({json:{authenticated:true,user:{id:'u0'}}});
-    if (!url.pathname.startsWith('/api/workbench/')) return route.fulfill({status:204});
-    const request = new Request(url, {method:req.method(), headers:{...req.headers(),cookie:'ledu_session=session-0'},
-      body:req.postDataBuffer()});
-    const response = await onRequest({request, env});
+  await serve(page,env,0,async url => {
     if (url.pathname.endsWith('/' + slow.chat)) {
       started.resolve();
       await release.promise;
@@ -81,8 +92,6 @@ for (const [width,height] of [[1440,900],[390,844]]) test('navigation at ' + wid
       searching.resolve();
       await answer.promise;
     }
-    await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),
-      body:Buffer.from(await response.arrayBuffer())});
   });
   const loc = selector => page.locator(selector);
   const chat = item => loc('#wbHistory .wb-thread[data-id="' + item.chat + '"]').first();
@@ -234,5 +243,116 @@ for (const [width,height] of [[1440,900],[390,844]]) test('navigation at ' + wid
   assert.equal(await chat(second).count(),0);
   assert.equal(await page.evaluate(() => history.state.workbench.thread),'');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),width);
+  assert.deepEqual(errors,[]);
+});
+
+test('same account in Chrome and mobile Edge, plus an independent teacher', {timeout:80000}, async t => {
+  const {sql,env,first,second,pending,source,project,seed} = await setup(t);
+  sql.prepare('UPDATE workbench_threads SET project_id=? WHERE id=?').run(project,second.chat);
+  const desktop = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => desktop.close());
+  const phone = await chromium.launch({channel:'msedge',headless:true});
+  t.after(() => phone.close());
+  const errors = [];
+  async function client(browser, user = 0) {
+    const mobile = browser === phone;
+    const page = await browser.newPage({viewport:mobile ? {width:390,height:844} : {width:1440,height:900},
+      hasTouch:mobile,isMobile:mobile,reducedMotion:'reduce'});
+    page.setDefaultTimeout(10000);
+    page.on('pageerror', e => errors.push(e.message));
+    await serve(page,env,user);
+    await page.goto(origin);
+    if (mobile) await page.click('#wbDrawerButton');
+    await page.waitForSelector('#wbArchive');
+    return page;
+  }
+  const [a,b,other] = await Promise.all([client(desktop), client(phone), client(desktop,1)]);
+  const row = (page,item) => page.locator('.wb-thread[data-id="' + item.chat + '"]:visible').first();
+  const current = (page,title) => page.locator('#wbTitle').filter({hasText:title}).waitFor();
+  const save = (page,chat) => page.waitForResponse(r => r.url().endsWith('/navigation/'+chat.chat) && r.request().method()==='PATCH');
+  assert.equal(await row(other,first).count(),0);
+  assert.equal(await a.locator('#wbUpdates').isVisible(),false);
+  await row(a,first).click();
+  await a.click('#wbEarlier');
+  await a.getByText('固定回包 长对话 · 1',{exact:true}).waitFor();
+  const saved = save(a,first);
+  await a.locator('#wbStream').evaluate(el => { el.scrollTop = el.querySelectorAll('.wb-entry')[6].offsetTop + 10; });
+  assert.equal((await saved).status(),200);
+  await row(b,first).click();
+  await b.getByText('固定回包 长对话 · 1',{exact:true}).waitFor();
+  const offset = page => page.locator('#wbStream').evaluate(el => el.scrollTop - el.querySelectorAll('.wb-entry')[6].offsetTop);
+  assert.ok(Math.abs(await offset(b) - 10) <= 3);
+  const onPhone = save(b,first);
+  await b.locator('#wbStream').evaluate(el => {
+    const reply = el.querySelectorAll('.wb-entry')[7];
+    el.scrollTop = reply.offsetTop + reply.offsetHeight / 2;
+  });
+  assert.equal((await onPhone).status(),200);
+  assert.equal(await offset(a),10);
+  const stale = save(a,first);
+  await a.locator('#wbStream').evaluate(el => { el.scrollTop += 20; });
+  assert.equal((await stale).status(),409);
+  await a.reload();
+  await a.getByText('固定回包 长对话 · 1',{exact:true}).waitFor();
+  const restored = await a.locator('#wbStream').evaluate(el => {
+    const reply = el.querySelectorAll('.wb-entry')[7];
+    return el.scrollTop - reply.offsetTop - reply.offsetHeight / 2;
+  });
+  t.diagnostic('desktop deviation from same reply midpoint after stale save ' + restored + ' px');
+  assert.ok(Math.abs(restored) <= 1);
+  await row(a,source).click();
+  await a.click('#wbProjectSwitch');
+  await a.locator('#wbMenuItems').getByText('对照聊天',{exact:true}).click();
+  await a.getByText('固定回包 对照聊天 · 1',{exact:true}).waitFor();
+  await row(a,source).click();
+  await a.click('#wbTitle');
+  await a.locator('#wbMenuItems').getByText('归档聊天',{exact:true}).click();
+  await row(a,source).waitFor({state:'hidden'});
+  await b.click('#wbDrawerButton');
+  await row(b,source).waitFor({state:'hidden'});
+  await b.click('#wbArchive');
+  await b.fill('#wbSearch','资料清单');
+  await row(b,source).waitFor();
+  await b.screenshot({path:join(dir,'archive-390.png')});
+  await other.click('#wbArchive');
+  await other.getByText('暂无归档聊天',{exact:true}).waitFor();
+  assert.equal(await row(other,source).count(),0);
+  await row(b,source).click();
+  await current(b,'项目资料源');
+  await b.click('#wbTitle');
+  await b.locator('#wbMenuItems').getByText('恢复聊天',{exact:true}).click();
+  await row(a,source).waitFor();
+  await b.click('#wbProjectSwitch');
+  await b.locator('#wbMenuItems').getByText('对照聊天',{exact:true}).click();
+  await current(b,'对照聊天');
+  const start = Date.now();
+  sql.prepare("UPDATE workbench_jobs SET status='completed',reply='后台固定结果',updated_ms=? WHERE id=?").run(start,pending.job);
+  await Promise.all([a.waitForSelector('#wbUpdates'),b.waitForSelector('#wbUpdates')]);
+  t.diagnostic('completion visible on both devices in ' + (Date.now()-start) + ' ms');
+  assert.equal(await other.locator('#wbUpdates').isVisible(),false);
+  assert.match(await a.title(),/1 条新回执/);
+  await b.screenshot({path:join(dir,'notification-390.png')});
+  await b.click('#wbUpdates');
+  await b.getByText('后台固定结果',{exact:true}).waitFor();
+  await a.waitForSelector('#wbUpdates',{state:'hidden'});
+  assert.doesNotMatch(await a.title(),/新回执/);
+  // Simulate tab visibility in headless Chromium. The count may change while
+  // hidden, but no title or reply should be rendered until re-authentication.
+  const hidden = seed('后台测试',0,1,'queued');
+  await row(a,hidden).waitFor();
+  const visibility = value => a.evaluate(hidden => {
+    Object.defineProperty(document,'hidden',{configurable:true,value:hidden});
+    document.dispatchEvent(new Event('visibilitychange'));
+  },value);
+  await visibility(true);
+  sql.prepare("UPDATE workbench_jobs SET status='completed',reply='不可提前显示',updated_ms=? WHERE id=?").run(Date.now(),hidden.job);
+  await a.waitForFunction(() => document.title.includes('1 条新回执'),null,{timeout:18000});
+  assert.equal(await a.locator('body.wb-checking').count(),1);
+  assert.equal(await a.locator('#wbUpdates').isVisible(),false);
+  assert.doesNotMatch(await a.title(),/后台测试|不可提前显示/);
+  await visibility(false);
+  await a.waitForSelector('#wbUpdates');
+  await a.click('#wbUpdates');
+  await a.getByText('不可提前显示',{exact:true}).waitFor();
   assert.deepEqual(errors,[]);
 });

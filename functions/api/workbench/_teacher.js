@@ -10,13 +10,18 @@ import {
   iso, missing, missingProgressTable, offline, one, readBody, service, statement, storeFiles, uuid, validText
 } from './_store.js';
 
-const lastTurn = `SELECT t.id,t.title,t.pinned,t.project_id,j.seq,j.request_id,j.updated_ms,j.status FROM workbench_threads t
+const turns = (extra = '') => `SELECT t.id,t.title,t.pinned,t.project_id,j.seq,j.request_id,j.updated_ms,j.status${extra} FROM workbench_threads t
   JOIN workbench_jobs j ON j.seq=(SELECT MAX(seq) FROM workbench_jobs WHERE thread_id=t.id)
   WHERE t.user_id=?1`;
+const lastTurn = turns();
+const railTurn = turns(',t.archived,t.read_seq');
+const missingNavigation = error => /no such (table: (?:main\.)?workbench_navigation\b|column: (?:t\.)?(archived|read_seq|reading_position)\b)/i.test(String(error));
+const unread = row => !active(row.status) && row.seq > row.read_seq;
 const publicStatus = status => active(status) ? 'processing' : status;
 const projectView = row => ({ id: row.id, name: row.name, pinned: !!row.pinned });
 const threadView = row => ({
   id: row.id, title: row.title, pinned: !!row.pinned, project_id: row.project_id,
+  ...(row.archived != null && { archived: !!row.archived, unread: unread(row) }),
   request_id: row.request_id, updated_at: iso(row.updated_ms), status: publicStatus(row.status)
 });
 
@@ -26,27 +31,62 @@ function cursor(url) {
   return value;
 }
 
-async function list(db, userId, url) {
+// Keep pre-0029 databases usable during rollout. The version changes on
+// project/thread edits, new submissions or terminal receipts, never on scroll.
+async function navigationVersion(db, userId) {
+  try {
+    const row = await one(db, `SELECT n.revision,n.seen,
+      (SELECT MAX(seq) FROM workbench_jobs WHERE user_id=?1) AS latest,
+      (SELECT COUNT(*) FROM workbench_jobs WHERE user_id=?1 AND status IN ('queued','running')) AS pending
+      FROM users u LEFT JOIN workbench_navigation n ON n.user_id=u.id WHERE u.id=?1`, userId);
+    if (row) return [row.revision || 0, row.seen || 0, row.latest || 0, row.pending].join('.');
+  } catch (error) {
+    if (!missingNavigation(error)) throw error;
+  }
+}
+
+async function readThread(db, userId, id) {
+  const query = turns(',t.archived,t.read_seq,t.reading_position,t.reading_revision');
+  const read = sql => one(db, sql + ' AND t.id=?2', userId, id);
+  return read(query).catch(error => {
+    if (!missingNavigation(error)) throw error;
+    return read(lastTurn);
+  });
+}
+
+async function list(db, userId, url, navigation = true) {
   const search = (url.searchParams.get('search') || '').trim();
+  const archive = url.searchParams.get('archived') === '1';
+  const sql = navigation ? railTurn : lastTurn;
+  const scope = archive ? ' AND t.archived=1' : !search && navigation ? ' AND t.archived=0' : '';
   if (!validText(search, 200)) return bad('搜索内容过长。');
   const filter = search ? ` AND (instr(lower(t.title),lower(?3)) OR EXISTS(
     SELECT 1 FROM workbench_jobs m WHERE m.thread_id=t.id AND
     (instr(lower(m.content),lower(?3)) OR instr(lower(m.reply),lower(?3)) OR EXISTS(
       SELECT 1 FROM workbench_files f WHERE f.job_id=m.id AND instr(lower(f.name),lower(?3))))))` : '';
-  const { results } = await statement(db, lastTurn + ' AND j.seq<?2' + filter + ' ORDER BY j.seq DESC LIMIT 31',
+  const { results } = await statement(db, sql + scope + ' AND j.seq<?2' + filter + ' ORDER BY j.seq DESC LIMIT 31',
     userId, cursor(url), ...(search ? [search] : [])).all();
   const page = { threads: results.slice(0, 30).map(threadView), next_cursor: results.length > 30 ? String(results[29].seq) : null };
-  if (!search && !url.searchParams.has('cursor')) {
+  if (!archive && !search && !url.searchParams.has('cursor')) {
     const { results: projects } = await statement(db,
       'SELECT id,name,pinned FROM workbench_projects WHERE user_id=?1 ORDER BY pinned DESC,rowid DESC', userId).all();
-    const { results: organized } = await statement(db,
-      lastTurn + ` AND (t.pinned=1 OR t.project_id IS NOT NULL OR t.id IN (
-        SELECT thread_id FROM workbench_jobs WHERE user_id=?1 AND status IN ('queued','running')
-      )) ORDER BY j.seq DESC`, userId).all();
+    const notify = navigation ? " OR (j.seq>t.read_seq AND j.status IN ('completed','failed'))" : '';
+    const { results: organized } = await statement(db, sql + ` AND (
+      t.pinned=1 OR t.project_id IS NOT NULL OR j.status IN ('queued','running')${notify}
+    ) ORDER BY j.seq DESC`, userId).all();
     page.projects = projects.map(projectView);
-    page.pinned = organized.filter(row => row.pinned).map(threadView);
-    page.grouped = organized.filter(row => row.project_id).map(threadView);
-    page.processing = organized.filter(row => active(row.status)).map(threadView);
+    page.pinned = organized.filter(row => !row.archived && row.pinned).map(threadView);
+    page.grouped = organized.filter(row => !row.archived && row.project_id).map(threadView);
+    page.processing = organized.filter(row => !row.archived && active(row.status)).map(threadView);
+    if (navigation) {
+      page.unread = organized.filter(unread).map(threadView);
+      const current = url.searchParams.get('current');
+      if (uuid(current)) {
+        const row = results.find(r => r.id === current) || organized.find(r => r.id === current) ||
+          await one(db, railTurn + ' AND t.id=?2', userId, current);
+        page.current = row ? threadView(row) : null;
+      }
+    }
   }
   return json(page);
 }
@@ -96,16 +136,51 @@ async function project(db, userId, request, id) {
 
 async function editThread(db, userId, id, request) {
   const data = await readBody(request, false);
-  if (!Object.keys(data).length || Object.keys(data).some(k => !['title','project_id','pinned'].includes(k)) ||
+  if (!Object.keys(data).length || Object.keys(data).some(k => !['title','project_id','pinned','archived'].includes(k)) ||
+      ('archived' in data && typeof data.archived !== 'boolean') ||
       ('pinned' in data && typeof data.pinned !== 'boolean')) return bad('对话设置无效。');
   if ('project_id' in data && data.project_id !== null && !await hasProject(db, userId, data.project_id)) return missing();
   const changes = await statement(db, `UPDATE workbench_threads SET
     title=COALESCE(?3,title), pinned=COALESCE(?4,pinned), project_id=CASE WHEN ?5 THEN ?6 ELSE project_id END
-    WHERE id=?1 AND user_id=?2`, id, userId, 'title' in data ? label(data.title) : null,
-    'pinned' in data ? Number(data.pinned) : null, Number('project_id' in data), data.project_id ?? null).run();
+    ${'archived' in data ? ', archived=?7' : ''} WHERE id=?1 AND user_id=?2`, id, userId, 'title' in data ? label(data.title) : null,
+    'pinned' in data ? Number(data.pinned) : null, Number('project_id' in data), data.project_id ?? null,
+    ...('archived' in data ? [Number(data.archived)] : [])).run();
   if (!changes.meta.changes) return missing();
-  const thread = await one(db, lastTurn + ' AND t.id=?2', userId, id);
+  const thread = await readThread(db, userId, id);
   return thread ? json({ thread: threadView(thread) }) : missing();
+}
+
+async function saveNavigation(db, userId, id, request) {
+  const { read, position, revision } = await readBody(request, false);
+  if (read !== undefined) {
+    if (!uuid(read)) return bad('回执编号无效。');
+    // A delayed acknowledgement must never mark a newer answer as read.
+    const turn = await one(db, `SELECT seq FROM workbench_jobs WHERE thread_id=?1 AND user_id=?2
+      AND request_id=?3 AND status IN ('completed','failed')`, id, userId, read);
+    if (!turn) return missing();
+    await statement(db, 'UPDATE workbench_threads SET read_seq=?3 WHERE id=?1 AND user_id=?2 AND read_seq<?3',
+      id, userId, turn.seq).run();
+    return json({ read });
+  }
+  if (!Number.isSafeInteger(revision) || revision < 0 || !position) return bad('阅读位置无效。');
+  let marker = { bottom: true };
+  if (position.bottom !== true) {
+    const { message, offset, height } = position;
+    const match = typeof message === 'string' && /^([a-f0-9-]+)-(user|assistant)$/i.exec(message);
+    if (!match || !uuid(match[1]) || !Number.isFinite(offset) || !Number.isFinite(height) || height <= 0) {
+      return bad('阅读位置无效。');
+    }
+    const job = await one(db, 'SELECT reply IS NOT NULL AS answered FROM workbench_jobs WHERE id=?1 AND thread_id=?2 AND user_id=?3',
+      match[1], id, userId);
+    if (!job || (match[2] === 'assistant' && !job.answered)) return missing();
+    marker = { message, offset, height };
+  }
+  const saved = await one(db, `UPDATE workbench_threads SET reading_position=?3,reading_revision=reading_revision+1
+    WHERE id=?1 AND user_id=?2 AND reading_revision=?4 RETURNING reading_revision AS revision`,
+    id, userId, JSON.stringify(marker), revision);
+  if (saved) return json(saved);
+  const latest = await one(db, 'SELECT reading_revision AS revision, reading_position FROM workbench_threads WHERE id=?1 AND user_id=?2', id, userId);
+  return latest ? json({ conflict: true, revision: latest.revision, position: JSON.parse(latest.reading_position) }, 409) : missing();
 }
 
 async function receipt(db, userId, requestId) {
@@ -301,7 +376,7 @@ export async function teacher(context, user, parts) {
   const poll = get && type === 'threads' && parts.length === 3 && parts[2] === 'progress';
   if ((parts.length > 2 && !poll) || (parts.length >= 2 && !uuid(id))) return missing();
   if (get && type === 'status' && !id) {
-    const [availability, balance] = await Promise.all([service(env), quota(env, userId)]);
+    const [availability, balance, navigation] = await Promise.all([service(env), quota(env, userId), navigationVersion(db, userId)]);
     if (!balance && !availability.demo) availability.online = false;
     if (!availability.online) {
       const sweep = cleanup(env).catch(() => {});
@@ -309,7 +384,7 @@ export async function teacher(context, user, parts) {
       else await sweep;
     }
     const display = (user.note || '').trim().replace(/\d{7,}/g, '***').slice(0, 40);
-    return json({ ...availability, quota: balance, user_id: userId, display_name: display, phone_last4: user.phone_last4,
+    return json({ ...availability, quota: balance, navigation_version: navigation, user_id: userId, display_name: display, phone_last4: user.phone_last4,
       extensions: EXTENSIONS, max_files: MAX_FILES, max_bytes: MAX_BYTES });
   }
   if (get && type === 'files' && id) {
@@ -318,6 +393,10 @@ export async function teacher(context, user, parts) {
     return download(env, file, { preview: url.searchParams.get('preview') === '1', rangeHeader: request.headers.get('Range') });
   }
   if (request.headers.get('X-Workbench-User') !== userId) return bad('登录账号已变更，请刷新页面。', 403);
+  if (get && type === 'navigation' && !id) {
+    return json(await one(db, `SELECT COUNT(*) FILTER (WHERE seq>read_seq AND status IN ('completed','failed')) AS unread,
+      COUNT(*) FILTER (WHERE status IN ('queued','running')) AS pending FROM (${railTurn})`, userId));
+  }
   if (request.method === 'POST' && type === 'signals' && id) return steer(db, userId, id, request);
   if (get && type === 'library' && !id) return library(db, userId, url);
   if (request.method === 'PATCH' && type === 'instructions' && id) {
@@ -332,6 +411,7 @@ export async function teacher(context, user, parts) {
   if (type === 'uploads') return upload(context, parts, userId);
   if (type === 'projects') return project(db, userId, request, id);
   if (request.method === 'PATCH' && type === 'threads' && id) return editThread(db, userId, id, request);
+  if (request.method === 'PATCH' && type === 'navigation' && id) return saveNavigation(db, userId, id, request);
   if (request.method === 'PATCH' && type === 'feedback' && id) {
     const { feedback } = await readBody(request, false);
     if (![-1,0,1].includes(feedback)) return bad('反馈内容无效。');
@@ -350,12 +430,16 @@ export async function teacher(context, user, parts) {
   }
   if (get && type === 'threads') {
     await expire(db);
-    if (!id) return list(db, userId, url);
-    const thread = await one(db, lastTurn + ' AND t.id=?2', userId, id);
+    if (!id) return list(db, userId, url).catch(error => {
+      if (!missingNavigation(error)) throw error;
+      return url.searchParams.get('archived') === '1' ? missing() : list(db, userId, url, false);
+    });
+    const thread = await readThread(db, userId, id);
     if (!thread) return missing();
     const before = Math.min(thread.seq + 1, cursor(url));
     const page = await history(db, id, before, 30);
-    return json({ thread: threadView(thread), ...page });
+    return json({ thread: threadView(thread), ...page, ...(thread.reading_revision != null && !url.searchParams.has('cursor') &&
+      { reading: { revision: thread.reading_revision, position: JSON.parse(thread.reading_position || 'null') } }) });
   }
   return missing();
 }

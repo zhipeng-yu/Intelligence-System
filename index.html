@@ -549,6 +549,9 @@
     .wb-shortcuts { display: grid; grid-template-columns: minmax(0,1fr); margin-right: 8px; }
     .wb-shortcuts > button, .wb-rail-row > button:first-child { min-height: 36px; gap: 9px; padding: 4px 10px; text-align: left; }
     .wb-history #wbNew { font-weight: 500; }
+    #wbArchive[aria-pressed=true] { background: var(--wb-hover); font-weight: 500; }
+    #wbHistory .wb-unread { color: var(--wb-ink); font-weight: 500; }
+    #wbHistory .wb-unread::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: #3693ec; }
     #wbSearchButton kbd { margin-left: auto; color: var(--wb-muted, #676767); font: inherit; font-size: 12px; }
     .wb-history-scroll { overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px 2px; margin: 0 -4px 0 -2px; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--wb-line, #dadee3) transparent; }
     .wb-section-label { justify-content: space-between; margin: 12px 0 2px; padding-left: 10px; min-height: 32px; }
@@ -649,8 +652,22 @@
     .wb-title { min-width: 0; line-height: 1; font-size: 14px; }
     #workbenchView #wbTitle { position: relative; display: block; max-width: 100%; font-size: 14px; line-height: 1.55; font-weight: 600; padding: 5px 26px 5px 7px; }
     #wbTitle::after { content: ""; position: absolute; right: 10px; top: calc(50% - 4px); border-right: 1px solid; border-bottom: 1px solid; width: 5px; height: 5px; transform: rotate(45deg); }
-    #wbMobileNew { margin-left: auto; }
-    .wb-checking :is(#wbSidebarMenu,#wbEdit) { visibility: hidden; }
+    #wbTitle[data-archived]::before { content: "已归档 · "; font-weight: 400; color: var(--wb-muted); }
+    #wbMobileNew, #wbUpdates { margin-left: auto; }
+    #workbenchView #wbProjectSwitch, #workbenchView #wbUpdates {
+      display: flex; align-items: center; gap: 6px; padding: 6px 8px; font-size: 13px; color: var(--wb-muted); max-width: 28%;
+    }
+    #wbProjectSwitch span, #wbUpdates span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #workbenchView #wbUpdates { background: var(--wb-soft); color: var(--wb-ink); }
+    #wbUpdates b { font-weight: 600; }
+    #wbUpdates:not([hidden]) ~ #wbMobileNew { margin-left: 0; }
+    #wbSidebarMenu .wb-current { background: var(--wb-soft); font-weight: 600; }
+    #wbSidebarMenu { max-height: 75dvh; }
+    @media (max-width: 680px) {
+      #wbProjectSwitch span, #wbUpdates span { display: none; }
+      #workbenchView #wbUpdates, #workbenchView #wbProjectSwitch { flex: none; padding: 6px; }
+    }
+    .wb-checking :is(#wbSidebarMenu,#wbEdit,#wbProjectSwitch,#wbUpdates) { visibility: hidden; }
     @media (min-width: 851px) {
       #appShell.workbench-active { grid-template-columns: 264px minmax(0,1fr); }
       .workbench-active main { border-left: 1px solid color-mix(in srgb,var(--wb-line) 60%,transparent); background: var(--wb-surface); }
@@ -1113,6 +1130,7 @@
             <input id="wbSearch" type="search" aria-label="搜索聊天和项目" placeholder="搜索聊天、文件名或项目" aria-controls="wbThreads" maxlength="100" autocomplete="off" enterkeyhint="search">
             <button type="button" id="wbCloseSearch" aria-label="关闭搜索">取消</button>
           </div>
+          <button type="button" id="wbArchive" aria-pressed="false" aria-controls="wbHistoryScroll" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></svg>已归档</button>
         </div>
         <div class="wb-history-scroll" id="wbHistoryScroll">
           <div id="wbGroups">
@@ -1548,8 +1566,10 @@
         <header class="wb-header">
           <button type="button" id="wbDrawerButton" class="wb-icon" aria-haspopup="dialog" aria-expanded="false" aria-controls="wbDrawer" aria-label="对话历史"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
           <button type="button" class="wb-icon" id="wbExpand" aria-label="展开侧栏" title="展开侧栏"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></svg></button>
+          <button type="button" id="wbProjectSwitch" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 11h18"/></svg><span></span></button>
           <h2 class="wb-title"><button type="button" id="wbTitle" aria-haspopup="dialog">新聊天</button></h2>
           <span id="wbDemo" hidden>本地模拟</span>
+          <button type="button" id="wbUpdates" aria-live="polite" aria-atomic="true" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10a7 7 0 1 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7M10 20q2 3 4 0"/></svg><span></span><b></b></button>
           <button type="button" class="wb-icon" id="wbMobileNew" aria-label="新聊天" title="新聊天"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 14l1-4 8-8 3 3-8 8-4 1Z"/></svg></button>
         </header>
         <div id="wbStream" class="wb-stream" tabindex="0" aria-label="对话内容" role="region">
@@ -4286,8 +4306,8 @@
       owner.nextHistory = recent.nextHistory;
       owner.recentIds = new Set(recent.threads.map(thread => thread.id));
       if (page.projects) owner.projects = page.projects;
-      const extras = more ? owner.threads.filter(t => t.pinned || t.project_id || t.status === 'processing')
-        : [...page.pinned, ...page.grouped, ...(page.processing || [])];
+      const extras = more ? owner.threads.filter(t => t.pinned || t.project_id || t.unread || t.status === 'processing')
+        : [...page.pinned, ...page.grouped, ...(page.processing || []), ...(page.unread || []).filter(t => !t.archived)];
       const all = new Map(recent.threads.map(t => [t.id, t]));
       for (const thread of extras) if (!more || !all.has(thread.id)) all.set(thread.id, thread);
       owner.threads = [...all.values()];
@@ -4296,10 +4316,11 @@
     function workbenchSections(owner) {
       const pinned = [], recent = [], processing = [], projects = new Map(owner.projects.map(p => [p.id, []]));
       for (const item of owner.threads) {
+        if (item.archived) continue;
         if (item.status === 'processing') processing.push(item);
         if (item.pinned) pinned.push(item);
         if (projects.has(item.project_id)) projects.get(item.project_id).push(item);
-        else if (!item.pinned && item.status !== 'processing' && (owner.recentIds.has(item.id) || item.id === owner.id)) recent.push(item);
+        else if (!item.pinned && item.status !== 'processing' && (owner.recentIds.has(item.id) || item.id === owner.id || item.unread)) recent.push(item);
       }
       const pinnedProjects = owner.projects.filter(project => project.pinned);
       const otherProjects = owner.projects.filter(project => !project.pinned);
@@ -4383,6 +4404,7 @@
       const sidebar = appShell.querySelector('.sidebar');
       const mobile = window.matchMedia('(max-width: 850px)');
       const base = '/api/workbench/';
+      const originalTitle = document.title;
       let state = null;
       let pollTimer;
       const urls = [];
@@ -4453,6 +4475,9 @@
       reducedMotion.addEventListener('change', () => composerMove?.cancel());
 
       function reset() {
+        clearTimeout(state?.readingTimer);
+        clearTimeout(state?.backgroundTimer);
+        document.title = originalTitle;
         state?.tab.clear();
         showOutgoing();
         if (history.state?.workbench) history.replaceState(null, '');
@@ -4470,6 +4495,11 @@
         el('ApplyEdit').disabled = el('CancelEdit').disabled = false;
         el('EditName').value = el('Search').value = '';
         el('SearchBox').hidden = el('Account').hidden = true;
+        el('Archive').hidden = el('Updates').hidden = el('ProjectSwitch').hidden = true;
+        el('Updates').querySelector('span').textContent = el('ProjectSwitch').querySelector('span').textContent = '';
+        el('Updates').title = el('ProjectSwitch').title = '';
+        el('Updates').removeAttribute('aria-label');
+        el('ProjectSwitch').removeAttribute('aria-label');
         el('SearchButton').hidden = false;
         renderQuota(null);
         el('SearchButton').setAttribute('aria-expanded', 'false');
@@ -4502,7 +4532,8 @@
           userId, controller: new AbortController(), status: null, id: '', detail: null,
           initialized: false, checking: false, receiptIndex: 0, deletedFiles: new Set(),
           projectId: '', projectDrafts: new Map(), projects: [], folded: new Set(), recentIds: new Set(),
-          query: '', matches: { threads: [] }, finished: new Set(), positions: new Map(),
+          query: '', archive: false, matches: { threads: [] }, unread: [], finished: new Set(),
+          positions: new Map(), writing: new Set(), acknowledging: new Set(),
           threads: [], drafts: new Map(), listRevision: 0, detailRevision: 0, pollRevision: 0
         };
       }
@@ -4526,6 +4557,7 @@
           window.location.reload();
           throw new Error('请重新登录。');
         }
+        if (response.status === 409 && path.startsWith('navigation/') && data?.conflict) return data;
         if (!response.ok) throw new ApiError(data?.error || '工作台暂时无法响应，请稍后重试。', response.status);
         if (!data) throw new Error('未收到完整回复，请稍后重试。');
         return data;
@@ -5501,6 +5533,7 @@
           folder: 'M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18',
           open: 'M3 17V6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2M3 19l3-8h16l-3 9H5a2 2 0 0 1-2-2v-1Z',
           files: 'M8 6V4a1 1 0 0 1 1-1h7l4 4v10a1 1 0 0 1-1 1h-2M4 7h8l4 4v10H4ZM11 7v5h5',
+          restore: 'M4 11h10a6 6 0 0 1 0 12M10 5l-6 6 6 6',
           more: 'M5 12h.1M12 12h.1M19 12h.1', add: 'M5 12h14M12 5v14'
         }[kind]);
         if (kind === 'more') path.setAttribute('stroke-width', '3');
@@ -5512,7 +5545,7 @@
         const button = railButton('', event => handler(event.currentTarget), 'wb-icon wb-rail-action');
         button.title = label;
         button.setAttribute('aria-label', label);
-        if (kind !== 'add') button.setAttribute('aria-haspopup', 'dialog');
+        if (kind === 'more' || kind === 'files') button.setAttribute('aria-haspopup', 'dialog');
         button.append(railIcon(kind));
         return button;
       }
@@ -5524,9 +5557,9 @@
         button.dataset.id = thread.id;
         const date = thread.updated_at && railDate.format(new Date(thread.updated_at));
         const label = node('span', thread.title);
-        if (state.query) {
+        if (state.query || state.archive) {
           const project = state.projects.find(p => p.id === thread.project_id);
-          label.append(node('small', [project?.name, date].filter(Boolean).join(' · ')));
+          label.append(node('small', [thread.archived && !state.archive && '已归档',project?.name, date].filter(Boolean).join(' · ')));
         }
         button.append(label);
         if (thread.id === state.id) button.setAttribute('aria-current', 'true');
@@ -5535,11 +5568,14 @@
         if (thread.status === 'processing') {
           button.setAttribute('data-processing', '');
           button.setAttribute('aria-label', thread.title + '，正在处理');
-        } else if (thread.status === 'failed' || state.finished.has(thread.request_id)) {
-          button.append(node('small', status, thread.status === 'failed' ? 'wb-failed' : ''));
+        } else if (thread.status === 'failed' || thread.unread || state.finished.has(thread.request_id)) {
+          const badge = node('small', status, thread.status === 'failed' ? 'wb-failed' : '');
+          if (thread.unread) badge.classList.add('wb-unread');
+          button.append(badge);
         }
         row.append(button);
-        if (state.query) row.append(railAction('文件与版本 · ' + thread.title, 'files', () => openLibrary('thread', thread.id, thread.title)));
+        if (thread.archived) row.append(railAction('恢复聊天 · ' + thread.title, 'restore', () => saveSidebar('threads/' + thread.id, { archived:false })));
+        else if (state.query) row.append(railAction('文件与版本 · ' + thread.title, 'files', () => openLibrary('thread', thread.id, thread.title)));
         row.append(railAction('聊天选项 · ' + thread.title, 'more', anchor => threadMenu(anchor, thread)));
         return row;
       }
@@ -5580,7 +5616,48 @@
         return group;
       }
 
+      function renderNavigation() {
+        const current = state.detail?.thread || state.threads.find(t => t.id === state.id);
+        el('Title').toggleAttribute('data-archived', Boolean(current?.archived));
+        const project = state.projects.find(p => p.id === (current?.project_id || state.projectId));
+        const button = el('ProjectSwitch');
+        button.hidden = !project;
+        button.querySelector('span').textContent = project?.name || '';
+        button.title = project ? '切换项目聊天 · ' + project.name : '';
+        button.setAttribute('aria-label', button.title);
+        el('Archive').hidden = !state.navigation;
+        el('Archive').setAttribute('aria-pressed', String(state.archive));
+        el('Search').placeholder = state.archive ? '搜索已归档聊天或文件名' : '搜索聊天、文件名或项目';
+        const unread = state.unread.filter(t => t.id !== state.id);
+        const updates = el('Updates');
+        const text = unread.length === 1 ? unread[0].title + (unread[0].status === 'failed' ? ' · 处理失败' : ' · 已完成') : '任务新回执';
+        updates.hidden = !unread.length;
+        updates.title = unread.length ? text : '';
+        updates.setAttribute('aria-label', unread.length ? '查看 ' + unread.length + ' 条新回执 · ' + text : '');
+        updates.querySelector('span').textContent = updates.title;
+        updates.querySelector('b').textContent = unread.length || '';
+        document.title = unread.length ? '（' + unread.length + ' 条新回执）' + originalTitle : originalTitle;
+      }
+
+      async function acknowledge(thread) {
+        const owner = state, key = thread.request_id;
+        if (!thread.unread || owner.acknowledging.has(key) || !visible() || owner.checking) return;
+        owner.acknowledging.add(key);
+        try {
+          await request('navigation/' + thread.id, { ...jsonRequest('PATCH', { read: key }), keepalive: true });
+          if (state !== owner) return;
+          owner.unread = owner.unread.filter(t => t.request_id !== key);
+          for (const item of [thread, ...owner.threads, ...owner.matches.threads]) {
+            if (item.request_id === key) item.unread = false;
+          }
+          owner.finished.delete(key);
+          renderHistory();
+        } catch { owner.historyDirty = true; }
+        finally { owner.acknowledging.delete(key); }
+      }
+
       function renderHistory() {
+        renderNavigation();
         const scroll = el('HistoryScroll');
         const active = document.activeElement;
         const restore = scroll.contains(active) && active.dataset.id;
@@ -5589,16 +5666,16 @@
           if (sections.processing.length) button.dataset.count = sections.processing.length;
           else delete button.dataset.count;
         }
-        const searching = Boolean(state.query);
+        const searching = Boolean(state.query || state.archive);
         const list = searching ? state.matches.threads : sections.recent;
         el('Groups').hidden = searching;
         const folder = project => projectRow(project, sections.projects.get(project.id));
         const results = document.createDocumentFragment();
         let title = '最近';
         if (searching) {
-          title = '搜索结果';
+          title = state.archive ? (state.query ? '归档搜索结果' : '归档聊天') : '搜索结果';
           const query = state.query.toLowerCase();
-          const projects = state.projects.filter(p => p.name.toLowerCase().includes(query));
+          const projects = state.archive ? [] : state.projects.filter(p => p.name.toLowerCase().includes(query));
           results.append(...projects.map(folder));
           if (projects.length && list.length) results.append(node('h3', '聊天', 'wb-section-label'));
           results.append(...list.map(threadRow));
@@ -5620,6 +5697,7 @@
         if (restore) [...scroll.querySelectorAll('[data-id]')].find(item => item.dataset.id === restore && item.offsetWidth)?.focus({ preventScroll: true });
         el('More').hidden = !(searching ? state.matches.nextHistory : state.nextHistory);
         el('ListNote').textContent = el('Threads').childElementCount || !el('More').hidden ? ''
+          : state.archive ? (state.query ? '未找到相关归档聊天' : '暂无归档聊天')
           : searching ? '未找到相关聊天或项目' : '暂无最近聊天';
       }
 
@@ -5631,21 +5709,56 @@
       async function loadHistory(more = false, openFirst = false) {
         const owner = state;
         const revision = ++owner.listRevision;
+        const filtered = Boolean(owner.query || owner.archive);
+        const version = owner.status?.navigation_version;
+        const currentId = owner.id;
+        owner.listBusy = true;
         const params = new URLSearchParams();
         if (owner.query) params.set('search', owner.query);
-        if (more) params.set('cursor', owner.query ? owner.matches.nextHistory : owner.nextHistory);
+        if (owner.archive) params.set('archived', '1');
+        if (more) params.set('cursor', filtered ? owner.matches.nextHistory : owner.nextHistory);
+        const basePath = 'threads' + (currentId ? '?current=' + encodeURIComponent(currentId) : '');
         el('More').disabled = true;
         try {
-          const page = await request('threads' + (params.toString() ? '?' + params : ''));
+          const [page, basePage] = await Promise.all([
+            request(params.size ? 'threads?' + params : basePath),
+            filtered && !more && (owner.historyDirty || !owner.projectsLoaded || owner.listVersion !== version)
+              ? request(basePath) : null
+          ]);
           if (owner !== state || revision !== owner.listRevision) return;
-          const oldIds = more && new Set((owner.query ? owner.matches.threads : owner.threads).map(t => t.id));
-          if (owner.query) mergeWorkbenchHistory(owner.matches, page, more);
-          else {
-            organizeWorkbenchPage(owner, page, more);
+          const oldIds = more && new Set((filtered ? owner.matches.threads : owner.threads).map(t => t.id));
+          const changed = owner.listVersion?.split('.')[0] !== version?.split('.')[0];
+          if (filtered) {
+            if (changed && !more) owner.matches = { threads: [] };
+            mergeWorkbenchHistory(owner.matches, page, more);
+          }
+          const historyPage = filtered ? basePage : page;
+          if (historyPage) {
+            if (!more) {
+              if (changed) owner.recentIds.clear();
+              owner.listVersion = version;
+              owner.historyDirty = false;
+              owner.navigation = Array.isArray(historyPage.unread);
+              owner.unread = historyPage.unread || [];
+            }
+            organizeWorkbenchPage(owner, historyPage, more);
+            if (historyPage.unread) {
+              const newReplies = new Set(owner.unread.map(t => t.request_id));
+              for (const t of owner.threads) t.unread = newReplies.has(t.request_id);
+            }
             // A search can open a conversation older than the pages loaded so far.
             const current = owner.detail?.thread;
-            if (current && !owner.threads.some(t => t.id === current.id)) owner.threads.push({ ...current });
-            if (page.projects) owner.projectsLoaded = true;
+            if (current && currentId === owner.id && 'current' in historyPage) {
+              const item = historyPage.current;
+              if (!item || item.status !== current.status || item.request_id !== current.request_id) loadDetail('sync');
+              else {
+                Object.assign(current, item);
+                el('Title').textContent = el('Title').title = item.title;
+                acknowledge(current);
+              }
+            }
+            if (current && !current.archived && !owner.threads.some(t => t.id === current.id)) owner.threads.push({ ...current });
+            if (historyPage.projects) owner.projectsLoaded = true;
             if (owner.projectId && !owner.projects.some(p => p.id === owner.projectId)) select('', false, '', '', true);
             if (!owner.id) el('Title').textContent = newChatTitle();
           }
@@ -5657,7 +5770,7 @@
         } catch {
           if (owner === state && revision === owner.listRevision) el('ListNote').textContent = '读取失败，请刷新聊天列表。';
         } finally {
-          if (owner === state && revision === owner.listRevision) el('More').disabled = false;
+          if (owner === state && revision === owner.listRevision) owner.listBusy = el('More').disabled = false;
         }
       }
 
@@ -5674,6 +5787,7 @@
           el('Search').select();
         } else {
           clearTimeout(state.searchTimer);
+          state.archive = false;
           state.query = el('Search').value = '';
           state.matches = { threads: [] };
           state.listRevision++;
@@ -5711,6 +5825,8 @@
           ['移动到项目', () => editItem('move', thread)],
           ['重命名', () => editItem('thread', thread)]
         ];
+        if (state.navigation) actions.push([thread.archived ? '恢复聊天' : '归档聊天',
+          () => saveSidebar('threads/' + thread.id, { archived: !thread.archived })]);
         if (!current) actions.push(['删除聊天', () => confirmDeletion(null, thread), 'danger']);
         openMenu(anchor, actions, current ? 'current' : 'other');
       }
@@ -5781,6 +5897,15 @@
             }
           }
           if (editing) el('Edit').close();
+          if (thread && 'archived' in data) {
+            owner.historyDirty = true;
+            owner.threads = owner.threads.filter(item => item.id !== thread.id);
+            if (!thread.archived) {
+              owner.threads.unshift(thread);
+              owner.recentIds.add(thread.id);
+            }
+            owner.matches = { threads: [] };
+          }
           if (owner.query && ('project_id' in data || result.project)) await searchChats(false);
           else await loadHistory();
           if (state === owner && (result.project || thread) && !owner.query &&
@@ -6552,8 +6677,8 @@
         return entry;
       }
 
-      // Store only a message ID and viewport offset. The transcript itself is
-      // always fetched again with the current account's credentials.
+      // Only the anchor and its geometry travel between devices. The transcript
+      // is always fetched again with the current account's credentials.
       function positionFor(id, value) {
         const key = 'wb-position-' + state.userId + '-' + id;
         if (value !== undefined) state.positions.set(id, value);
@@ -6573,12 +6698,38 @@
         const messages = state.detail.messages;
         let index = 0;
         while (index + 1 < messages.length && entries[index + 1].offsetTop <= top) index++;
-        return { message: messages[index].id, offset: top - entries[index].offsetTop };
+        return { message: messages[index].id, offset: top - entries[index].offsetTop, height: entries[index].offsetHeight || 1 };
+      }
+
+      async function syncPosition(owner, id) {
+        if (owner.writing.has(id) || !navigator.onLine) return;
+        const saved = positionFor(id);
+        if (!saved?.pending) return;
+        owner.writing.add(id);
+        try {
+          const { revision, pending, ...position } = saved;
+          const reply = await request('navigation/' + id, { ...jsonRequest('PATCH', { revision, position }), keepalive: true });
+          if (owner !== state || !positionFor(id)) return;
+          const latest = positionFor(id);
+          // A stale tab must not overwrite a different device's newer marker.
+          const marker = reply.conflict ? reply.position : latest;
+          positionFor(id, { ...marker, revision: reply.revision, pending: !reply.conflict && latest !== saved });
+        } catch {
+          // The tab marker remains available when a save was interrupted.
+          return;
+        } finally { owner.writing.delete(id); }
+        if (state === owner && positionFor(id)?.pending) syncPosition(owner, id);
       }
 
       function rememberPosition() {
+        clearTimeout(state?.readingTimer);
+        if (!state?.detail || state.readingTop === stream.scrollTop) return;
         const position = readingPosition();
-        if (position) positionFor(state.id, position);
+        if (!position) return;
+        state.readingTop = stream.scrollTop;
+        const revision = positionFor(state.id)?.revision ?? state.detail.reading?.revision;
+        positionFor(state.id, { ...position, revision, pending: revision != null });
+        syncPosition(state, state.id);
       }
 
       function renderDetail(mode, arrival = '', previous, position) {
@@ -6689,7 +6840,9 @@
           // late image loads only while the reader stays at that position.
           const saved = position?.message && transcript.children[messages.findIndex(m => m.id === position.message)];
           const follow = () => {
-            stream.scrollTop = saved ? saved.offsetTop + position.offset
+            const scale = position?.height && position.offset > 0 && position.offset < position.height
+              ? saved?.offsetHeight / position.height : 1;
+            stream.scrollTop = saved ? saved.offsetTop + position.offset * scale
               : anchor && !position?.bottom ? anchor.offsetTop - 18 : stream.scrollHeight;
           };
           follow();
@@ -6731,7 +6884,7 @@
         const revision = ++owner.detailRevision;
         const current = () => state === owner && owner.id === id && owner.detailRevision === revision;
         const earlier = mode === 'earlier';
-        const position = !owner.detail && !owner.sentId && positionFor(id);
+        let position = !owner.detail && !owner.sentId && positionFor(id);
         const controller = owner.detailLoad = new AbortController();
         const fetchPage = async cursor => {
           const suffix = cursor ? '?cursor=' + encodeURIComponent(cursor) : '';
@@ -6745,10 +6898,24 @@
         try {
           const page = await fetchPage(earlier && owner.detail.next_cursor);
           if (!current()) return;
+          const returning = owner.resumeReading === id && mode === 'sync' && owner.readingTop === stream.scrollTop;
+          owner.resumeReading = '';
+          if (owner.openReceipt === page.thread.request_id) position = null;
+          else if ((!owner.detail || returning) && !owner.sentId && page.reading) {
+            const local = positionFor(id);
+            const known = local?.revision ?? owner.detail?.reading?.revision ?? 0;
+            if (page.reading.revision > known && !owner.writing.has(id)) {
+              position = positionFor(id, { ...page.reading.position, revision: page.reading.revision });
+            } else if (local?.pending) syncPosition(owner, id);
+          }
           if (el('Notice').textContent === '暂时无法读取对话，请重新打开。') notice();
           if (mode === 'refresh' && page.thread.status === owner.detail?.thread.status &&
               page.thread.updated_at === owner.detail.thread.updated_at) return;
           const previous = owner.detail;
+          if (owner.sentId && page.reading?.position && !page.reading.position.bottom) {
+            positionFor(id, { bottom: true, revision: page.reading.revision, pending: true });
+            syncPosition(owner, id);
+          }
           let detail = mergeWorkbenchMessages(previous, page, earlier, owner.deletedFiles);
           // Only pull earlier pages when the saved message predates this page.
           while (position?.message && detail.next_cursor && !detail.messages.some(m => m.id === position.message)) {
@@ -6767,10 +6934,13 @@
           if (!el('Outgoing').hidden) showOutgoing();
           el('Reading').hidden = true;
           renderDetail(mode, arrival, previous, position);
-          if (!owner.threads.some(t => t.id === id)) {
+          owner.openReceipt = '';
+          owner.readingTop = stream.scrollTop;
+          if (!detail.thread.archived && !owner.threads.some(t => t.id === id)) {
             owner.threads.push({ ...detail.thread });
             renderHistory();
-          }
+          } else renderNavigation();
+          acknowledge(detail.thread);
         } catch (error) {
           if (!current()) return;
           if (error.status === 404) {
@@ -6813,8 +6983,8 @@
         if (!sentId && !el('Outgoing').hidden) showOutgoing();
         if (state.projectsLoaded && projectId && !state.projects.some(p => p.id === projectId)) projectId = '';
         const changed = id !== state.id || projectId !== state.projectId;
-        const selected = state.matches.threads.find(t => t.id === id) || state.threads.find(t => t.id === id);
-        if (!el('SearchBox').hidden) searchChats(false);
+        const selected = state.matches.threads.find(t => t.id === id) || state.threads.find(t => t.id === id) || state.unread.find(t => t.id === id);
+        if (!el('SearchBox').hidden && !(state.archive && selected?.archived)) searchChats(false);
         drawer.close();
         if (selected?.project_id) state.folded.delete(selected.project_id);
         if (!changed && !sentId && state.detail) {
@@ -6836,6 +7006,7 @@
         if (projectId) state.folded.delete(projectId);
         state.detailRevision++;
         state.id = id;
+        state.openReceipt = '';
         const route = { user: state.userId, thread: id, project: state.projectId };
         const method = replace || !changed ? 'replaceState' : 'pushState';
         if (!state.pendingRoute) history[method]({ ...history.state, workbench: route }, '');
@@ -7035,7 +7206,8 @@
         if (result) {
           recent.status = result.status;
           state.recentIds.add(id);
-          if (result.status === 'completed') state.finished.add(request_id);
+          if (state.navigation) state.historyDirty = true;
+          else if (result.status === 'completed') state.finished.add(request_id);
           const match = state.matches.threads.find(t => t.request_id === request_id);
           if (match) match.status = result.status;
         } else {
@@ -7086,7 +7258,8 @@
             if (!initial || !owner.detail) loadDetail('sync');
           } else {
             if (!owner.detail) loadDetail();
-            await Promise.all(workbenchReceipts(owner).map(thread => checkReceipt(thread, current)));
+            if (!owner.listBusy && (owner.historyDirty || owner.status.navigation_version !== owner.listVersion)) loadHistory();
+            else await Promise.all(workbenchReceipts(owner).map(thread => checkReceipt(thread, current)));
           }
         }
         if (current()) pollTimer = setTimeout(() => poll(), 4000);
@@ -7100,7 +7273,10 @@
       }
 
       function display(active) {
-        if (!active) rememberPosition();
+        if (!active && state) {
+          rememberPosition();
+          state.resumeReading = state.id;
+        }
         view.hidden = historyPanel.hidden = !active;
         applyTheme();
         fitViewport();
@@ -7162,6 +7338,40 @@
         searchChats(true);
       });
       el('SearchButton').addEventListener('click', () => searchChats(el('SearchBox').hidden));
+      el('Archive').addEventListener('click', () => {
+        if (state.archive) return searchChats(false);
+        clearTimeout(state.searchTimer);
+        state.archive = true;
+        state.matches = { threads: [] };
+        searchChats(true);
+        renderHistory();
+        el('ListNote').textContent = '正在读取归档…';
+        loadHistory();
+      });
+      el('Updates').addEventListener('click', event => {
+        const items = state.unread.filter(t => t.id !== state.id);
+        const open = t => {
+          if (state.posting || state.deleting) return;
+          select(t.id);
+          state.openReceipt = t.request_id;
+        };
+        if (items.length === 1) open(items[0]);
+        else if (items.length) openMenu(event.currentTarget, items.map(t => [
+          (t.status === 'failed' ? '处理失败 · ' : '已完成 · ') + t.title, () => open(t)
+        ]));
+      });
+      el('ProjectSwitch').addEventListener('click', event => {
+        const thread = state.detail?.thread || state.threads.find(t => t.id === state.id);
+        const project = state.projects.find(p => p.id === (thread?.project_id || state.projectId));
+        if (!project) return;
+        const items = state.threads.filter(t => t.project_id === project.id && !t.archived);
+        openMenu(event.currentTarget, [
+          ['在项目中新建聊天', () => select('', true, project.id)],
+          ['项目说明与文件', () => openLibrary('project', project.id, project.name)],
+          ...items.map(t => [t.title, () => select(t.id), t.id === state.id ? 'wb-current' : ''])
+        ]);
+        el('MenuItems').querySelector('.wb-current')?.setAttribute('aria-current', 'true');
+      });
       el('CloseSearch').addEventListener('click', () => searchChats(false));
       historyPanel.addEventListener('keydown', event => {
         if (el('SearchBox').hidden || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
@@ -7328,12 +7538,35 @@
       el('Form').addEventListener('submit', event => { event.preventDefault(); send(); });
       // Keep drafts in memory but conceal them until the Cookie owner is rechecked.
       window.addEventListener('pagehide', rememberPosition);
+      stream.addEventListener('scroll', () => {
+        if (!state?.detail || !visible() || state.checking) return;
+        clearTimeout(state.readingTimer);
+        state.readingTimer = setTimeout(rememberPosition, 650);
+      }, { passive: true });
       window.addEventListener('popstate', event => {
         if (!view.hidden) restoreRoute(event.state?.workbench);
       });
+      // While a task finishes in a hidden tab, update only the count. Keep
+      // titles and contents concealed until the normal session recheck.
+      function watchBackground(owner) {
+        clearTimeout(owner?.backgroundTimer);
+        if (!document.hidden || !owner?.navigation || view.hidden ||
+            ![...owner.threads, owner.detail?.thread].some(t => t?.status === 'processing')) return;
+        owner.backgroundTimer = setTimeout(async () => {
+          try {
+            const { unread, pending } = await request('navigation');
+            if (owner !== state || !document.hidden) return;
+            document.title = unread ? '（' + unread + ' 条新回执）' + originalTitle : originalTitle;
+            if (!pending) return;
+          } catch {}
+          if (owner === state) watchBackground(owner);
+        }, 12000);
+      }
       document.addEventListener('visibilitychange', () => {
+        watchBackground(state);
         if (state?.initialized && document.hidden) {
           rememberPosition();
+          state.resumeReading = state.id;
           state.pollRevision++;
           liveReply?.watch.pause();
           stopReading();
@@ -7342,7 +7575,10 @@
         }
         poll(true);
       });
-      window.addEventListener('online', () => poll(true));
+      window.addEventListener('online', () => {
+        poll(true);
+        if (state) for (const [id, marker] of state.positions) if (marker?.pending) syncPosition(state, id);
+      });
       window.addEventListener('offline', () => {
         if (!state) return;
         state.pollRevision++;
