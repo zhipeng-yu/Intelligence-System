@@ -101,6 +101,26 @@ if (!process.argv.includes('--batch-only')) await run('delivery', async (origin,
         await page.mouse.move(1,1);
         await page.screenshot({path:join(dir,width+'.png')});
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
+        for (const [name,expected] of Object.entries({'report.docx':'42','totals.xlsx':'=SUM(A1:B1)',
+          'class.pptx':'Total: 42','handout.pdf':'iframe','chart.mp4':'video','sample.wav':'audio'})) {
+          await page.getByRole('button',{name:'预览 '+name,exact:true}).click();
+          const panel=page.locator('#wbViewer');
+          if (['audio','video'].includes(expected)) {
+            await page.waitForFunction(selector => document.querySelector(selector)?.readyState>=1,'#wbViewer '+expected,{timeout:8000});
+          } else if (expected==='iframe') {
+            await panel.locator('iframe').waitFor();
+            await page.waitForTimeout(900);
+          } else await panel.getByText(expected,{exact:true}).first().waitFor({timeout:6000});
+          await page.screenshot({path:join(dir,width+'-'+name+'.png')});
+          await panel.getByText('关闭').click();
+        }
+        await page.getByRole('button',{name:'预览图片 page.png'}).last().click();
+        await page.locator('#imagePreviewDialog').waitFor();
+        await page.keyboard.press('Escape');
+        await page.locator('#wbTitle').click();
+        await page.getByText('文件与版本',{exact:true}).click();
+        await page.locator('#wbLibrary .wb-file').nth(9).waitFor();
+        await page.locator('#wbLibrary header button').click();
         for (const name of ['report.docx','totals.xlsx','class.pptx','handout.pdf','chart.mp4','sample.wav','media.zip','page.png']) {
           const link = page.locator('a[download="'+name+'"]').last();
           const [file] = await Promise.all([page.waitForEvent('download'),link.click()]);
@@ -131,5 +151,54 @@ Image.open(p+'page.png').verify()
     const {quota} = await api('status');
     assert.equal(quota.used,900);
     assert.equal(quota.reserved,0);
+  } finally {await browser.close();}
+});
+
+if (process.argv.includes('--live')) await run('live', async (origin,api) => {
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  try {
+    for (const width of [1440,390]) {
+      const page = await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390});
+      const errors = [];
+      page.on('pageerror', e => errors.push(e.message));
+      page.on('response', res => { if(res.status()>=400) errors.push([res.status(),res.url().split('?')[0]]); });
+      const send = async text => {
+        await page.locator('#wbInput').fill(text);
+        await page.locator('#wbSend').click({timeout:5000});
+      };
+      try {
+        await page.goto(origin);
+        await page.waitForSelector('#wbFiles[accept*=".txt"]',{state:'attached'});
+        await send('网页浏览器演示');
+        const img = page.locator('.wb-execution img:visible');
+        await img.waitFor({timeout:24000});
+        await page.reload();
+        await img.waitFor({timeout:12000});
+        await page.waitForFunction(()=>document.querySelector('.wb-live .wb-execution img')?.naturalWidth>0);
+        await page.locator('.wb-execution summary').last().click();
+        await page.screenshot({path:join(dir,'frame-'+width+'.png')});
+        await send('ADD-18');
+        await send('CHANGE-42');
+        await page.locator('.wb-signals').getByText('已接收 · CHANGE-42').waitFor({timeout:15000});
+        await page.screenshot({path:join(dir,'live-'+width+'.png')});
+        await page.getByText('两次调整均已送达，改为 42。',{exact:true}).waitFor({timeout:22000});
+        assert.equal(await page.locator('.wb-signals p').count(),2);
+        await send('STOP-DEMO');
+        await page.locator('.wb-live .wb-step').first().waitFor({state:'attached'});
+        await page.locator('#wbInterrupt').click();
+        await page.getByText(/已按你的要求停止/).waitFor({timeout:12000});
+        await page.reload();
+        await page.getByText(/已按你的要求停止/).waitFor();
+        await send('RECOVER-DEMO');
+        await page.getByText('停止后工作目录已恢复',{exact:true}).waitFor({timeout:15000});
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+        assert.deepEqual(errors,[]);
+        console.log(width,'steer twice, interrupt, frame, reload, usage', (await api('status')).quota.used,
+          await page.locator('.wb-meter').allTextContents());
+      } catch (e) {
+        console.error((await page.locator('#workbenchView').innerText()).slice(-600),errors);
+        throw e;
+      } finally { await page.close(); }
+    }
   } finally {await browser.close();}
 });

@@ -3,6 +3,7 @@ import { EXTENSIONS } from './_files.js';
 import { upload } from './_uploads.js';
 import { rates, SCALE } from './_pricing.js';
 import { exhausted, quota } from './_quota.js';
+import { recentSignals, steer } from './_live.js';
 import { missingQuestionsTable, teacherAnswer } from './_questions.js';
 import {
   MAX_BYTES, MAX_FILES, active, attachments, bad, cleanup, download, expire, history,
@@ -54,6 +55,18 @@ function label(value) {
   if (!validText(value, 200) || !value.trim() || Array.from(value.trim()).length > 80 ||
       /[\u0000-\u001f\u007f]/.test(value)) throw bad('请输入 1 到 80 个字符的名称。');
   return value.trim();
+}
+
+async function library(db, userId, url) {
+  const thread = url.searchParams.get('thread'), project = url.searchParams.get('project');
+  if (!!thread === !!project || !uuid(thread || project)) return missing();
+  const context = project && await one(db, 'SELECT instructions FROM workbench_projects WHERE id=?1 AND user_id=?2', project, userId);
+  if (project && !context) return missing();
+  const {results} = await statement(db, `SELECT f.rowid AS pos,f.id,f.name,f.mime,f.size,f.role,t.id AS thread_id,t.title,
+    j.updated_ms FROM workbench_files f JOIN workbench_jobs j ON j.id=f.job_id JOIN workbench_threads t ON t.id=j.thread_id
+    WHERE t.user_id=?1 AND t.${thread ? 'id' : 'project_id'}=?2 AND f.rowid<?3 ORDER BY f.rowid DESC LIMIT 51`,
+    userId, thread || project, cursor(url)).all();
+  return json({ ...context, files:results.slice(0,50), next_cursor: results.length > 50 ? results[49].pos : null });
 }
 
 async function project(db, userId, request, id) {
@@ -114,11 +127,16 @@ async function progress(db, userId, threadId, url) {
   const now = Date.now();
   // A request for teacher input can arrive or close between text revisions.
   // A pending optional prompt must not hide a blocking one.
+  const live = url.searchParams.get('live') === '1';
   const snapshot = async questions => one(db, `SELECT j.status,j.lease_until,p.revision,p.stage,
     CASE WHEN p.revision>?4 THEN p.text END AS text
+    ${live ? `,CASE WHEN p.revision>?4 THEN j.activity END AS activity,
+      CASE WHEN p.revision>?4 THEN p.frame END AS frame,h.tokens,h.point_units,
+      ${recentSignals.replace('workbench_jobs.id','j.id')} AS signals` : ''}
     ${questions ? ',q.question_id,q.questions,q.blocking' : ''}
     FROM workbench_jobs j LEFT JOIN workbench_progress p ON p.job_id=j.id AND j.status='running'
     AND j.lease_until>?5
+    ${live ? 'LEFT JOIN workbench_token_holds h ON h.job_id=j.id' : ''}
     ${questions ? `LEFT JOIN workbench_questions q ON q.job_id=j.id AND j.status='running'
       AND j.lease_until>?5 AND q.questions IS NOT NULL AND q.answers IS NULL` : ''}
     ${match} ${questions ? 'ORDER BY q.blocking DESC,q.rowid LIMIT 1' : ''}`, ...keys, Number(after), now);
@@ -139,6 +157,8 @@ async function progress(db, userId, threadId, url) {
   }
   if (!row) return missing();
   return json({ request_id: requestId, status: publicStatus(row.status), revision: row.revision ?? 0,
+    ...(live && { signals: JSON.parse(row.signals || '[]').reverse(), tokens: row.tokens, units: row.point_units,
+      ...(row.activity && { activity: JSON.parse(row.activity), frame: row.frame }) }),
     ...(row.question_id && { question: { id: row.question_id, questions: JSON.parse(row.questions), blocking: !!row.blocking } }),
     ...(row.text != null && { text: row.text, stage: row.stage }) });
 }
@@ -284,9 +304,18 @@ export async function teacher(context, user, parts) {
   if (get && type === 'files' && id) {
     const file = await one(db, `SELECT f.* FROM workbench_files f JOIN workbench_jobs j ON j.id=f.job_id
       WHERE f.id=?1 AND j.user_id=?2`, id, userId);
-    return download(env, file, { preview: url.searchParams.get('preview') === '1' });
+    return download(env, file, { preview: url.searchParams.get('preview') === '1', rangeHeader: request.headers.get('Range') });
   }
   if (request.headers.get('X-Workbench-User') !== userId) return bad('登录账号已变更，请刷新页面。', 403);
+  if (request.method === 'POST' && type === 'signals' && id) return steer(db, userId, id, request);
+  if (get && type === 'library' && !id) return library(db, userId, url);
+  if (request.method === 'PATCH' && type === 'instructions' && id) {
+    const { instructions } = await readBody(request, false, 120100);
+    if (!validText(instructions, 20000)) return bad('项目说明无效。');
+    const result = await statement(db, 'UPDATE workbench_projects SET instructions=?3 WHERE id=?1 AND user_id=?2',
+      id, userId, instructions).run();
+    return result.meta.changes ? json({ok:true}) : missing();
+  }
   if (poll) return progress(db, userId, id, url);
   if (request.method === 'POST' && type === 'questions' && id) return teacherAnswer(db, userId, id, request);
   if (type === 'uploads') return upload(context, parts, userId);

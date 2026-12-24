@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 from .workbench_execution import contain_windows_process
+from .workbench_live_server import IdleServers, Server
 from .workbench_native_images import remove_images
 from .workbench_native_session import Native, check_home
 
@@ -27,6 +28,7 @@ class CurrentLogin(Native):
 
     def __init__(self):
         super().__init__()
+        self.idle = IdleServers()
         # Keep existing thread receipts, workspaces and the service index.
         self.home = self.home.parent / "current-login" / "index"
 
@@ -43,6 +45,25 @@ class CurrentLogin(Native):
                 "-c", "features.default_mode_request_user_input=true",
                 "-c", 'web_search="live"']
         return args, local_environment(self.server_home)
+
+    def turn_rpc(self, task, cancelled, run, state):
+        key = state["scope"]
+        server = self.idle.take(key) or Server(self, task.parent)
+        try:
+            reply, reuse = server.run(cancelled, run)
+            if reuse and not cancelled():
+                self.idle.put(key, server)
+                server = None
+            return reply
+        finally:
+            if server:
+                server.close()
+
+    def forget(self, task, state, cancelled, *, keep_workspace=False):
+        idle = self.idle.take(state["scope"])
+        if idle:
+            idle.close()
+        super().forget(task, state, cancelled, keep_workspace=keep_workspace)
 
     def refresh_models(self, root, cancelled):
         # One additional read-only check on a transient discovery failure.

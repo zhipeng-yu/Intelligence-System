@@ -252,7 +252,7 @@ class Native:
             raise ExecutorOffline
         self.catalog = rows
 
-    def forget(self, task, state, cancelled):
+    def forget(self, task, state, cancelled, *, keep_workspace=False):
         def remove(rpc):
             if self.source:
                 # Never remove children or images of an unverified root.
@@ -269,7 +269,8 @@ class Native:
                     remove_images(self.home, tid)
             return True
         self.rpc(task, cancelled, remove, 45)
-        prune(self.workspaces / state["scope"])
+        if not keep_workspace:
+            prune(self.workspaces / state["scope"])
 
     def delete_thread(self, rpc, tid, state):
         rpc.call("thread/delete", threadId=tid)
@@ -308,7 +309,8 @@ class Native:
                     if not states:
                         continue
                     entries = [{k: s[k] for k in ("scope", "thread_id", "job_id", "files")} for s in states]
-                    keep = site.post("native-check", {"entries": entries, "retain_running": True})["keep"]
+                    flags = {"workspace": True} if self.local else {}
+                    keep = site.post("native-check", {"entries": entries, "retain_running": True, **flags})["keep"]
                     if not isinstance(keep, list):
                         continue
                     for state in states:
@@ -336,16 +338,20 @@ class Native:
                 except MissingThread:
                     # Only a confirmed missing rollout, before turn/start.
                     # Re-fetch the authoritative history under the same lease.
-                    self.forget(task, json.loads(path.read_bytes()), cancelled)
+                    old = json.loads(path.read_bytes())
+                    self.forget(task, old, cancelled, keep_workspace=self.local)
                     path.unlink()
                     cold = [dict(m, files=[]) for m in messages]
-                    return self._execute(path, task, cold, *args)
+                    return self._execute(path, task, cold, *args, recovered=old)
         except (KeyError, TypeError, ValueError, OSError, TimeoutError) as error:
             if cancelled():
                 raise Cancelled from None
             raise TaskError(UNRESPONSIVE if isinstance(error, TimeoutError) else MODEL_ERROR) from None
 
-    def _execute(self, path, task, messages, cancelled, model, effort, history, progress, usage, job, verify, check, poll_question):
+    def turn_rpc(self, task, cancelled, run, state):
+        return self.rpc(task, cancelled, run)
+
+    def _execute(self, path, task, messages, cancelled, model, effort, history, progress, usage, job, verify, check, poll_question, *, recovered=None):
         root = Path(tempfile.mkdtemp(dir=task, prefix="work-"))
         previous = json.loads(path.read_bytes()) if path.exists() else None
         if previous:
@@ -358,24 +364,60 @@ class Native:
                     or previous["total"] <= 0
                     or check({k: previous[k] for k in ("scope", "thread_id", "job_id", "files")})["keep"]
                     != [previous["job_id"]]):
-                self.forget(task, previous, cancelled)
+                # An interrupted thread must not be resumed. Independently
+                # verify its workspace against this owner's immutable files.
+                if self.local and previous.get("workspace") and previous["total"] == 0:
+                    entry = {k: previous[k] for k in ("scope", "thread_id", "job_id", "files")}
+                    if check(entry, workspace=True)["keep"] == [entry["job_id"]]:
+                        recovered = previous
+                self.forget(task, previous, cancelled, keep_workspace=bool(recovered))
                 path.unlink()
                 previous = None
 
         data = inputs(task, root, job, messages, history, bool(previous), cancelled)
         if self.local:
+            if job.get("project_instructions"):
+                data.append({"type": "text", "text_elements": [], "text":
+                             "\n\n本轮所属项目的说明（教师提供）\n" + job["project_instructions"]})
             # The web client receives attachments through the lease, whereas
             # desktop links can point anywhere on the machine.
             data.append({"type": "text", "text_elements": [], "text":
                          "\n\n网页交付说明：如有成品，请在本轮工作目录保存一份，在最终答复中用 "
-                         "[下载文件名](相对路径) 逐一链接。"})
+                         "[下载文件名](相对路径) 逐一链接。工作目录和已安装的依赖可跨轮复用，in 为网站附件区。"
+                         "视频可优先使用兼容网页播放的 H.264 MP4。若需展示浏览器操作，可把适合向本聊天公开且不含凭据的页面截图更新到 browser-preview.png。"})
         state = dict(scope=job["native_scope"], thread_id=identifier(job["thread_id"]),
                      job_id=identifier(job["id"]), files=job["native_files"], total=0)
         directory = self.workspaces / state["scope"]
         directory.mkdir(exist_ok=True, mode=0o700)
         saved = directory / state["job_id"]
         prior = directory / identifier(previous["job_id"]) if previous else None
-        baseline = restore(prior, root, cancelled) if prior else set()
+        if self.local:
+            # Reuse the original path (including pre-upgrade snapshots). A
+            # venv, npm links and Chrome profiles cannot be copied or relocated.
+            owner = previous or recovered or state
+            state["workspace"] = identifier(owner.get("workspace", owner["job_id"]))
+            saved = directory / state["workspace"]
+            if not stat.S_ISDIR(safe_info(directory).st_mode):
+                raise ValueError
+            saved.mkdir(exist_ok=True, mode=0o700)
+            if not stat.S_ISDIR(safe_info(saved).st_mode):
+                raise ValueError
+            # Replace only the website's versioned inputs, freshly verified
+            # against this lease. Never treat working files as attachments.
+            incoming = saved / "in"
+            if incoming.exists():
+                if not stat.S_ISDIR(safe_info(incoming).st_mode):
+                    raise ValueError
+                shutil.rmtree(incoming)
+            shutil.move(root / "in", incoming)
+            root = saved
+            (root / "browser-preview.png").unlink(missing_ok=True)
+            baseline = set()
+            images = root / "images"
+            if images.exists() and stat.S_ISDIR(safe_info(images).st_mode):
+                baseline = {f.relative_to(root) for f in images.iterdir()}
+        else:
+            baseline = restore(prior, root, cancelled) if prior else set()
         state["agents"] = dict(previous.get("agents", {})) if previous else {}
         if progress:
             progress("", "正在处理")
@@ -402,12 +444,13 @@ class Native:
                                usage, progress, self.recorder(job), state["agents"], checkpoint)
 
         with self.environment(root) as (child, connection):
-            text, images, total = self.rpc(task, cancelled, run)
-        # Writers are dead before any host-side path or file inspection.
+            text, images, total = self.turn_rpc(task, cancelled, run, state)
+        # The lease owns the workspace until all selected files are copied.
         text, generated = store_images(root, text, images)
         text, paths = collect(root, text, generated, cancelled=cancelled, destination=task / "out",
                               baseline=baseline)
-        save_workspace(root, saved, cancelled)
+        if not self.local:
+            save_workspace(root, saved, cancelled)
         verify()
         save(path, dict(state, total=total, files=state["files"] + len(paths)))
         prune(directory, keep=saved)

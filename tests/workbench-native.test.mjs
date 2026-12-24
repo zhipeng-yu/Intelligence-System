@@ -371,3 +371,77 @@ test('0024 installs during an active lease without losing the previous draft', a
   await call(answerPath(req), answer(q));
   assert.deepEqual(await call(poll(req)), old);
 });
+
+test('steer and interrupt require ownership, deduplicate, reject stale leases and preserve actual charges', async t => {
+  const { call, send, claim, finish, db } = await setup(t);
+  const queued = await send();
+  const stop = {nonce:id(),kind:'stop'};
+  const path = 'signals/' + queued.request_id;
+  await call(path,stop,{user:1,status:404});
+  assert.equal((await call(path,stop)).outcome,'accepted');
+  assert.equal((await call(path,stop)).outcome,'accepted');
+  assert.equal(await claim(),null);
+  assert.equal(db.sql.prepare('SELECT count(*) n FROM workbench_token_holds').get().n,0);
+  const req = await send();
+  const job = await claim();
+  const ticket = {id:job.id,lease:job.lease};
+  const command = {kind:'steer',message:'更改为42',nonce:id()};
+  const route = 'signals/' + req.request_id;
+  await call(route, command);
+  await call(route, command);
+  await call(route, {...command,message:'不同'}, {status:404});
+  await call('worker/signals',{...ticket,lease:'B'.repeat(43)},{status:409});
+  assert.deepEqual((await call('worker/signals',ticket)).command,command);
+  const ack = [{nonce:command.nonce,outcome:'accepted'}];
+  assert.equal((await call('worker/signals',{...ticket,ack})).command,null);
+  const poll = 'threads/'+req.thread_id+'/progress?request_id='+req.request_id+'&live=1';
+  await call(poll,null,{user:1,status:404});
+  const update = { ...ticket, stage:'正在处理',text:'',frame:'QUJD',revision:2,
+    activity:JSON.stringify({steps:[{agent:1,title:'工具',state:'completed',private:'secret'}],plan:[],agents:[]}),
+    usage:{tokens:17,complete:true,images:0} };
+  await call('worker/live-progress',update);
+  await call('worker/live-progress',{...update,revision:1,frame:'QUJE'});
+  const p = await call(poll);
+  assert.equal(p.frame,'QUJD');
+  assert.equal(p.units,1700);
+  assert.equal(p.signals.length,1);
+  assert.equal(p.signals[0].outcome,'accepted');
+  assert.equal(p.activity.steps[0].agent,1);
+  assert.doesNotMatch(JSON.stringify(p),/secret|private/);
+  await call(route,{kind:'steer',message:'太迟',nonce:id()});
+  await finish(job);
+  await finish(job);
+  const last = (await call('threads/'+req.thread_id)).messages.at(-1);
+  assert.deepEqual(last.receipt,{tokens:17,units:1700,incomplete:0});
+  assert.deepEqual(last.signals.map(s=>s.outcome),['accepted','missed']);
+  assert.doesNotMatch(JSON.stringify(last),/QUJD/);
+  assert.equal((await call('status')).quota.used,17);
+  await call('worker/signals',ticket,{status:409});
+});
+
+test('project instructions and file versions stay with the teacher and follow a moved thread', async t => {
+  const {call,send,claim,finish} = await setup(t);
+  const {project} = await call('projects',{name:'资料'});
+  const route = 'instructions/'+project.id;
+  const library = 'library?project='+project.id;
+  const req = await send('', '原文');
+  await finish(await claim(), '结果');
+  const path = 'threads/'+req.thread_id;
+  await call(path,{project_id:project.id},{method:'PATCH'});
+  await call(route,{instructions:'背景资料'},{method:'PATCH',user:1,status:404});
+  await call(route,{instructions:'背景资料'},{method:'PATCH'});
+  await call(library,null,{user:1,status:404});
+  assert.equal((await call('library?thread='+req.thread_id,null,{user:1})).files.length,0);
+  const page = await call(library);
+  assert.equal(page.instructions,'背景资料');
+  assert.deepEqual(page.files.map(f=>f.role),['assistant','user']);
+  assert.doesNotMatch(JSON.stringify(page),/object_key|lease_hash/);
+  await send(req.thread_id);
+  const job = await claim();
+  assert.equal(job.project_instructions,'背景资料');
+  await finish(job);
+  await call(path,{project_id:null},{method:'PATCH'});
+  assert.equal((await call(library)).files.length,0);
+  await send(req.thread_id);
+  assert.equal((await claim()).project_instructions,undefined);
+});

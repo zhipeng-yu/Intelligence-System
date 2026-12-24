@@ -454,7 +454,7 @@ class Site:
 
     def request(self, action, body, headers, *, method="POST", transfer=None):
         # Route selection ends before request(). Never redirect or replay a write here.
-        timeout = 3 if action in ("heartbeat", "renew", "progress", "question") else REQUEST_TIMEOUT
+        timeout = 3 if action in ("heartbeat", "renew", "progress", "question", "live-progress", "signals") else REQUEST_TIMEOUT
         conn = response = None
         reusable = False
         try:
@@ -523,6 +523,8 @@ class Site:
 
         def cancelled():
             nonlocal deadline, checkpoint
+            if getattr(lease, "activity", None):
+                lease.activity.check()
             if lease.cancelled() or lease.batch_failed.is_set():
                 return True
             now = time.monotonic()
@@ -580,6 +582,7 @@ class Lease:
         self.started = self.renewed = time.monotonic()
         self.renew_lock = threading.Lock()
         self.progress = None
+        self.activity = None
         self.usage = Usage(job.get("model"), job.get("point_rates"))
         self.points = bool(job.get("point_rates"))
         self.sequence = next(_SEQUENCE)
@@ -589,7 +592,10 @@ class Lease:
     def result_fields(self):
         # Only return aggregate counts, never model events, thread ids or
         # account metadata. The exact bytes are reused on delivery retries.
-        return {**self.ticket, "usage": json.dumps(self.usage.snapshot(), separators=(",", ":"))}
+        fields = {**self.ticket, "usage": json.dumps(self.usage.snapshot(), separators=(",", ":"))}
+        if self.activity:
+            fields.update(activity=self.activity.snapshot(final=True), ack=json.dumps(self.activity.receipts()))
+        return fields
 
     def event(self, phase, *, attempt=0, percent=0, status=0):
         # Sequence is local to this process, unrelated to any website identity.
@@ -642,6 +648,7 @@ class Progress:
 
     def __init__(self, site, lease):
         self.site, self.lease = site, lease
+        self.activity = lease.activity
         self.changed = threading.Event()
         self.closed = threading.Event()
         self.snapshot = None
@@ -681,7 +688,9 @@ class Progress:
             data = text[:60000].replace("\x00", "�").encode("utf-16-le", "replace")
             text = data[:120000].decode("utf-16-le", "ignore")
             usage = self.lease.usage.snapshot()
-            if sent == (text, stage) and usage["tokens"] <= last_usage:
+            activity = self.activity.snapshot() if self.activity else None
+            frame = self.activity.frame if self.activity else None
+            if sent == (text, stage, activity, frame) and usage["tokens"] <= last_usage:
                 continue
             if self.closed.is_set() or self.lease.cancelled():
                 return
@@ -692,11 +701,15 @@ class Progress:
                 if usage["tokens"] > last_usage:
                     payload["usage"] = usage
                 started = time.monotonic()
-                reply = self.site.post("progress", payload)
+                if activity:
+                    payload["activity"] = activity
+                    if frame:
+                        payload["frame"] = frame
+                reply = self.site.post("live-progress" if activity else "progress", payload)
                 if isinstance(reply, dict) and self.lease.points:
                     self.lease.usage.budget(reply.get("point_budget"), started)
                 last_usage = usage["tokens"]
-                sent = text, stage
+                sent = text, stage, activity, frame
             except Rejected:
                 return
             except Exception:
@@ -855,6 +868,8 @@ def stage(site, lease, output, ids):
         for number, offset in enumerate(range(0, output.size, part_size), 1):
             if lease.cancelled():
                 raise Cancelled
+            if getattr(lease, "activity", None):
+                lease.activity.check()
             length = min(part_size, output.size - offset)
             chunk = source.read(length)
             if len(chunk) != length:
@@ -872,8 +887,14 @@ def result_body(site, lease, content, files):
         return multipart(lease.result_fields(), "completed", content, files)
     ids = []
     try:
-        for output in files:
+        for pos, output in enumerate(files, 1):
+            if getattr(lease, "activity", None):
+                lease.activity.check()
+                lease.activity.delivery(f"上传成品 · {pos}/{len(files)}", "inProgress")
             stage(site, lease, output, ids)
+        if getattr(lease, "activity", None):
+            lease.activity.check()
+            lease.activity.delivery(f"已上传 {len(files)} 个成品", "completed")
         return multipart(lease.result_fields(), "completed", content, [], ids)
     except BaseException:
         # Do not delete after an uncertain final result: it may have committed.
@@ -922,6 +943,10 @@ def process(site, executor, root, job, lease):
         try:
             options = {}
             if getattr(executor, "uses_progress", False) is True:
+                if job.get("live") and getattr(executor, "local", False) is True:
+                    from .workbench_activity import Activity
+                    lease.activity = Activity(site, lease)
+                    threading.Thread(target=lease.activity.poll, daemon=True).start()
                 lease.progress = options["progress"] = Progress(site, lease)
             model, effort = resolve_options(executor.catalog, job.get("model", "default"), job.get("effort", "default"))
             batch = partial(site.download_batch, lease) if isinstance(site, Site) and site.desktop else None
@@ -962,9 +987,12 @@ def process(site, executor, root, job, lease):
                 options["poll_question"] = poll_question
                 # Recheck the lease after any deferred historical downloads.
                 options["verify"] = lambda: lease.retry(lambda: lease.renew(site))
-                options["check"] = lambda entry: lease.retry(lambda: site.post("native-check", {"entries": [entry]}))
+                options["check"] = lambda entry, **flags: lease.retry(
+                    lambda: site.post("native-check", {"entries": [entry], **flags}))
             if job.get("options") and getattr(executor, "uses_options", False) is True:
                 options["options"] = job["options"]
+            if lease.activity:
+                lease.activity.check()
             lease.event("execute")
             if getattr(executor, "uses_usage", False) is True:
                 options["usage"] = lease.usage
@@ -979,7 +1007,14 @@ def process(site, executor, root, job, lease):
                 # production job using a synthetic token count.
                 lease.usage.record(lease.usage.begin(), 1000)
             lease.event("collect")
+            if lease.activity:
+                lease.activity.check()
+                if reply.get("files"):
+                    lease.progress("", "正在检查成品")
+                    lease.activity.delivery(f"核验 {len(reply['files'])} 个成品", "inProgress")
             content, files = collect(task, reply, lease.cancelled)
+            if lease.activity and files:
+                lease.activity.delivery(f"已核验 {len(files)} 个成品", "completed")
             try:
                 body, headers = result_body(site, lease, content, files)
                 completed = True
@@ -1002,6 +1037,8 @@ def process(site, executor, root, job, lease):
             lease.event("interrupted")
             body, headers = multipart(lease.result_fields(), "failed", INTERRUPTED, [])
         finally:
+            if lease.activity:
+                lease.activity.closed.set()
             if lease.progress:
                 lease.progress.close()
                 lease.progress = None
@@ -1119,6 +1156,8 @@ def run(site, executor, stop, once=False):
     try:
         return _run(site, executor, stop, once)
     finally:
+        if getattr(executor, "local", False) is True:
+            executor.idle.close()
         if isinstance(site, Site):
             site.close()
 

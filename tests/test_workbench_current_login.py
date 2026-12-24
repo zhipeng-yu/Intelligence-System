@@ -125,6 +125,7 @@ for line in sys.stdin:
             self.assertIn("You are Codex", requests[-1])
             self.assertIn("synthetic-host-skill", requests[-1])
             self.assertIn("legacy", requests[-1])
+            host.idle.close()
 
     @unittest.skipUnless(os.name == "nt", "Signed Windows runtime")
     def test_tagged_threads_keep_separate_ownership_on_resume_and_cleanup(self):
@@ -144,7 +145,30 @@ for line in sys.stdin:
             executor.forget(a.root, a.binding(), lambda: False)
             self.assertEqual(b.submit("again")["content"], "test")
             self.assertEqual(b.binding()["codex"], other["codex"])
+            executor.idle.close()  # external deletion while the service is stopped
             executor.rpc(b.root, lambda: False, lambda rpc: rpc.call("thread/delete", threadId=other["codex"]))
             self.assertEqual(b.submit("cold")["content"], "test")
             self.assertNotEqual(b.binding()["codex"], other["codex"])
+            self.assertEqual(b.binding()["workspace"], other["workspace"])
             executor.forget(b.root, b.binding(), lambda: False)
+
+class PublicActivityTests(unittest.TestCase):
+    def test_plan_replaces_previous_status_and_does_not_include_private_fields(self):
+        from automation.workbench_activity import Activity
+        view = Activity(None, Mock(progress=None))
+        for status in ("pending", "inProgress", "completed"):
+            view.event("turn/plan/updated", dict(plan=[
+                dict(step="核对各班人数", status=status), dict(step="secret synthetic", status="pending")]))
+        view.event("item/completed", dict(item=dict(id="r",type="reasoning", text="private")))
+        view.event("item/completed", dict(item=dict(id="c",type="commandExecution",status="completed",
+                   command="python -c private",aggregatedOutput="secret",exitCode=0)))
+        view.event("item/completed", dict(item=dict(id="s",type="webSearch",query="secret")))
+        view.event("item/completed", dict(item=dict(id="m",type="mcpToolCall",server="playwright",
+                   tool="browser_click",arguments={"name":"secret"})))
+        view.event("commentary", dict(id="a",text="已完成计算"))
+        raw = view.snapshot()
+        self.assertNotRegex(raw, "private|secret|reasoning|arguments|aggregatedOutput")
+        self.assertIn("浏览器",raw)
+        self.assertIn("网络搜索",raw)
+        self.assertIn("已完成计算",raw)
+        self.assertEqual([step["state"] for step in json.loads(raw)["plan"]],["completed","pending"])

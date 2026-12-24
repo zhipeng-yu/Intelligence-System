@@ -69,7 +69,9 @@ video.release()
 reader = cv2.VideoCapture('chart.mp4')
 assert reader.read()[0] and reader.get(cv2.CAP_PROP_FRAME_COUNT)==10
 reader.release()
-Path('chart.mp4').rename(p/'chart.mp4')
+import imageio_ffmpeg, subprocess
+subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-loglevel','error','-y','-i','chart.mp4','-an',
+    '-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',str(p/'chart.mp4')], check=True)
 with zipfile.ZipFile(p/'media.zip','w') as archive:
     archive.write(p/'chart.mp4', 'chart.mp4')
     archive.writestr('audio.txt',f'{rate} Hz, {samples.size} samples')
@@ -106,3 +108,26 @@ def delivery(req):
                   "[Word](out/report.docx) [Excel](out/totals.xlsx) [PPT](out/class.pptx) "
                   "[PDF](out/handout.pdf) [视频](out/chart.mp4) [音频原件](out/sample.wav) "
                   "[媒体](out/media.zip)\n\n![预览](out/page.png)")
+
+
+def live(req):
+    # The synthetic teacher can only choose a canned scenario.
+    text = str(req["input"])
+    if "RECOVER-DEMO" in text:
+        if req["input"][-1].get("type") == "custom_tool_call_output":
+            return answer("停止后工作目录已恢复" if "RECOVERED" in str(req["input"][-1]) else "未恢复")
+        return command("if ((Test-Path node_modules/playwright-core) -and (Test-Path in/000000.txt)) { Write-Output RECOVERED }")
+    if "STOP-DEMO" in text:
+        return command("Start-Sleep -Seconds 30; Write-Output LATE")
+    if "ACTUAL-CHROME" in text or "ADD-18" in text:
+        if "CHANGE-42" in text and "ADD-18" in text:
+            return answer("两次调整均已送达，改为 42。")
+        return command("Start-Sleep -Seconds 2; Write-Output waiting")
+    return command(BROWSER.replace("console.log('CHROME-OK');", """
+    await page.evaluate(() => {
+      document.body.style.cssText='display:grid;place-items:center;background:#eef6f4';
+      document.querySelector('button').style.cssText='background:#145e55;border:none;border-radius:24px;font:72px sans-serif;color:white;padding:38px 88px';
+    });
+    await page.screenshot({path:'browser-preview.png'});
+    console.log('ACTUAL-' + 'CHROME');
+    await page.waitForTimeout(8000);"""))

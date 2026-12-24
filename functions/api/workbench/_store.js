@@ -1,3 +1,4 @@
+import { recentSignals } from './_live.js';
 import { pricedCatalog, SCALE } from './_pricing.js';
 import { attachmentDisposition, json } from '../../_shared.js';
 import { DIRECT_BYTES, MAX_BYTES, validateFile } from './_files.js';
@@ -185,30 +186,33 @@ export async function cleanup(env, batches = 1) {
   }
 }
 
-export async function download(env, file, { preview = false, workerRequest = null } = {}) {
+export async function download(env, file, { preview = false, workerRequest = null, rangeHeader = null } = {}) {
   if (!file) return missing();
-  // Only the lease-authorized worker can resume immutable attachment objects.
+  const media = preview && /^(video|audio)\//.test(file.mime);
+  // Media players seek by byte offsets. Keep the worker's resume syntax separate.
   // Never forward caller-controlled range syntax to R2.
-  const requested = workerRequest?.headers.get('Range');
+  const requested = workerRequest?.headers.get('Range') ?? (media ? rangeHeader : null);
   let range;
   if (requested != null) {
     const match = /^bytes=(\d{1,16})-$/i.exec(requested);
-    const offset = match ? Number(match[1]) : NaN;
-    if (!Number.isSafeInteger(offset) || offset >= file.size) {
+    const part = media && /^bytes=(\d{1,16})-(\d{1,16})$/.exec(requested);
+    const end = part ? Math.min(Number(part[2]),file.size-1) : file.size-1;
+    const offset = part ? Number(part[1]) : match ? Number(match[1]) : NaN;
+    if (!Number.isSafeInteger(offset) || offset > end) {
       return json({ error: '附件下载位置无效。' }, 416,
         { 'Accept-Ranges': 'bytes', 'Content-Range': 'bytes */' + file.size });
     }
-    range = { offset, length: file.size - offset };
+    range = { offset, length: end - offset + 1 };
   }
   const obj = await env.BUCKET.get(file.object_key, range && { range });
   if (!obj) return missing();
   const length = range?.length ?? file.size;
   let body = obj.body;
-  if (workerRequest) {
+  if (workerRequest || media) {
     // The loopback preview's in-memory bucket returns a whole byte array.
     // Production must stream R2's own range, even for multi-GiB objects.
     const demo = env.WORKBENCH_DEMO === '1';
-    if (demo && range && !obj.range && body?.byteLength === file.size) body = body.slice(range.offset);
+    if (demo && range && !obj.range && body?.byteLength === file.size) body = body.slice(range.offset, range.offset + length);
     if (!body || (obj.size != null && obj.size !== file.size) ||
         (body.byteLength != null && body.byteLength !== length) ||
         (range && !demo && !obj.range) ||
@@ -217,11 +221,11 @@ export async function download(env, file, { preview = false, workerRequest = nul
       return bad('附件暂时无法完整读取，请稍后重试。', 503);
     }
   }
-  const inline = preview && ['image/jpeg', 'image/png', 'image/webp'].includes(file.mime);
+  const inline = media || preview && ['image/jpeg', 'image/png', 'image/webp'].includes(file.mime);
   return new Response(body, { status: range ? 206 : 200, headers: {
     'Content-Type': file.mime, 'Content-Length': String(length),
-    ...(workerRequest && { 'Accept-Ranges': 'bytes' }),
-    ...(range && { 'Content-Range': `bytes ${range.offset}-${file.size - 1}/${file.size}` }),
+    ...((workerRequest || media) && { 'Accept-Ranges': 'bytes' }),
+    ...(range && { 'Content-Range': `bytes ${range.offset}-${range.offset + length - 1}/${file.size}` }),
     'Content-Disposition': inline ? 'inline' : attachmentDisposition(file.name),
     'Content-Security-Policy': "default-src 'none'; sandbox",
     'Cross-Origin-Resource-Policy': 'same-origin', 'X-Content-Type-Options': 'nosniff',
@@ -233,7 +237,10 @@ export async function history(db, threadId, cursor, count, worker = false) {
   const read = extra => statement(db, `SELECT seq,id,request_id,content,created_ms,updated_ms,reply,model,effort,feedback${extra}
     FROM workbench_jobs WHERE thread_id=?1 AND seq<?2 ORDER BY seq DESC LIMIT ?3`,
     threadId, cursor, count + 1).all();
-  const { results: rows } = await read(worker ? '' : ',point_rate').catch(error => {
+  const { results: rows } = await read(worker ? '' : `,point_rate,activity,receipt,${recentSignals} AS signals`).catch(error => {
+    if (/no such (column: (activity|receipt)|table: workbench_signals)/i.test(String(error))) return read(',point_rate');
+    throw error;
+  }).catch(error => {
     if (!/no such column: point_rate\b/i.test(String(error))) throw error;
     return read(''); // unmetered local fixtures
   });
@@ -260,7 +267,10 @@ export async function history(db, threadId, cursor, count, worker = false) {
       const message = { id: row.id + '-' + role, role, content, files: grouped.get(row.id + role) || [] };
       if (!worker) Object.assign(message, { request_id: row.request_id, created_at: iso(time),
         model: row.model, effort: row.effort, ...(row.point_rate && { multiplier: row.point_rate / SCALE }),
-        ...(role === 'assistant' && { feedback: row.feedback }) });
+        ...(role === 'assistant' && { feedback: row.feedback,
+          ...(row.receipt && { receipt: JSON.parse(row.receipt) }),
+          ...(row.activity && { activity: JSON.parse(row.activity) }),
+          ...(row.signals && row.signals !== '[]' && { signals: JSON.parse(row.signals).reverse() }) }) });
       messages.push(message);
     };
     for (const row of [...rows].reverse()) {

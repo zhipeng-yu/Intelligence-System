@@ -35,10 +35,12 @@ class MissingThread(Exception):
 
 
 class Rpc:
-    def __init__(self, child, cancelled):
+    def __init__(self, child, cancelled, sequence=0):
         self.child = child
         self.cancelled = cancelled
-        self.number = 0
+        self.number = sequence
+        self.reusable = False
+        self.activity = None
         self.remaining = 512 * 1024 * 1024
         self.pending = deque()
         self.active = False
@@ -53,6 +55,8 @@ class Rpc:
         self.usage = None
         self.final_received = False
         self.failure = None
+        if sequence:
+            return
         self.call("initialize", clientInfo={"name": "ledu_workbench", "version": "2.0.0"},
                   capabilities={"experimentalApi": True})
         self.send({"method": "initialized"})
@@ -69,6 +73,10 @@ class Rpc:
         # Keep the final receipt and delivery if the answer has already arrived.
         if self.usage and not self.final_received and self.usage.exhausted():
             self.failure = TaskError(QUOTA)
+            return False
+        if self.activity and self.activity.stop_at and time.monotonic() - self.activity.stop_at > 6:
+            from .workbench_activity import STOPPED
+            self.failure = TaskError(STOPPED)
             return False
         if self.child.poll() is not None:
             return False
@@ -172,6 +180,9 @@ class Rpc:
             raise ValueError
         event = json.loads(line)
         self.last_event = time.monotonic()
+        if self.activity and str(event.get("id", "")).startswith("live-") and "method" not in event:
+            self.activity.received(event)
+            return {}
         if event.get("id") == PROBE_ID and "method" not in event:
             if not self.probing or (event.get("result") or {}).get("status") != "ready":
                 raise ValueError
@@ -231,7 +242,7 @@ class Rpc:
             # another thread's usage or completion, even before turn/start returns.
             if self.active and event.get("method") in (
                     "item/started", "item/agentMessage/delta", "item/completed", "turn/started",
-                    "turn/completed", "thread/tokenUsage/updated", "thread/settings/updated"):
+                    "turn/completed", "turn/plan/updated", "thread/tokenUsage/updated", "thread/settings/updated"):
                 self.pending.append(event)
 
     def login(self, check_limits=False):
@@ -322,6 +333,9 @@ class Rpc:
         if usage.exhausted():
             raise TaskError(QUOTA)
         self.usage = usage
+        self.activity = getattr(progress, "activity", None)
+        if self.activity:
+            self.activity.check()
         self.active = True
         meters = {tid: usage.begin()}
         before = {tid: baseline, **agents}
@@ -353,6 +367,8 @@ class Rpc:
         self.turn = tid, turn_id
         checkpoint()
         live[tid] = turn_id
+        if self.activity:
+            self.activity.bind(self, env["cwd"])
         images = []
         timings = {}
 
@@ -375,14 +391,21 @@ class Rpc:
                 models[sender] = data["turn"].get("model") or models[sender]
                 live[sender] = identifier(data["turn"]["id"])
                 usage.begin(meters[sender])
+            if not main and method == "turn/started" and self.activity:
+                self.activity.event(method, data, sender)
             if method == "turn/completed":
                 if not main:
                     if data["turn"]["id"] == live.get(sender):
+                        if self.activity:
+                            self.activity.event(method, data, sender)
                         del live[sender]
                     continue
                 done = data["turn"]
                 if done["id"] != turn_id:
                     continue
+                self.active = False
+                if self.activity and done["status"] == "interrupted":
+                    self.activity.check()
                 if done.get("error") or done["status"] != "completed":
                     if (done.get("error") or {}).get("codexErrorInfo") in ("unauthorized", "usageLimitExceeded"):
                         raise ExecutorOffline
@@ -396,6 +419,8 @@ class Rpc:
                 break
             if sender not in live or data.get("turnId") != live[sender]:
                 continue
+            if self.activity and method in ("item/started", "item/completed", "turn/plan/updated"):
+                self.activity.event(method, data, None if main else sender)
             if method == "thread/tokenUsage/updated":
                 count = data["tokenUsage"]["total"]["totalTokens"]
                 if type(count) is not int or count < totals[sender] or count > (1 << 53) - 1:
@@ -403,6 +428,8 @@ class Rpc:
                 totals[sender] = count
                 if not main:
                     agents[sender] = count
+                if self.activity and not main:
+                    self.activity.event("usage", count - before[sender], sender)
                 usage.record(meters[sender], count - before[sender], models[sender])
                 if usage.exhausted() and final is None:
                     raise TaskError(QUOTA)
@@ -417,6 +444,8 @@ class Rpc:
                 opening = method == "item/started"
                 if kind == "subAgentActivity" and item["kind"] == "started":
                     register_child(item["agentThreadId"], item.get("model"))
+                    if self.activity:
+                        self.activity.event("turn/started", {}, item["agentThreadId"])
                 elif kind == "collabAgentToolCall" and item["tool"] == "spawnAgent":
                     for child in item["receiverThreadIds"]:
                         register_child(child, item.get("model"))
@@ -426,6 +455,8 @@ class Rpc:
                         if progress:
                             progress("", "正在处理")
                         raise ValueError
+                    if self.activity and not opening and item.get("phase") == "commentary":
+                        self.activity.event("commentary", item)
                     if not opening:
                         for q in item.get("questions") or []:
                             self.question(q["title"], q.get("options"))
@@ -454,6 +485,7 @@ class Rpc:
                                     images.append(item)
                                 usage.image()
 
+        self.reusable = not agents and not self.questions
         result = []
         for item in images:
             b64 = item.get("result")

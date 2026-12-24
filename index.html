@@ -660,6 +660,44 @@
     .wb-user { justify-self: end; max-width: 88%; background: #f2f3f5; padding: 10px 17px; border-radius: 20px; }
     .wb-user:has(.wb-file) { width: min(100%,360px); }
     .wb-entry:empty::after { content: "附件已删除"; font-size: 13px; color: var(--ink-soft); }
+    .wb-sheet { width:min(860px,94vw); padding:0; border:0; border-radius:18px; color:#232a32; max-height:90dvh; }
+    .wb-sheet::backdrop { background:rgb(16 24 34 / .42); }
+    .wb-sheet header { display:flex; align-items:center; gap:12px; padding:14px 18px; border-bottom:1px solid #e3e6ea; }
+    .wb-sheet header strong { flex:1; min-width:0; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
+    .wb-sheet section { overflow:auto; max-height:74dvh; padding:18px; overflow-wrap:anywhere; }
+    .wb-sheet :is(audio,video,iframe) { width:100%; max-height:65dvh; border:0; }
+    .wb-sheet iframe { height:65dvh; }
+    .wb-sheet article { margin-block:12px; padding:12px; border:1px solid #e6e8eb; border-radius:12px; overflow:auto; }
+    .wb-sheet small { color:#65717d; font-size:12px; }
+    .wb-sheet textarea { margin:8px 0; display:block; width:100%; height:110px; border-radius:10px; padding:10px; }
+    .wb-sheet :is(button:not(.wb-icon,.wb-file-info),a:not(.wb-icon),select) { background:#edf5f3; color:#175f50; padding:8px 12px; border-radius:9px; border:0; font-size:14px; }
+    .wb-sheet :is(article>button,select) { margin:8px 8px 0 0; }
+    .wb-sheet table { width:auto; min-width:100%; }
+    .wb-sheet td { min-width:90px; padding:10px; border:1px solid #d5dee2; }
+    .wb-sheet pre { white-space:pre-wrap; }
+    .wb-sheet .wb-file { margin-top:6px; width:100%; }
+    .wb-sheet .wb-file-info { padding:0; background:transparent; color:#252c33; }
+    .wb-file button.wb-file-info:hover .wb-file-name { text-decoration:underline; }
+    .wb-checking :is(#wbLibrary,#wbViewer) { visibility:hidden; }
+    #wbForm:has(#wbInterrupt:not([hidden])) #wbInterrupt { margin-left:auto; }
+    .wb-execution { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 14px; font-size:13px; color:#59616c; margin:0 0 12px; }
+    .wb-execution details { min-width:0; max-width:100%; }
+    .wb-execution details[open] { width:100%; }
+    .wb-execution summary { cursor:pointer; line-height:2; color:#42504f; font-weight:550; }
+    .wb-meter { font-variant-numeric:tabular-nums; color:#68717b; font-size:12px; }
+    .wb-log { max-height:min(32dvh,300px); overflow:auto; background:#f6f8f9; padding:6px 14px 12px; border-radius:12px; }
+    .wb-log strong { display:block; color:#333b40; margin:7px 0 3px; }
+    .wb-step { display:grid; grid-template-columns:54px 1fr; gap:5px; line-height:1.9; }
+    .wb-step [data-state=completed] { color:#167564; }
+    .wb-step [data-state=inProgress] { color:#175fa0; font-weight:600; }
+    .wb-step [data-state=failed], .wb-step [data-state=interrupted] { color:#ab4343; }
+    .wb-signals:not(:empty) { width:100%; border-left:2px solid #8cafa3; padding-left:12px; }
+    .wb-signals p { margin:3px 0; white-space:pre-wrap; }
+    .wb-execution img { width:min(100%,480px); max-height:28dvh; object-fit:contain; border:1px solid var(--line); border-radius:12px; cursor:zoom-in; }
+    #workbenchView #wbInterrupt { flex:none; height:34px; padding:0 10px; border-radius:18px; color:#993c38; background:#fff2ef; font-size:13px; }
+    #workbenchView #wbInterrupt:disabled { opacity:.6; }
+    #wbForm:has(#wbInterrupt:not([hidden])) #wbOptions { display:none; }
+    #wbForm:has(#wbInterrupt:not([hidden])) #wbSend { background:#146858; }
     .wb-wait { justify-self: start; display: flex; gap: 9px; align-items: center; color: var(--ink-soft); font-size: 14px; }
     .wb-wait::before { content: ""; width: 9px; height: 9px; background: var(--ink); border-radius: 50%; animation: wb-breathe 1.9s ease-in-out infinite; }
     .wb-live { overflow-anchor: none; }
@@ -1380,6 +1418,7 @@
               <button type="button" id="wbAdd" class="wb-icon" aria-label="添加附件" aria-controls="wbAttach" aria-expanded="false" title="添加附件"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg></button>
               <textarea id="wbInput" rows="1" aria-label="消息内容" aria-describedby="wbLimit" placeholder="询问 Codex" maxlength="20000" autocomplete="off"></textarea>
               <button type="button" id="wbOptions" aria-controls="wbChoices" aria-expanded="false" aria-label="选择模型和推理强度" aria-describedby="wbModelLabel wbEffortLabel"><span id="wbModelLabel">Codex</span><span id="wbEffortLabel">默认</span></button>
+              <button type="button" id="wbInterrupt" aria-label="停止任务" hidden>■ 停止</button>
               <button type="submit" class="wb-icon" id="wbSend" aria-label="发送" title="发送" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
             </div>
             <div id="wbAttach" class="wb-pop" role="group" aria-label="附件来源" hidden>
@@ -1400,6 +1439,8 @@
     </main>
   </div>
 
+  <dialog id="wbViewer" class="wb-sheet"></dialog>
+  <dialog id="wbLibrary" class="wb-sheet"></dialog>
   <dialog id="wbSidebarMenu" aria-label="操作">
     <div id="wbMenuItems"></div>
     <button type="button" id="wbLogout" hidden>退出登录</button>
@@ -3908,7 +3949,7 @@
       reply.text = text;
     }
 
-    function watchWorkbenchProgress(thread, request, current, paint, finish, question) {
+    function watchWorkbenchProgress(thread, request, current, paint, finish, question, events) {
       const stages = ['正在处理','正在接收附件','正在恢复传输','正在阅读附件','正在查找资料','正在生成图片','正在制作文件','正在检查成品','正在计算','正在核对','正在回答'];
       const path = 'threads/' + encodeURIComponent(thread.id) + '/progress?request_id=' +
         encodeURIComponent(thread.request_id) + '&after=';
@@ -3924,7 +3965,7 @@
         if (!current() || ended || pending) return;
         const call = pending = new AbortController();
         try {
-          const update = await request(path + revision, { signal: call.signal });
+          const update = await request(path + revision + (events ? "&live=1" : ""), { signal: call.signal });
           if (pending !== call || !current()) return;
           if (update.request_id !== thread.request_id) throw new Error();
           if (update.status === 'completed' || update.status === 'failed') {
@@ -3935,6 +3976,7 @@
           if (update.status !== 'processing' || !Number.isSafeInteger(update.revision) ||
               update.revision < revision) throw new Error();
           question?.(update.question);
+          if (update.signals) events?.(update);
           if (update.revision > revision) {
             if (typeof update.text !== 'string' || update.text.length > 60000) throw new Error();
             paint(update.text, stages.includes(update.stage) ? update.stage : stages[0], !checked);
@@ -4098,6 +4140,8 @@
         state = null;
         drawer.close();
         confirmDialog.close();
+        library.close();
+        viewer.close();
         imagePreviewDialog.close();
         document.getElementById('imagePreviewContent').removeAttribute('src');
         document.getElementById('imagePreviewContent').alt = '';
@@ -4308,7 +4352,16 @@
         el('Offline').textContent = !status?.disconnected && detail?.thread.status === 'processing'
           ? '暂时不能发送新消息，仍可查看进度和回答问题。' : '当前服务离线';
         el('ModelNotice').hidden = !status?.online || !el('ModelNotice').textContent;
-        el('Send').disabled = !workbenchCanSend(state, draft());
+        const running = liveReply && detail?.thread.status === 'processing';
+        el('Interrupt').hidden = !running;
+        el('Interrupt').disabled = Boolean(liveReply?.busy || liveReply?.stopping || state.checking || deleting);
+        el('Interrupt').textContent = liveReply?.stopping ? '停止中…' : '■ 停止';
+        const send = el('Send');
+        send.title = running ? '追加要求或纠正方向' : '发送';
+        send.setAttribute('aria-label', send.title);
+        input.placeholder = running ? '追加要求或纠正方向…' : id ? '继续对话' : '询问 Codex';
+        send.disabled = running ? el('Interrupt').disabled || !input.value.trim() || !!draft().files.length
+          : !workbenchCanSend(state, draft());
         form.setAttribute('aria-busy', String(Boolean(posting || (state.sentId && state.loading))));
         el('DeleteThread').hidden = !id;
         el('DeleteThread').disabled = Boolean(posting || deleting);
@@ -4375,12 +4428,202 @@
         return button;
       }
 
+      const viewer = el('Viewer'), library = el('Library');
+      function sheet(dialog, title) {
+        const header = node('header');
+        const close = node('button', '关闭');
+        close.type = 'button';
+        close.onclick = () => dialog.close();
+        header.append(node('strong', title), close);
+        const body = node('section');
+        dialog.replaceChildren(header, body);
+        dialog.setAttribute('aria-label', title);
+        dialog.showModal();
+        dialog.onclose = () => {
+          if (!dialog.open) dialog.replaceChildren();
+        };
+        return body;
+      }
+
+      async function openLibrary(key, id, title) {
+        const owner = state, chat = state.id;
+        const body = sheet(library, title + ' · 文件与版本');
+        const more = node('button', '加载更多');
+        const list = node('div'), hint = node('p', '正在读取…');
+        let cursor = '';
+        async function load() {
+          more.disabled = true;
+          try {
+            const data = await request('library?' + key + '=' + id + (cursor ? '&cursor=' + cursor : ''));
+            if (!body.isConnected) return;
+            if (!cursor && key === 'project') {
+              const notes = node('textarea'), save = node('button', '保存项目说明');
+              notes.setAttribute('aria-label', '项目说明');
+              notes.placeholder = '项目说明会随项目内的每次新请求提供给 Codex。';
+              notes.maxLength = 20000;
+              notes.value = data.instructions;
+              notes.oninput = () => { save.textContent = '保存项目说明'; };
+              save.onclick = async () => {
+                save.disabled = notes.readOnly = true;
+                try {
+                  await request('instructions/' + id, jsonRequest('PATCH', { instructions:notes.value }));
+                  save.textContent = '已保存';
+                } catch { save.textContent = '保存失败，重试'; }
+                finally { save.disabled = notes.readOnly = false; }
+              };
+              body.prepend(node('strong','项目说明'), notes, save);
+            }
+            for (const file of data.files) {
+              const row = node('article');
+              row.append(node('small', (file.role === 'user' ? '上传' : '成品') + ' · ' + file.title + ' · ' + formatDate(new Date(file.updated_ms).toISOString())));
+              const card = fileCard(file);
+              card.querySelector('.wb-file-delete').remove();
+              const open = node('button', '原聊天');
+              open.onclick = () => { library.close(); select(file.thread_id); };
+              const reuse = node('button','加入草稿');
+              reuse.onclick = async () => {
+                reuse.disabled = true;
+                try {
+                  const response = await fetch(fileUrl(file.id), {signal:owner.controller.signal, cache:'no-store'});
+                  if (!response.ok) throw new Error();
+                  const blob = await response.blob();
+                  if (state !== owner || chat !== state.id || !body.isConnected) return;
+                  library.close();
+                  drawer.close();
+                  addFiles([new File([blob],file.name,{type:file.mime})]);
+                } catch { reuse.disabled = false; reuse.textContent = '未能添加，重试'; }
+              };
+              row.append(card,open,reuse);
+              list.append(row);
+            }
+            hint.textContent = list.childElementCount ? '按时间从新到旧排列。点击文件名预览。' : '还没有附件。';
+            cursor = data.next_cursor;
+            more.hidden = !cursor;
+          } catch { hint.textContent = '暂时无法读取，请重试。'; }
+          finally { more.disabled = false; }
+        }
+        more.onclick = load;
+        body.append(hint,list,more);
+        await load();
+      }
+
+      // Read OOXML parts from the authenticated download in this tab only.
+      // Render text nodes, never embed Office markup or resolve remote links.
+      async function officePreview(blob, ext, body) {
+        const buf = await blob.arrayBuffer(), view = new DataView(buf);
+        const u16 = i => view.getUint16(i,true), u32 = i => view.getUint32(i,true);
+        let end = buf.byteLength - 22;
+        while (end >= 0 && (u32(end) !== 0x06054b50 || end+22+u16(end+20) !== buf.byteLength)) end--;
+        if (end < 0) throw new Error();
+        const parts = new Map(), decode = new TextDecoder();
+        for (let i=0, p=u32(end+16); i<u16(end+10); i++) {
+          if (u32(p) !== 0x02014b50) throw new Error();
+          const name = decode.decode(new Uint8Array(buf,p+46,u16(p+28)));
+          const offset = u32(p+42), start = offset+30+u16(offset+26)+u16(offset+28);
+          parts.set(name, { start, size:u32(p+20), method:u16(p+10) });
+          p += 46+u16(p+28)+u16(p+30)+u16(p+32);
+        }
+        async function xml(name) {
+          const {start,size,method} = parts.get(name);
+          let stream = blob.slice(start,start+size).stream();
+          if (method) stream = stream.pipeThrough(new DecompressionStream('deflate-raw'));
+          const s = await new Response(stream).text();
+          if (/<!DOCTYPE/i.test(s)) throw new Error();
+          const doc = new DOMParser().parseFromString(s,'application/xml');
+          if (doc.querySelector('parsererror')) throw new Error();
+          return doc;
+        }
+        const find = (part,tag) => Array.from(part.getElementsByTagNameNS('*',tag));
+        const text = part => find(part,'t').map(t=>t.textContent).join('');
+        const pages = [];
+        if (ext === 'docx') pages.push(['正文','word/document.xml']);
+        else {
+          const base = ext === 'pptx' ? 'ppt/presentation.xml' : 'xl/workbook.xml';
+          const refs = await xml(base.replace('/','/_rels/')+'.rels');
+          const targets = new Map(find(refs,'Relationship').map(r=>[r.getAttribute('Id'), r.getAttribute('Target')]));
+          const main = await xml(base);
+          for (const ref of find(main,ext === 'pptx' ? 'sldId' : 'sheet')) {
+            const path = targets.get(ref.getAttribute('r:id'));
+            if (!path) continue;
+            const key = path.startsWith('/') ? path.slice(1) : base.split('/')[0]+'/'+path;
+            if (parts.has(key)) pages.push([ref.getAttribute('name') || '第 '+(pages.length+1)+' 页',key]);
+          }
+        }
+        const strings = parts.has('xl/sharedStrings.xml') ? find(await xml('xl/sharedStrings.xml'),'si').map(text) : [];
+        if (!pages.length) throw new Error();
+        const tabs = node('select'), paper = node('article');
+        tabs.setAttribute('aria-label',ext === 'xlsx' ? '工作表' : '页码');
+        for (const [title] of pages) tabs.append(node('option',title));
+        tabs.hidden = pages.length < 2;
+        body.replaceChildren(node('small','内容预览 · 原始排版、图表及完整数据请下载查看'), tabs, paper);
+        async function render() {
+          const i = tabs.selectedIndex;
+          const doc = await xml(pages[i][1]);
+          if (i !== tabs.selectedIndex) return;
+          paper.replaceChildren();
+          if (ext === 'xlsx') {
+            const table = node('table');
+            for (const row of find(doc,'row').slice(0,150)) {
+              const tr = node('tr');
+              for (const c of find(row,'c').slice(0,40)) {
+                const value = find(c,'v')[0]?.textContent, formula = find(c,'f')[0]?.textContent;
+                const td = node('td');
+                td.append(node('small', c.getAttribute('r')), node('div', formula ? '='+formula :
+                  c.getAttribute('t') === 's' ? strings[value] : value ?? text(c)));
+                tr.append(td);
+              }
+              table.append(tr);
+            }
+            paper.append(node('small','前 150 行，每行最多 40 个单元格'),table);
+          } else {
+            for (const p of find(doc,'p').slice(0,1000)) {
+              if (text(p)) paper.append(node('p',text(p)));
+            }
+            if (!paper.childElementCount) paper.append(node('p','没有可显示的文字。'));
+          }
+        }
+        tabs.onchange = () => render().catch(()=>{ paper.textContent = '本页请下载查看。'; });
+        await render();
+      }
+
+      async function previewFile(file, ext) {
+        const body = sheet(viewer, file.name), link = node('a','下载原件');
+        link.href = fileUrl(file.id);
+        link.download = file.name;
+        viewer.querySelector('header').insertBefore(link, viewer.querySelector('button'));
+        body.textContent = '正在打开…';
+        const fail = () => { body.textContent = '当前浏览器无法预览，请下载原件查看。'; };
+        try {
+          if (/^(audio|video)\//.test(file.mime)) {
+            const media = node(file.mime.split('/')[0]);
+            media.controls = media.playsInline = true;
+            media.onerror = fail;
+            media.src = fileUrl(file.id) + '?preview=1';
+            body.replaceChildren(media);
+            return;
+          }
+          const res = await fetch(fileUrl(file.id), { signal:state.controller.signal, cache:'no-store' });
+          if (!res.ok) throw new Error();
+          const blob = await res.blob();
+          if (!body.isConnected) return;
+          if (ext === 'pdf') {
+            const frame = node('iframe'), url = URL.createObjectURL(blob);
+            frame.title = file.name;
+            frame.src = url;
+            viewer.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});
+            body.replaceChildren(frame);
+          } else if (['docx','xlsx','pptx'].includes(ext)) await officePreview(blob,ext,body);
+          else body.replaceChildren(node('pre',await blob.slice(0,200000).text()));
+        } catch { fail(); }
+      }
+
       function fileCard(file, index = -1, createdAt = '') {
         const pending = index !== -1;
         const card = node('div', '', 'wb-file');
         const ext = file.name.toLowerCase().split('.').pop();
         const image = ['jpg','jpeg','png','webp'].includes(ext);
-        const info = node(image ? 'button' : 'div', '', 'wb-file-info');
+        const preview = !pending && ext !== 'zip';
+        const info = node(image || preview ? 'button' : 'div', '', 'wb-file-info');
         info.title = file.name;
         if (image) {
           const src = pending ? URL.createObjectURL(file) : fileUrl(file.id) + '?preview=1';
@@ -4395,6 +4638,11 @@
           info.append(thumb);
         } else {
           const badge = node('span', ext.toUpperCase().slice(0, 5), 'wb-format');
+          if (preview) {
+            info.type = 'button';
+            info.setAttribute('aria-label','预览 ' + file.name);
+            info.onclick = () => previewFile(file,ext);
+          }
           badge.dataset.ext = ext;
           info.append(badge);
         }
@@ -4442,6 +4690,7 @@
         draft().files = next;
         renderDraftFiles();
         updateDraft();
+        if (liveReply) notice('追加要求支持文字，附件可在本轮结束后一起发送。');
         el('Drafts').scrollLeft = el('Drafts').scrollWidth;
         // Only the final few cards can be visible, even on a 500-file drop.
         const cards = el('Drafts').children;
@@ -4562,6 +4811,7 @@
         row.append(toggle, railAction('在“' + project.name + '”中新建聊天', 'add', () => select('', true, project.id)),
           railAction('项目选项 · ' + project.name, 'more', anchor => openMenu(anchor, [
             ['在项目中新建聊天', () => select('', true, project.id)],
+            ['项目说明与文件', () => openLibrary('project',project.id,project.name)],
             [project.pinned ? '取消置顶' : '置顶项目', () => saveSidebar('projects/' + project.id, { pinned: !project.pinned })],
             ['重命名项目', () => editItem('project', project)],
             ['删除项目', () => confirmDeletion(null, null, project), 'danger']
@@ -4658,6 +4908,7 @@
       function threadMenu(anchor, thread) {
         const current = thread.id === state.id;
         const actions = [
+          ['文件与版本', () => openLibrary('thread',thread.id,thread.title)],
           [thread.pinned ? '取消置顶' : '置顶', () => saveSidebar('threads/' + thread.id, { pinned: !thread.pinned })],
           ['移动到项目', () => editItem('move', thread)],
           ['重命名', () => editItem('thread', thread)]
@@ -5190,6 +5441,99 @@
         if (follow) form.scrollIntoView({ block: 'nearest' });
       }
 
+      function executionView(packet, active = false) {
+        const box = node('div', '', 'wb-execution');
+        const details = node('details'), summary = node('summary'), log = node('div', '', 'wb-log');
+        const meter = node('span', '', 'wb-meter'), requests = node('div', '', 'wb-signals');
+        const frame = node('img');
+        frame.alt = '本轮浏览器页面快照';
+        frame.hidden = true;
+        frame.onclick = () => previewImage(frame.src, frame.alt);
+        details.append(summary, log);
+        box.append(details, meter, requests, frame);
+        let last, signals;
+        const states = { update:'进展', pending:'待处理', inProgress:'进行中', completed:'完成', failed:'失败',
+          declined:'未执行', unreported:'无回执', interrupted:'已中断', cancelled:'已取消', stopped:'停止' };
+        function paint(data) {
+          const {activity, tokens, units, incomplete} = data;
+          if (activity && JSON.stringify(activity) !== last) {
+            last = JSON.stringify(activity);
+            log.replaceChildren();
+            const {plan, steps, agents} = activity;
+            const groups = [['计划',plan], ['并行子任务',agents], ['最近操作',steps]];
+            for (const [title, rows] of groups) {
+              if (!rows.length) continue;
+              log.append(node('strong', title));
+              for (const row of rows) {
+                const line = node('div', '', 'wb-step');
+                const state = node('span', states[row.state] || row.state);
+                state.dataset.state = row.state;
+                line.append(state, node('span', (row.agent ? '子任务 ' + row.agent + ' · ' : '') + row.title));
+                log.append(line);
+              }
+            }
+            const total = plan.length ? '计划 ' + plan.filter(p => p.state === 'completed').length + '/' + plan.length : '';
+            const current = steps.findLast(s => s.state === 'inProgress') || (active && plan.find(p => p.state === 'inProgress'));
+            summary.textContent = [active && current ? current.title : '执行记录', total,
+              agents.length ? agents.length + ' 个子任务' : ''].filter(Boolean).join(' · ');
+            if (active && plan.length && !box.dataset.seen) {
+              details.open = true;
+              box.dataset.seen = '1';
+            }
+          }
+          details.hidden = !log.childNodes.length;
+          if (Number.isSafeInteger(tokens) && Number.isSafeInteger(units)) {
+            meter.textContent = tokens.toLocaleString() + ' Token · ' + (units/100).toLocaleString() + ' 点' +
+              (incomplete ? ' · 回报不全' : active ? ' · 已上报' : '');
+          }
+          if (data.signals && signals !== JSON.stringify(data.signals)) {
+            signals = JSON.stringify(data.signals);
+            requests.replaceChildren(...data.signals.map(s => node('p',
+              ({ pending:'等待处理', accepted:'已接收', missed:'未送达' })[s.outcome] + ' · ' +
+              (s.kind === 'stop' ? '停止任务' : s.message))));
+          }
+          if ('frame' in data) {
+            frame.hidden = !data.frame;
+            if (data.frame) frame.src = 'data:image/jpeg;base64,' + data.frame;
+            else frame.removeAttribute('src');
+          }
+        }
+        box.paint = paint;
+        paint(packet);
+        return box;
+      }
+
+      async function sendSignal(kind) {
+        const reply = liveReply;
+        if (!reply || reply.busy || state.checking || state.deleting) return;
+        const d = draft(), message = kind === 'stop' ? '' : input.value.trim();
+        if (kind === 'steer' && (!message || d.files.length)) return;
+        const key = kind + ':' + message;
+        if (reply.key !== key) {
+          reply.key = key;
+          reply.nonce = crypto.randomUUID();
+        }
+        reply.busy = true;
+        updateControls();
+        try {
+          const result = await request('signals/' + reply.requestId, jsonRequest('POST',
+            { kind, nonce: reply.nonce, message }));
+          if (liveReply !== reply) return;
+          reply.key = '';
+          if (kind === 'stop') reply.stopping = result.outcome !== 'missed';
+          else if (input.value.trim() === message && result.outcome !== 'missed') {
+            input.value = '';
+            updateDraft();
+          }
+          notice(result.outcome === 'missed' ? '本轮已结束，请作为下一条消息发送。' : '');
+        } catch (error) {
+          if (liveReply === reply) notice(error.status === 404 ? '本轮已结束。' : '未确认送达，请查看记录或重试。');
+        } finally {
+          reply.busy = false;
+          if (liveReply === reply) updateControls();
+        }
+      }
+
       function pendingEntry(thread, reopening) {
         if (liveReply?.id === thread.id && liveReply.requestId === thread.request_id) return liveReply.entry;
         releaseLiveReply();
@@ -5221,7 +5565,18 @@
           // snapshot arrives at once, keep its first lines on screen.
           if (follow) stream.scrollTop = Math.min(stream.scrollHeight, Math.max(top, height - 48));
           updateLatest();
-        }, () => loadDetail('sync'), data => showQuestion(reply, data, current));
+        }, () => loadDetail('sync'), data => showQuestion(reply, data, current), data => {
+          const follow = stream.scrollHeight - stream.clientHeight - stream.scrollTop < 32;
+          if (!reply.events) {
+            reply.events = executionView(data, true);
+            entry.insertBefore(reply.events, body);
+          } else reply.events.paint(data);
+          if (!reply.stopping && data.signals.some(s => s.kind === 'stop' && s.outcome !== 'missed')) {
+            reply.stopping = true;
+            updateControls();
+          }
+          if (follow) stream.scrollTop = stream.scrollHeight;
+        });
         return entry;
       }
 
@@ -5251,6 +5606,8 @@
           const entry = node('article', '', teacher ? 'wb-entry wb-user' : 'wb-entry');
           entry.setAttribute('aria-label', teacher ? '我的消息' : '工作台回复');
           if (!teacher) {
+            if (message.activity || message.receipt || message.signals) entry.append(executionView({
+              ...message.receipt, activity:message.activity, signals:message.signals }));
             const used = new Set();
             const body = message.content && formatContent(message.content, message.files, used);
             for (const file of message.files.filter(f => f.mime.startsWith('image/') && !used.has(f.id)).slice(0, 4)) entry.append(outputImage(file));
@@ -5373,6 +5730,11 @@
           const detail = mergeWorkbenchMessages(previous, page, earlier, owner.deletedFiles);
           const arrival = visible() && !owner.checking && workbenchArrival(owner.detail, detail, mode, owner.sentId);
           owner.detail = detail;
+          try {
+            const key = 'wb-active-' + owner.userId;
+            if (detail.thread.status === 'processing') sessionStorage.setItem(key, owner.id);
+            else if (sessionStorage.getItem(key) === owner.id) sessionStorage.removeItem(key);
+          } catch {}
           owner.sentId = '';
           renderDetail(mode, arrival, previous);
         } catch (error) {
@@ -5435,6 +5797,7 @@
       }
 
       async function send() {
+        if (liveReply) return sendSignal('steer');
         const owner = state;
         if (!owner || !workbenchCanSend(owner, draft())) return;
         closePopups();
@@ -5655,10 +6018,12 @@
         }
         if (!state.initialized) {
           state.initialized = true;
+          let pending;
+          try { pending = sessionStorage.getItem('wb-active-' + state.userId); } catch {}
           const previous = history.state?.workbench;
           const resume = previous?.user === state.userId && /^[\da-f-]{36}$/i.test(previous?.thread) &&
             performance.getEntriesByType('navigation')[0]?.type === 'reload';
-          select(resume ? previous.thread : '', false);
+          select(resume ? previous.thread : /^[\da-f-]{36}$/i.test(pending) ? pending : '', false);
         }
         updateControls();
         resizeInput();
@@ -5770,6 +6135,7 @@
       el('More').addEventListener('click', () => loadHistory(true));
       el('Earlier').addEventListener('click', () => loadDetail('earlier'));
       el('Refresh').addEventListener('click', () => poll(true));
+      el('Interrupt').addEventListener('click', () => sendSignal('stop'));
       el('Stop').addEventListener('click', () => state?.transfer?.abort());
       el('Add').addEventListener('click', () => togglePopup('Attach'));
       el('Options').addEventListener('click', () => togglePopup('Choices'));

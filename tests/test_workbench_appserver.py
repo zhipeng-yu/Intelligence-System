@@ -302,8 +302,8 @@ class Chat:
             result = self.executor.execute(
                 task, [dict(m, files=[]) for m in latest], cancelled,
                 model=model, effort="medium", history=history, usage=self.usage,
-                progress=lambda text, stage: self.stream.append(text),
-                job=job, verify=lambda: None, check=lambda entry: dict(keep=[entry["job_id"]]), **kwargs)
+                progress=kwargs.pop("progress", lambda text, stage: self.stream.append(text)),
+                job=job, verify=lambda: None, check=lambda entry, **flags: dict(keep=[entry["job_id"]]), **kwargs)
             files = []
             for name in result["files"]:
                 key = uid()
@@ -393,7 +393,14 @@ class SignedServers(unittest.TestCase):
 
         with fixture(reply, local=True) as e:
             chat = Chat(e)
-            self.assertEqual(chat.submit("Use a subagent")["content"], "parent-public")
+            from automation.workbench_activity import Activity
+            progress = Mock(side_effect=lambda text, stage: chat.stream.append(text))
+            progress.activity = Activity(None, Mock(progress=None))
+            self.assertEqual(chat.submit("Use a subagent", progress=progress)["content"], "parent-public")
+            view = json.loads(progress.activity.snapshot())
+            self.assertEqual(view["agents"], [{"agent":1, "title":"并行子任务 · 300 Token", "state":"completed"}])
+            self.assertNotIn("child-private", str(view))
+            self.assertTrue(any(step["agent"] == 1 and "Python" in step["title"] for step in view["steps"]))
             self.assertTrue(child_done.is_set())
             self.assertEqual(seen, ["gpt-6.2-sol"]*4)
             self.assertNotIn("child-private", str(chat.stream))

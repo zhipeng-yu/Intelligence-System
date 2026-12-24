@@ -164,7 +164,11 @@ def fixture(reply=sample, observe=None, *, local=False):
             executor.home = Path(folder).resolve() / "native" / "codex"
             if local:
                 executor.server_home.mkdir(parents=True)
-            yield executor
+            try:
+                yield executor
+            finally:
+                if local:
+                    executor.idle.close()
         finally:
             server.shutdown()
 
@@ -173,6 +177,9 @@ if __name__ == "__main__":
     stop = threading.Event()
     threading.Thread(target=watch_input, args=(stop,), daemon=True).start()
     reply = question if "--question" in sys.argv else sample
+    if "--live" in sys.argv:
+        from tests.workbench_bench.host_delivery import live
+        reply = live
     if "--batch" in sys.argv or "--delivery" in sys.argv:
         from tests.workbench_bench.host_delivery import batch, delivery
         reply = batch() if "--batch" in sys.argv else delivery

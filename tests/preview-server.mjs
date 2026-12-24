@@ -61,6 +61,7 @@ db.sql.exec(readFileSync(new URL('../migrations/0021_workbench_fixed_quotas.sql'
 db.sql.exec(readFileSync(new URL('../migrations/0022_workbench_weekly_limits.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0024_workbench_questions.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0026_workbench_points.sql', import.meta.url), 'utf8'));
+db.sql.exec(readFileSync(new URL('../migrations/0027_workbench_live.sql', import.meta.url), 'utf8'));
 if (workbenchDemo && process.argv.includes('--quota-partial')) {
   db.sql.exec(`INSERT INTO workbench_token_weeks(user_id,week,used,point_units,incomplete)
     VALUES('u0',(unixepoch()-316800)/604800,2500000,250000012,1)`);
@@ -263,7 +264,7 @@ async function previewWorkbench(incoming) {
     return Response.json({ error: '仅限本机验收。' }, { status: 403 });
   }
   const headers = new Headers();
-  for (const name of ['content-type', 'content-length', 'x-workbench-key', 'x-workbench-user', 'x-job-id', 'x-job-lease']) {
+  for (const name of ['content-type', 'content-length', 'x-workbench-key', 'x-workbench-user', 'x-job-id', 'x-job-lease', 'range']) {
     if (incoming.headers[name]) headers.set(name, incoming.headers[name]);
   }
   if (authenticated) headers.set('Cookie', 'ledu_session=session-0');
@@ -280,6 +281,7 @@ function launchDemo() {
   const signed = paid && process.argv.includes('--desktop-login');
   const args = paid ? ['tests.workbench_native_preview', origin, ...(signed ? ['--desktop-login'] : [])]
     : fixture ? ['tests.workbench_native_fixture', origin,
+    ...(process.argv.includes('--fixture-live') ? ['--live'] : []),
     ...(process.argv.includes('--fixture-question') ? ['--question'] : []),
     ...(process.argv.includes('--fixture-batch') ? ['--batch'] : []),
     ...(process.argv.includes('--fixture-delivery') ? ['--delivery'] : [])] : [

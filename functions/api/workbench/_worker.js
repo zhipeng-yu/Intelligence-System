@@ -2,6 +2,7 @@ import { json, randomToken, sameSecret, sha256Hex } from '../../_shared.js';
 import { upload } from './_uploads.js';
 import { rates } from './_pricing.js';
 import { pointBudget, recordUsage } from './_quota.js';
+import { activity, confirm, signals } from './_live.js';
 import { workerQuestion } from './_questions.js';
 import {
   attachments, bad, cleanup, download, expire, history, missing, missingProgressTable, offline, one, readBody,
@@ -93,20 +94,21 @@ const nativeFileCount = `(SELECT count(*) FROM workbench_jobs older
   WHERE older.thread_id=workbench_jobs.thread_id AND older.seq<=workbench_jobs.seq)`;
 const nativeScope = row => sha256Hex(JSON.stringify(['workbench/native', row.user_id, row.thread_id]));
 
-async function nativeCheck(db, { entries, retain_running }) {
+async function nativeCheck(db, { entries, retain_running, workspace }) {
   if (!Array.isArray(entries) || entries.length > 32 || !entries.every(e =>
     uuid(e?.thread_id) && uuid(e.job_id) && Number.isSafeInteger(e.files) && e.files >= 0 &&
     typeof e.scope === 'string' && /^[a-f0-9]{64}$/.test(e.scope)) ||
     new Set(entries.map(e => e.job_id)).size !== entries.length) return bad('会话核对清单无效。');
   const { results } = await statement(db, `SELECT id, user_id, thread_id, status, ${nativeFileCount} AS files
-    FROM workbench_jobs WHERE status IN ('completed','running') AND id IN (SELECT value FROM json_each(?1))`,
+    FROM workbench_jobs WHERE status IN ('completed','running','failed') AND id IN (SELECT value FROM json_each(?1))`,
     JSON.stringify(entries.map(e => e.job_id))).all();
   const jobs = new Map(results.map(row => [row.id, row]));
   const keep = [];
   for (const entry of entries) {
     const row = jobs.get(entry.job_id);
     if (row?.thread_id === entry.thread_id &&
-        (row.status === 'completed' ? row.files === entry.files : retain_running === true) &&
+        (row.status === 'running' ? retain_running === true :
+          (row.status === 'completed' || workspace === true) && row.files === entry.files) &&
         await nativeScope(row) === entry.scope) keep.push(row.id);
   }
   return json({ ok: true, keep });
@@ -139,6 +141,9 @@ async function claim(env, { parallel = 1, native = false }) {
   // below ever leave this endpoint.
   const row = await one(db, `SELECT * FROM workbench_jobs WHERE status='running' AND lease_hash=?1`, hash);
   if (!row) return json({ job: null });
+  const project = native === true && 'receipt' in row && await one(db,
+    `SELECT p.instructions FROM workbench_threads t JOIN workbench_projects p ON p.id=t.project_id AND p.user_id=t.user_id
+     WHERE t.id=?1 AND t.user_id=?2`, row.thread_id, row.user_id);
   const { messages, next_cursor } = await history(db, row.thread_id, row.seq + 1, CONTEXT_TURNS, true);
   const active = await one(db, `SELECT ${native === true ? nativeFileCount : '1'} AS files
     FROM workbench_jobs WHERE ${current}`, row.id, hash, Date.now());
@@ -151,7 +156,9 @@ async function claim(env, { parallel = 1, native = false }) {
     }
   }
   return json({ job: { id: row.id, lease, thread_id: row.thread_id, model: row.model, effort: row.effort, messages, next_cursor,
+    ...(project?.instructions && { project_instructions: project.instructions }),
     ...(row.point_rate && { point_rates: { ...rates, [row.model]: row.point_rate } }),
+    ...(native === true && 'receipt' in row && { live: true }),
     ...(native === true && { native_scope: await nativeScope(row), native_files: active.files }),
     ...(native === true && env.WORKBENCH_DEMO === '1' && { native_request_id: row.request_id }),
     ...(row.turn_options && { options: JSON.parse(row.turn_options) }) } });
@@ -177,7 +184,10 @@ const stages = new Set([
 async function progress(db, body) {
   const [id, hash] = await identity(body.id, body.lease);
   const { revision, stage, text } = body;
-  if (Object.keys(body).length !== (body.usage === undefined ? 5 : 6) || !Number.isSafeInteger(revision) || revision < 1 ||
+  const live = body.activity !== undefined;
+  const summary = live ? activity(body.activity) : null;
+  if ((body.frame !== undefined && (!live || !validText(body.frame, 140000) || !/^[A-Za-z0-9+/]+=*$/.test(body.frame))) ||
+      Object.keys(body).length !== 5 + Number(body.usage !== undefined) + Number(live) + Number(body.frame !== undefined) || !Number.isSafeInteger(revision) || revision < 1 ||
       !stages.has(stage) || !validText(text, 60000)) return bad('处理进度无效。');
   // Authorize and replace in one statement. A delayed upload cannot overwrite
   // a newer snapshot, extend the lease or resurrect a completed job.
@@ -187,8 +197,16 @@ async function progress(db, body) {
       SELECT id,?4,?5,?6 FROM workbench_jobs WHERE ${current}
       ON CONFLICT(job_id) DO UPDATE SET revision=excluded.revision,stage=excluded.stage,text=excluded.text
       WHERE excluded.revision>workbench_progress.revision`, id, hash, now, revision, stage, text);
-    const saved = body.usage === undefined ? await update.run()
-      : (await db.batch([update, recordUsage(db, id, hash, now, current, body.usage, false)]))[0];
+    const ops = [update];
+    if (live) {
+      ops.push(statement(db, `UPDATE workbench_jobs SET activity=?5 WHERE ${current}
+        AND EXISTS(SELECT 1 FROM workbench_progress WHERE job_id=?1 AND revision=?4) AND changes()>0`,
+        id, hash, now, revision, summary));
+      ops.push(statement(db, `UPDATE workbench_progress SET frame=?3 WHERE job_id=?1 AND revision=?2 AND changes()>0`,
+        id, revision, body.frame ?? null));
+    }
+    if (body.usage !== undefined) ops.push(recordUsage(db, id, hash, now, current, body.usage, false));
+    const saved = ops.length === 1 ? await update.run() : (await db.batch(ops))[0];
     if (saved.meta.changes) {
       if (body.usage === undefined) return json({ ok: true });
       const active = await pointBudget(db, id, hash, current);
@@ -246,6 +264,10 @@ async function result(env, form) {
     try { usage = JSON.parse(raw); } catch { return bad('任务用量无效。'); }
     if (!usage || (status === 'completed' && usage.tokens === 0)) return bad('任务用量无效。');
   }
+  const live = form.has('activity');
+  const summary = live ? activity(form.get('activity')) : null;
+  let ack;
+  try { ack = JSON.parse(form.get('ack') || '[]'); } catch { return bad('操作回执无效。'); }
   const files = await attachments(form, env, row.user_id, id);
   // Unique per upload attempt. A concurrent retry that loses the conditional
   // UPDATE cannot attach its own files to the winner's answer.
@@ -253,10 +275,12 @@ async function result(env, form) {
   const saved = await storeFiles(env, files, id, 'assistant', () => {
     const now = Date.now();
     const finish = statement(db, `UPDATE workbench_jobs SET status=?4,reply=?5,updated_ms=?3,result_id=?6,lease_until=NULL
-      WHERE ${current}`, id, hash, now, status, content.trim(), marker);
-    return usage ? [recordUsage(db, id, hash, now, current, usage, true), finish] : [finish];
+      ${live ? ',activity=?7' : ''} WHERE ${current}`, id, hash, now, status, content.trim(), marker, ...(live ? [summary] : []));
+    const ops = usage ? [recordUsage(db, id, hash, now, current, usage, true)] : [];
+    if (ack.length) ops.push(confirm(db, id, hash, now, current, ack));
+    return [...ops, finish];
   }, marker);
-  return saved[usage ? 1 : 0].meta.changes || (await prior())?.result_id ? json({ ok: true }) : lost();
+  return saved[Number(!!usage) + Number(!!ack.length)].meta.changes || (await prior())?.result_id ? json({ ok: true }) : lost();
 }
 
 export async function worker(context, parts) {
@@ -275,11 +299,16 @@ export async function worker(context, parts) {
   if (request.method === 'GET' && parts.length === 2 && type === 'files' && uuid(id)) return workerFile(env, request, id);
   if (request.method !== 'POST' || parts.length !== 1) return missing();
   if (type === 'result') return result(env, await readBody(request, true));
+  if (type === 'signals') {
+    const body = await readBody(request, false, 65536);
+    return signals(env.DB, await identity(body.id, body.lease), current, body.ack);
+  }
   if (type === 'question') {
     // Ten questions, each with ten labelled descriptions, including JSON escapes.
     const body = await readBody(request, false, 960000 + 8192);
     return workerQuestion(env.DB, body, await identity(body.id, body.lease), current);
   }
+  if (type === 'live-progress') return progress(env.DB, await readBody(request, false, 800000));
   if (type === 'progress') return progress(env.DB, await readBody(request, false, 360000 + 1024));
   if (type === 'heartbeat') return heartbeat(env, await readBody(request, false, 320 * 1024), demo);
   if (type === 'native-check') return nativeCheck(env.DB, await readBody(request, false, 16 * 1024));
