@@ -259,6 +259,51 @@ test('empty messages, excessive input and HTML preview are guarded', async t => 
   assert.equal((await call('threads/'+a.thread_id)).messages[1].content,'无法读取');
 });
 
+test('restoring a library version keeps original receipts, scope and bytes, then follows the next delivery', async t => {
+  const { db, call, request, submit, claim, reply, count, objects } = await setup(t);
+  db.sql.exec(readFileSync(new URL('../migrations/0032_workbench_file_heads.sql',import.meta.url),'utf8'));
+  const {thread_id} = await submit();
+  await reply(await claim(),[textFile('v1')]);
+  await submit({thread_id});
+  await reply(await claim(),[textFile('v2')]);
+  const second = await submit();
+  await reply(await claim(),[textFile('other chat')]);
+  const path = 'library?thread='+thread_id;
+  const current = async () => (await call(path+'&current=1')).files.map(f=>f.id);
+  const original = await call('threads/'+thread_id);
+  const {files:[latest,first]} = await call(path);
+  assert.deepEqual(await current(),[latest.id]);
+  const restore = 'versions/'+first.id;
+  await call(restore,{user:null,data:{}},401);
+  await call(restore,{user:1},404);
+  await call(restore,{user:1,data:{}},404);
+  await call(restore,{headers:{'X-Workbench-User':'u1'},data:{}},403);
+  assert.deepEqual((await call(path+'&current=1',{user:1})).files,[]);
+  assert.deepEqual(await current(),[latest.id]);
+  for (let i=0;i<2;i++) assert.equal((await call(restore,{data:{}})).current_id,first.id);
+  assert.equal((await call('versions/'+latest.id)).current_id,first.id);
+  assert.deepEqual(await current(),[first.id]);
+  assert.deepEqual(await call('threads/'+thread_id),original);
+  assert.equal(count('jobs'),3);
+  assert.equal(objects.size,3);
+  assert.equal(await (await request('files/'+first.id)).text(),'v1');
+  assert.equal(await (await request('files/'+latest.id)).text(),'v2');
+  await submit({thread_id:second.thread_id});
+  await reply(await claim(),[textFile('other new')]);
+  assert.deepEqual(await current(),[first.id]);
+  await submit({thread_id});
+  await reply(await claim(),[textFile('v3')]);
+  const third = (await call(path)).files[0];
+  assert.deepEqual(await current(),[third.id]);
+  await call(restore,{data:{}});
+  await call('files/'+first.id,{method:'DELETE'});
+  assert.deepEqual(await current(),[third.id]);
+  await call(restore,{data:{}},404);
+  await call('versions/'+latest.id,{data:{}});
+  await call('threads/'+thread_id,{method:'DELETE'});
+  assert.equal(count('file_heads'),0);
+});
+
 test('all history is paged, context is bounded and replies preserve prior versions', async t => {
   const {submit,claim,reply,call}=await setup(t);
   const first=await submit();
