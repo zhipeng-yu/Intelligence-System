@@ -758,34 +758,36 @@
       #wbViewer .wb-paper { width:calc(100% - 12px); }
     }
     #wbForm:has(#wbInterrupt:not([hidden])) #wbInterrupt { margin-left:auto; }
-    .wb-execution { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 14px; font-size:13px; color:#59616c; margin:0 0 12px; }
-    .wb-execution details { min-width:0; max-width:100%; }
+    .wb-execution { display:flex; flex-wrap:wrap; align-items:baseline; min-width:0; gap:4px 14px; font-size:13px; color:var(--wb-muted,#676767); margin:0 0 12px; overflow-wrap:anywhere; }
+    .wb-execution details { min-width:0; max-width:100%; margin:0; }
     .wb-execution details[open] { width:100%; }
-    .wb-execution summary { cursor:pointer; line-height:2; color:#42504f; font-weight:550; }
-    .wb-meter { font-variant-numeric:tabular-nums; color:#68717b; font-size:12px; }
-    .wb-log { max-height:min(32dvh,300px); overflow:auto; background:#f6f8f9; padding:6px 14px 12px; border-radius:12px; }
-    .wb-log strong { display:block; color:#333b40; margin:7px 0 3px; }
-    .wb-step { display:grid; grid-template-columns:54px 1fr; gap:5px; line-height:1.9; }
-    .wb-step [data-state=completed] { color:#167564; }
-    .wb-step [data-state=inProgress] { color:#175fa0; font-weight:600; }
-    .wb-step [data-state=failed], .wb-step [data-state=interrupted] { color:#ab4343; }
-    .wb-signals:not(:empty) { width:100%; border-left:2px solid #8cafa3; padding-left:12px; }
-    .wb-signals p { margin:3px 0; white-space:pre-wrap; }
-    .wb-execution img { width:min(100%,480px); max-height:28dvh; object-fit:contain; border:1px solid var(--line); border-radius:12px; cursor:zoom-in; }
-    #workbenchView #wbInterrupt { flex:none; height:34px; padding:0 10px; border-radius:18px; color:#993c38; background:#fff2ef; font-size:13px; }
+    .wb-execution summary { cursor:pointer; padding:6px 0; min-height:32px; line-height:1.6; color:inherit; font-weight:500; }
+    .wb-execution summary:hover, .wb-execution details[open] summary { color:var(--wb-ink,#202123); }
+    .wb-meter { font-variant-numeric:tabular-nums; font-size:12px; }
+    .wb-meter:empty, .wb-signals:empty { display:none; }
+    .wb-execution:has(img:not([hidden])) .wb-meter { width:100%; }
+    .wb-log { max-height:min(34dvh,340px); overflow:auto; overscroll-behavior:contain; padding:2px 14px 10px; border-radius:12px; background:var(--wb-soft,#f4f4f4); }
+    .wb-log strong { display:block; color:var(--wb-ink,#202123); margin:10px 0 4px; font-weight:600; }
+    .wb-step { display:grid; grid-template-columns:4em minmax(0,1fr); gap:6px; padding:3px 0; line-height:1.6; white-space:pre-wrap; }
+    .wb-step [data-state=inProgress], .wb-step [data-state=inProgress] + span { color:var(--wb-ink,#202123); font-weight:600; }
+    .wb-step :is([data-state=failed],[data-state=interrupted]), .wb-signals [data-outcome=missed] { color:var(--wb-ink,#202123); font-weight:600; }
+    .wb-signals:not(:empty) { width:100%; border-left:2px solid var(--wb-line,#e5e5e5); padding-left:12px; }
+    .wb-signals p { margin:3px 0; line-height:1.6; white-space:pre-wrap; }
+    .wb-execution img { width:min(100%,480px); max-height:28dvh; object-fit:contain; border:1px solid var(--wb-line,#e5e5e5); border-radius:12px; cursor:zoom-in; }
+    #workbenchView #wbInterrupt { flex:none; height:34px; padding:0 12px; border-radius:18px; color:var(--wb-surface,#fff); background:var(--wb-ink,#202123); font-size:13px; }
     #workbenchView #wbInterrupt:disabled { opacity:.6; }
     #wbForm:has(#wbInterrupt:not([hidden])) #wbOptions { display:none; }
-    #wbForm:has(#wbInterrupt:not([hidden])) #wbSend { background:#146858; }
-    .wb-wait { justify-self: start; display: flex; gap: 9px; align-items: center; color: var(--ink-soft); font-size: 14px; }
-    .wb-wait::before { content: ""; width: 9px; height: 9px; background: var(--ink); border-radius: 50%; animation: wb-breathe 1.9s ease-in-out infinite; }
+    #wbForm:has(#wbInterrupt:not([hidden])) #wbSend { background:var(--wb-ink,#202123); color:var(--wb-surface,#fff); }
+    .wb-wait { justify-self: start; display: flex; gap: 9px; align-items: center; color: var(--wb-muted,#676767); font-size: 14px; }
+    .wb-wait::before { content: ""; width: 9px; height: 9px; background: var(--wb-ink,#202123); border-radius: 50%; animation: wb-breathe 1.9s ease-in-out infinite; }
     .wb-live { overflow-anchor: none; }
-    .wb-question { display: grid; gap: 12px; padding: 16px; border: 1px solid #d9e2e1; border-radius: 16px; overflow-wrap: anywhere; }
+    .wb-question { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--wb-line,#e5e5e5); border-radius: 16px; color:var(--wb-ink,#202123); background:var(--wb-surface,#fff); overflow-wrap: anywhere; }
     .wb-question label { display: grid; gap: 8px; min-width: 0; font-weight: 500; }
-    .wb-question input { box-sizing: border-box; width: 100%; min-width: 0; font: inherit; padding: 10px; border: 1px solid #c3d3d0; border-radius: 9px; }
+    .wb-question input { box-sizing: border-box; width: 100%; min-width: 0; font: inherit; padding: 10px; border: 1px solid var(--wb-line,#e5e5e5); border-radius: 9px; color:var(--wb-ink,#202123); background:var(--wb-surface,#fff); }
     .wb-question div { display: flex; flex-wrap: wrap; gap: 7px; }
-    #workbenchView .wb-question button { padding: 8px 12px; color: #185c52; background: #edf6f5; overflow-wrap: anywhere; text-align: left; }
-    #workbenchView .wb-question button[type=submit] { justify-self: start; color: white; background: #185c52; }
-    .wb-question small { color: var(--ink-soft); }
+    #workbenchView .wb-question button { padding: 8px 12px; color:var(--wb-ink,#202123); background:var(--wb-soft,#f4f4f4); overflow-wrap: anywhere; text-align: left; }
+    #workbenchView .wb-question button[type=submit] { justify-self: start; color:var(--wb-surface,#fff); background:var(--wb-ink,#202123); }
+    .wb-question small { color:var(--wb-muted,#676767); }
     .wb-live .wb-wait { width: fit-content; min-height: 24px; }
     .wb-live .wb-prose:empty { display: none; }
     .wb-live .wb-prose:not(:empty) + .wb-wait { font-size: 13px; }
@@ -793,7 +795,7 @@
     @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
       @supports (background-clip: text) {
         .wb-wait {
-          background: linear-gradient(105deg, #696c73 35%, #17181b 50%, #696c73 65%) 100% 0 / 300% 100%;
+          background: linear-gradient(105deg, var(--wb-muted,#676767) 35%, var(--wb-ink,#202123) 50%, var(--wb-muted,#676767) 65%) 100% 0 / 300% 100%;
           background-clip: text; color: transparent; animation: wb-shimmer 1.9s linear infinite;
         }
       }
@@ -4164,19 +4166,25 @@
       const stages = ['正在处理','正在接收附件','正在恢复传输','正在阅读附件','正在查找资料','正在生成图片','正在制作文件','正在检查成品','正在计算','正在核对','正在回答'];
       const path = 'threads/' + encodeURIComponent(thread.id) + '/progress?request_id=' +
         encodeURIComponent(thread.request_id) + '&after=';
-      let timer, pending, revision = 0, failures = 0, checked = 0, ended = false;
+      let timer, pending, started, revision = 0, failures = 0, checked = 0, ended = false;
+      let asked, settled, queued, tokens, units, quiet = 0, quick = 0;
       function pause() {
         clearTimeout(timer);
         timer = null;
         pending?.abort();
         pending = null;
+        quiet = failures = 0;
       }
       async function read() {
         timer = null;
         if (!current() || ended || pending) return;
         const call = pending = new AbortController();
+        started = Date.now();
+        let delay = 750;
         try {
-          const update = await request(path + revision + (events ? "&live=1" : ""), { signal: call.signal });
+          const query = (events ? '&live=1' : '') + (asked ? '&asked=' + encodeURIComponent(asked) : '') +
+            (settled ? '&settled=' + encodeURIComponent(settled) : '');
+          const update = await request(path + revision + query, { signal: call.signal });
           if (pending !== call || !current()) return;
           if (update.request_id !== thread.request_id) throw new Error();
           if (update.status === 'completed' || update.status === 'failed') {
@@ -4186,12 +4194,33 @@
           }
           if (update.status !== 'processing' || !Number.isSafeInteger(update.revision) ||
               update.revision < revision) throw new Error();
-          question?.(update.question);
-          if (update.signals) events?.(update);
-          if (update.revision > revision) {
-            if (typeof update.text !== 'string' || update.text.length > 60000) throw new Error();
+          const changed = update.revision > revision;
+          if (changed && (typeof update.text !== 'string' || update.text.length > 60000)) throw new Error();
+          if (update.question && !update.question.questions && asked !== update.question.id) throw new Error();
+          if (update.question?.id !== asked) {
+            question?.(update.question);
+            asked = update.question?.id;
+          }
+          if (update.signals?.length || update.activity || update.tokens !== tokens || update.units !== units) {
+            events?.(update);
+            tokens = update.tokens;
+            units = update.units;
+          }
+          if (changed) {
             paint(update.text, stages.includes(update.stage) ? update.stage : stages[0], !checked);
             revision = update.revision;
+          } else if (!revision && typeof update.queued === 'boolean' && queued !== update.queued) {
+            paint('', update.queued ? '正在排队' : stages[0], !checked);
+          }
+          if (events && typeof update.queued === 'boolean') {
+            const waiting = update.signals?.some(s => s.outcome === 'pending');
+            if (update.signals) settled = waiting ? null : update.signals.at(-1)?.nonce;
+            quiet = changed || queued !== update.queued ? 0 : Math.min(quiet + 1, 3);
+            queued = update.queued;
+            // Briefly follow an interaction closely. A long quiet command
+            // or unanswered question needs fewer unchanged snapshots.
+            delay = quick || (waiting && quiet < 3) ? 250 : [350, 500, 950, 1500][quiet];
+            if (quick) quick--;
           }
           checked = Date.now();
           failures = 0;
@@ -4206,17 +4235,26 @@
         } finally {
           if (pending === call) {
             pending = null;
-            if (!ended && current()) timer = setTimeout(read, 750 * 2 ** failures);
+            if (!ended && current()) timer = setTimeout(read, failures ? 750 * 2 ** failures : delay);
           }
         }
       }
       return {
         pause,
+        refresh() {
+          if (ended || !current()) return;
+          quick = 3;
+          quiet = 0;
+          if (!pending) {
+            clearTimeout(timer);
+            timer = setTimeout(read, 120);
+          }
+        },
         sync() {
           if (!current()) pause();
           else if (!pending && !timer && !ended) read();
         },
-        healthy: () => !ended && !failures && current() && Date.now() - checked < 5000
+        healthy: () => !ended && !failures && current() && Date.now() - (checked || started) < 5000
       };
     }
 
@@ -6323,7 +6361,10 @@
           send.disabled = true;
           try {
             await request('questions/' + reply.requestId, jsonRequest('POST', { question_id: data.id, answers }));
-            if (current() && reply.questionId === data.id) form.remove();
+            if (current() && reply.questionId === data.id) {
+              form.remove();
+              reply.watch.refresh();
+            }
           } catch (error) {
             status.textContent = error.status === 404 || error.status === 409
               ? '这组问题已结束。' : '未能提交，请重试。';
@@ -6345,30 +6386,40 @@
         frame.onclick = () => previewImage(frame.src, frame.alt);
         details.append(summary, log);
         box.append(details, meter, requests, frame);
-        let last, signals;
+        requests.setAttribute('role', 'status');
+        let last, signals, image;
         const states = { update:'进展', pending:'待处理', inProgress:'进行中', completed:'完成', failed:'失败',
           declined:'未执行', unreported:'无回执', interrupted:'已中断', cancelled:'已取消', stopped:'停止' };
         function paint(data) {
           const {activity, tokens, units, incomplete} = data;
-          if (activity && JSON.stringify(activity) !== last) {
-            last = JSON.stringify(activity);
-            log.replaceChildren();
+          const snapshot = activity && JSON.stringify(activity);
+          if (snapshot && snapshot !== last) {
+            last = snapshot;
+            const bottom = log.scrollHeight - log.scrollTop - log.clientHeight < 8;
+            const lines = [];
             const {plan, steps, agents} = activity;
             const groups = [['计划',plan], ['并行子任务',agents], ['最近操作',steps]];
+            const titleOf = row => (row.agent ? '子任务 ' + row.agent + ' · ' : '') + row.title;
             for (const [title, rows] of groups) {
               if (!rows.length) continue;
-              log.append(node('strong', title));
+              lines.push(node('strong', title));
               for (const row of rows) {
                 const line = node('div', '', 'wb-step');
-                const state = node('span', states[row.state] || row.state);
-                state.dataset.state = row.state;
-                line.append(state, node('span', (row.agent ? '子任务 ' + row.agent + ' · ' : '') + row.title));
-                log.append(line);
+                const value = !active && row.state === 'inProgress' ? 'unreported' : row.state;
+                const state = node('span', states[value] || value);
+                state.dataset.state = value;
+                line.append(state, node('span', titleOf(row)));
+                lines.push(line);
               }
             }
+            log.replaceChildren(...lines);
+            if (bottom && details.open && !plan.length) log.scrollTop = log.scrollHeight;
             const total = plan.length ? '计划 ' + plan.filter(p => p.state === 'completed').length + '/' + plan.length : '';
-            const current = steps.findLast(s => s.state === 'inProgress') || (active && plan.find(p => p.state === 'inProgress'));
-            summary.textContent = [active && current ? current.title : '执行记录', total,
+            const current = steps.findLast(s => s.state === 'inProgress') || plan.find(p => p.state === 'inProgress') ||
+              agents.find(a => a.state === 'inProgress') || steps.at(-1);
+            const label = active && current ? (current.state === 'inProgress' || current.state === 'update' ? '' :
+              (states[current.state] || current.state) + ' · ') + titleOf(current) : '执行记录';
+            summary.textContent = [label, total,
               agents.length ? agents.length + ' 个子任务' : ''].filter(Boolean).join(' · ');
             if (active && plan.length && !box.dataset.seen) {
               details.open = true;
@@ -6376,55 +6427,79 @@
             }
           }
           details.hidden = !log.childNodes.length;
-          if (Number.isSafeInteger(tokens) && Number.isSafeInteger(units)) {
-            meter.textContent = tokens.toLocaleString() + ' Token · ' + (units/100).toLocaleString() + ' 点' +
+          if (Number.isSafeInteger(tokens) && Number.isSafeInteger(units) && (!active || tokens || incomplete)) {
+            const usage = tokens.toLocaleString() + ' Token · ' + (units/100).toLocaleString() + ' 点' +
               (incomplete ? ' · 回报不全' : active ? ' · 已上报' : '');
+            if (meter.textContent !== usage) meter.textContent = usage;
           }
-          if (data.signals && signals !== JSON.stringify(data.signals)) {
-            signals = JSON.stringify(data.signals);
-            requests.replaceChildren(...data.signals.map(s => node('p',
-              ({ pending:'等待处理', accepted:'已接收', missed:'未送达' })[s.outcome] + ' · ' +
-              (s.kind === 'stop' ? '停止任务' : s.message))));
+          const receipts = data.signals && JSON.stringify(data.signals);
+          if (receipts && signals !== receipts) {
+            signals = receipts;
+            requests.replaceChildren(...data.signals.map(s => {
+              const line = node('p', ({ pending:'等待处理', accepted:'已接收', missed:'未送达' })[s.outcome] + ' · ' +
+                (s.kind === 'stop' ? '停止任务' : s.message));
+              line.dataset.outcome = s.outcome;
+              return line;
+            }));
           }
-          if ('frame' in data) {
+          if ('frame' in data && image !== data.frame) {
+            image = data.frame;
             frame.hidden = !data.frame;
             if (data.frame) frame.src = 'data:image/jpeg;base64,' + data.frame;
             else frame.removeAttribute('src');
           }
+          box.hidden = details.hidden && !meter.textContent && !requests.childNodes.length && !image;
         }
         box.paint = paint;
         paint(packet);
         return box;
       }
 
+      // A POST can reach D1 even when its response is lost. Reconcile the
+      // same nonce on reconnect, including after leaving and reopening a chat.
+      function reconcileSignal(requestId, signal) {
+        const d = draft(), sent = d[signal.kind];
+        if (!sent || sent.requestId !== requestId || sent.nonce !== signal.nonce) return;
+        delete d[signal.kind];
+        if (liveReply?.busy === sent.nonce) {
+          liveReply.busy = null;
+          updateControls();
+        }
+        if (signal.outcome === 'missed') {
+          notice(signal.kind === 'stop' ? '本轮已结束，停止请求未送达。' : '本轮已结束，请作为下一条消息发送。');
+        } else if (signal.kind === 'steer' && input.value.trim() === sent.message) {
+          input.value = '';
+          updateDraft();
+        } else if (el('Notice').textContent === '未确认送达，请查看记录或重试。') notice();
+      }
+
       async function sendSignal(kind) {
         const reply = liveReply;
-        if (!reply || reply.busy || state.checking || state.deleting) return;
+        if (!reply || reply.busy || reply.stopping || state.checking || state.deleting) return;
         const d = draft(), message = kind === 'stop' ? '' : input.value.trim();
         if (kind === 'steer' && (!message || d.files.length)) return;
-        const key = kind + ':' + message;
-        if (reply.key !== key) {
-          reply.key = key;
-          reply.nonce = crypto.randomUUID();
+        if (d[kind]?.requestId !== reply.requestId || d[kind].message !== message) {
+          d[kind] = { requestId: reply.requestId, message, nonce: crypto.randomUUID() };
         }
-        reply.busy = true;
+        const { nonce } = d[kind];
+        reply.busy = nonce;
         updateControls();
         try {
-          const result = await request('signals/' + reply.requestId, jsonRequest('POST',
-            { kind, nonce: reply.nonce, message }));
+          const result = await request('signals/' + reply.requestId, jsonRequest('POST', { kind, nonce, message }));
           if (liveReply !== reply) return;
-          reply.key = '';
-          if (kind === 'stop') reply.stopping = result.outcome !== 'missed';
-          else if (input.value.trim() === message && result.outcome !== 'missed') {
-            input.value = '';
-            updateDraft();
-          }
-          notice(result.outcome === 'missed' ? '本轮已结束，请作为下一条消息发送。' : '');
+          if (!['pending','accepted','missed'].includes(result.outcome)) throw new Error();
+          if (kind === 'stop' && d.stop?.nonce === nonce) reply.stopping = result.outcome !== 'missed';
+          reconcileSignal(reply.requestId, { kind, nonce, outcome: result.outcome });
         } catch (error) {
-          if (liveReply === reply) notice(error.status === 404 ? '本轮已结束。' : '未确认送达，请查看记录或重试。');
+          if (liveReply === reply && d[kind]?.nonce === nonce) {
+            notice(error.status === 404 ? '本轮已结束。' : '未确认送达，请查看记录或重试。');
+          }
         } finally {
-          reply.busy = false;
-          if (liveReply === reply) updateControls();
+          if (reply.busy === nonce) reply.busy = null;
+          if (liveReply === reply) {
+            reply.watch.refresh();
+            updateControls();
+          }
         }
       }
 
@@ -6457,14 +6532,19 @@
           // snapshot arrives at once, keep its first lines on screen.
           if (follow) stream.scrollTop = firstText ? Math.min(stream.scrollHeight, Math.max(top, height - 48)) : stream.scrollHeight;
           updateLatest();
-        }, () => loadDetail('sync'), data => showQuestion(reply, data, current), data => {
+        }, () => loadDetail('sync'), data => {
+          stage.hidden = Boolean(data?.blocking);
+          showQuestion(reply, data, current);
+        }, data => {
           const follow = stream.scrollHeight - stream.clientHeight - stream.scrollTop < 16 && !readingSelection();
           if (!reply.events) {
             reply.events = executionView(data, true);
             entry.insertBefore(reply.events, body);
           } else reply.events.paint(data);
-          if (!reply.stopping && data.signals.some(s => s.kind === 'stop' && s.outcome !== 'missed')) {
-            reply.stopping = true;
+          for (const signal of data.signals || []) reconcileSignal(reply.requestId, signal);
+          const stop = data.signals?.findLast(s => s.kind === 'stop');
+          if (stop && reply.stopping !== (stop.outcome !== 'missed')) {
+            reply.stopping = stop.outcome !== 'missed';
             updateControls();
           }
           if (follow) stream.scrollTop = stream.scrollHeight;
@@ -6516,6 +6596,7 @@
         const oldHeight = stream.scrollHeight, oldTop = stream.scrollTop;
         const atBottom = oldHeight - oldTop - stream.clientHeight < (streamed ? 16 : 65) && !readingSelection();
         const answer = messages.at(-1);
+        for (const signal of answer?.signals || []) reconcileSignal(answer.request_id, signal);
         const newAnswer = (arrival === 'reply' || arrival === 'sent') && answer?.role === 'assistant';
         const restore = replaceLast && workbenchSelection(liveReply.body);
         el('Title').textContent = thread.title;
@@ -6936,6 +7017,7 @@
       }
 
       async function checkReceipt({ id, request_id }, current) {
+        if (state.id === id && (state.loading || liveReply?.watch.healthy())) return;
         let result;
         try {
           result = await request('requests/' + encodeURIComponent(request_id));
@@ -6945,7 +7027,7 @@
         }
         if (!current() || state.deleting || state.posting) return;
         if (state.id === id) {
-          if (state.detail?.thread.request_id === request_id) loadDetail('sync');
+          if (state.detail?.thread.status === 'processing' && state.detail.thread.request_id === request_id) loadDetail('sync');
           return;
         }
         const recent = state.threads.find(thread => thread.id === id);
@@ -6967,7 +7049,10 @@
         clearTimeout(pollTimer);
         if (!visible()) return;
         const owner = state;
-        const revision = ++owner.pollRevision;
+        if (refresh) owner.refreshPending = true;
+        if (owner.checkingStatus === owner.pollRevision) return;
+        const initial = !owner.status;
+        const revision = owner.checkingStatus = ++owner.pollRevision;
         const current = () => state === owner && revision === owner.pollRevision && visible();
         try {
           const status = await request('status');
@@ -6975,7 +7060,7 @@
           if (owner.checking) {
             owner.checking = false;
             document.body.classList.remove('wb-checking');
-            refresh = true;
+            owner.refreshPending = true;
           }
           owner.status = status;
           renderAccount();
@@ -6987,17 +7072,21 @@
         } catch {
           if (!current()) return;
           owner.status = { ...owner.status, online: false, disconnected: true };
+          owner.refreshPending = true;
+        } finally {
+          if (owner.checkingStatus === revision) owner.checkingStatus = null;
         }
         if (!current()) return;
         updateControls();
-        if (!owner.checking && !owner.posting && !owner.deleting) {
-          if (refresh) {
+        if (!owner.status.disconnected && !owner.checking && !owner.posting && !owner.deleting) {
+          if (owner.refreshPending) {
+            owner.refreshPending = false;
             loadHistory();
-            loadDetail('sync');
+            // select() already started the authenticated detail on reload.
+            if (!initial || !owner.detail) loadDetail('sync');
           } else {
             if (!owner.detail) loadDetail();
-            const receipts = workbenchReceipts(owner).filter(t => t.id !== owner.id || !liveReply?.watch.healthy());
-            await Promise.all(receipts.map(thread => checkReceipt(thread, current)));
+            await Promise.all(workbenchReceipts(owner).map(thread => checkReceipt(thread, current)));
           }
         }
         if (current()) pollTimer = setTimeout(() => poll(), 4000);
@@ -7245,6 +7334,7 @@
       document.addEventListener('visibilitychange', () => {
         if (state?.initialized && document.hidden) {
           rememberPosition();
+          state.pollRevision++;
           liveReply?.watch.pause();
           stopReading();
           state.checking = true;

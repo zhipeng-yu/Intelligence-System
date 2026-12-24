@@ -13,7 +13,7 @@ import uuid
 from .workbench_execution import Cancelled, ExecutorOffline, TaskError
 from .workbench_native_images import decode
 
-STAGES = {"commandExecution": "正在计算", "fileChange": "正在制作文件",
+STAGES = {"commandExecution": "正在处理", "fileChange": "正在制作文件",
           "webSearch": "正在查找资料", "imageView": "正在阅读附件",
           "imageGeneration": "正在生成图片", "contextCompaction": "正在处理"}
 QUOTA = "本周额度不足，处理已停止。已上报的用量会计入本周。"
@@ -75,8 +75,7 @@ class Rpc:
             self.failure = TaskError(QUOTA)
             return False
         if self.activity and self.activity.stop_at and time.monotonic() - self.activity.stop_at > 6:
-            from .workbench_activity import STOPPED
-            self.failure = TaskError(STOPPED)
+            self.failure = self.activity.stopped()
             return False
         if self.child.poll() is not None:
             return False
@@ -444,7 +443,7 @@ class Rpc:
                 opening = method == "item/started"
                 if kind == "subAgentActivity" and item["kind"] == "started":
                     register_child(item["agentThreadId"], item.get("model"))
-                    if self.activity:
+                    if self.activity and opening:
                         self.activity.event("turn/started", {}, item["agentThreadId"])
                 elif kind == "collabAgentToolCall" and item["tool"] == "spawnAgent":
                     for child in item["receiverThreadIds"]:
@@ -467,14 +466,20 @@ class Rpc:
                         final = item["text"]
                         self.final_received = True
                 elif kind in STAGES:
+                    # A parallel command can overlap the parent's answer or
+                    # reuse another thread's item id. Keep its timing separate.
+                    tool_id = sender, key
                     if opening:
-                        timings[key] = time.monotonic()
-                        if progress:
+                        timings[tool_id] = time.monotonic()
+                        if progress and not draft and not final:
                             progress("", STAGES[kind])
                     else:
+                        elapsed = time.monotonic() - timings.pop(tool_id, started)
+                        if self.activity and not timings and not draft and not final:
+                            progress("", "正在处理")
                         if observe:
                             observe({"event": "tool_done", "name": kind,
-                                     "elapsed": round(1000 * (time.monotonic() - timings.pop(key, started))),
+                                     "elapsed": round(1000 * elapsed),
                                      "status": item.get("status", "completed")})
                         if kind == "imageGeneration":
                             if item.get("status") != "completed" or item.get("failure"):

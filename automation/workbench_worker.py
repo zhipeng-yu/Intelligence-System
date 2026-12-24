@@ -677,7 +677,7 @@ class Progress:
 
     def _send(self):
         sent, revision, next_at = None, 0, 0
-        last_usage = 0
+        last_usage = failures = 0
         while self.changed.wait():
             if self.closed.wait(max(0, next_at - time.monotonic())) or self.lease.cancelled():
                 return
@@ -690,6 +690,11 @@ class Progress:
             usage = self.lease.usage.snapshot()
             activity = self.activity.snapshot() if self.activity else None
             frame = self.activity.frame if self.activity else None
+            # The live endpoint already reports queued/running from the job.
+            # Keep the first send slot free for actual activity.
+            if (self.activity and not revision and not text and stage == "正在处理" and not frame
+                    and not usage["tokens"] and not any(json.loads(activity).values())):
+                continue
             if sent == (text, stage, activity, frame) and usage["tokens"] <= last_usage:
                 continue
             if self.closed.is_set() or self.lease.cancelled():
@@ -710,12 +715,16 @@ class Progress:
                     self.lease.usage.budget(reply.get("point_budget"), started)
                 last_usage = usage["tokens"]
                 sent = text, stage, activity, frame
+                failures = 0
             except Rejected:
                 return
             except Exception:
-                # Optional, best-effort snapshots never decide lease ownership.
-                # Skip lost revisions rather than retrying an obsolete update.
-                pass
+                # A quiet tool may produce no further events after an outage.
+                # Re-read the latest snapshot, never replay a turn or a delta.
+                sent = None
+                failures = min(4, failures + 1)
+                next_at = time.monotonic() + PROGRESS_INTERVAL * 2 ** (failures - 1)
+                self.changed.set()
 
 
 def refresh_catalog(executor, root, stop, draining=None):
@@ -1039,6 +1048,7 @@ def process(site, executor, root, job, lease):
         finally:
             if lease.activity:
                 lease.activity.closed.set()
+                lease.activity.wake.set()
             if lease.progress:
                 lease.progress.close()
                 lease.progress = None

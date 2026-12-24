@@ -419,6 +419,48 @@ test('steer and interrupt require ownership, deduplicate, reject stale leases an
   await call('worker/signals',ticket,{status:409});
 });
 
+test('live cursors omit only unchanged prompts and settled commands, even without a new draft', async t => {
+  const { call, send, claim, finish, db } = await setup(t);
+  const req = await send(), path = poll(req) + '&live=1';
+  assert.equal((await call(path)).queued, true);
+  const job = await claim(), ticket = { id:job.id, lease:job.lease };
+  const q = ask(job), first = { kind:'steer', message:'改为横版', nonce:id() };
+  const route = 'signals/' + req.request_id;
+  await call('worker/question', q);
+  assert.deepEqual(await call(route, first), {outcome:'pending'});
+  const initial = await call(path);
+  assert.equal(initial.queued, false);
+  assert.deepEqual(initial.question, visible(q));
+  assert.deepEqual(initial.signals, [{ ...first, outcome:'pending' }]);
+  const note = '核对第一份资料。\n  再处理第二份资料。\n'.repeat(20);
+  const activity = { steps:[{agent:0,state:'update',title:note}], plan:[], agents:[] };
+  await call('worker/live-progress', { ...ticket, stage:'正在处理', text:'', revision:1, activity:JSON.stringify(activity) });
+  const asked = path + '&asked=' + q.question_id;
+  const ack = [{nonce:first.nonce, outcome:'accepted'}];
+  await call('worker/signals', { ...ticket, ack });
+  await call('worker/signals', { ...ticket, ack });
+  const next = await call(asked);
+  assert.deepEqual(next.activity, activity);
+  assert.deepEqual(next.question, { id:q.question_id, blocking:true });
+  assert.deepEqual(next.signals, [{ ...first, outcome:'accepted' }]);
+  const settled = asked + '&settled=' + first.nonce;
+  assert.equal((await call(settled)).signals, undefined);
+  await call(answerPath(req), answer(q));
+  const second = { ...first, nonce:id() };
+  await call(route, second);
+  const changed = await call(settled);
+  assert.equal(changed.question, undefined);
+  assert.equal(changed.revision, next.revision);
+  assert.deepEqual(changed.signals.map(s => s.nonce), [first.nonce, second.nonce]);
+  await call(settled, null, {user:1,status:404});
+  await finish(job);
+  await finish(job);
+  assert.deepEqual(await call(route, second), {outcome:'missed'});
+  assert.deepEqual(await call(route, first), {outcome:'accepted'});
+  assert.equal(db.sql.prepare('SELECT count(*) n FROM workbench_signals').get().n, 2);
+  assert.equal((await call('status')).quota.used, 17);
+});
+
 test('project instructions and file versions stay with the teacher and follow a moved thread', async t => {
   const {call,send,claim,finish} = await setup(t);
   const {project} = await call('projects',{name:'资料'});

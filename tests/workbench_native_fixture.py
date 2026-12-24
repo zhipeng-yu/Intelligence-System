@@ -7,12 +7,13 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import uuid
 
 from automation.workbench_execution import clean_environment
 from automation.workbench_current_login import CurrentLogin
 from automation.workbench_native_session import Native
-from automation.workbench_worker import Site, run, watch_input
+from automation.workbench_worker import Site, _cleanup_path, run, watch_input
 
 
 class Responses(BaseHTTPRequestHandler):
@@ -153,15 +154,35 @@ class HostFixture(LoopbackProvider, CurrentLogin):
 
 
 @contextmanager
+def fixture_home():
+    # The live browser exercise installs Playwright below a chat directory.
+    # Clean long paths exactly as the worker does, keeping CLI paths ordinary.
+    root = Path(tempfile.gettempdir()).resolve()
+    temp = tempfile.TemporaryDirectory(dir=_cleanup_path(root))
+    try:
+        yield root / Path(temp.name).name
+    finally:
+        # Windows may briefly hold the synthetic server's SQLite files.
+        for attempt in range(6):
+            try:
+                temp.cleanup()
+                break
+            except PermissionError as error:
+                if getattr(error, "winerror", None) != 32 or attempt == 5:
+                    raise
+                time.sleep(.2)
+
+
+@contextmanager
 def fixture(reply=sample, observe=None, *, local=False):
-    with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1", 0), Responses) as server:
+    with fixture_home() as folder, ThreadingHTTPServer(("127.0.0.1", 0), Responses) as server:
         server.reply = reply
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             executor = HostFixture() if local else Fixture()
             executor.observe = observe
             executor.port = server.server_port
-            executor.home = Path(folder).resolve() / "native" / "codex"
+            executor.home = folder / "native" / "codex"
             if local:
                 executor.server_home.mkdir(parents=True)
             try:
