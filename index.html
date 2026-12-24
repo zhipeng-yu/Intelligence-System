@@ -6270,6 +6270,10 @@
       }
 
       let liveReply;
+      function readingSelection() {
+        const selection = globalThis.getSelection?.();
+        return selection && !selection.isCollapsed && transcript.contains(selection.anchorNode);
+      }
 
       function releaseLiveReply() {
         liveReply?.watch.pause();
@@ -6443,17 +6447,18 @@
           owner.status && !owner.status.disconnected && entry.isConnected;
         reply.watch = watchWorkbenchProgress(thread, request, current, (text, label) => {
           const top = stream.scrollTop, height = stream.scrollHeight;
-          const follow = height - stream.clientHeight - top < 16;
+          const follow = height - stream.clientHeight - top < 16 && !readingSelection();
+          const firstText = !reply.text;
           if (stage.textContent !== label) stage.textContent = label;
           const snapshot = text.replace(/\r\n?/g, '\n');
           if (snapshot === reply.text) return;
           workbenchPartial(reply, snapshot, formattedReply);
           // Leave a reader who has scrolled up in place. When a large first
           // snapshot arrives at once, keep its first lines on screen.
-          if (follow) stream.scrollTop = Math.min(stream.scrollHeight, Math.max(top, height - 48));
+          if (follow) stream.scrollTop = firstText ? Math.min(stream.scrollHeight, Math.max(top, height - 48)) : stream.scrollHeight;
           updateLatest();
         }, () => loadDetail('sync'), data => showQuestion(reply, data, current), data => {
-          const follow = stream.scrollHeight - stream.clientHeight - stream.scrollTop < 32;
+          const follow = stream.scrollHeight - stream.clientHeight - stream.scrollTop < 16 && !readingSelection();
           if (!reply.events) {
             reply.events = executionView(data, true);
             entry.insertBefore(reply.events, body);
@@ -6509,7 +6514,7 @@
             old.files.length === messages[i].files.length && old.files.every((f, n) => f.id === messages[i].files[n].id));
         if (!replaceLast) stopReading();
         const oldHeight = stream.scrollHeight, oldTop = stream.scrollTop;
-        const atBottom = oldHeight - oldTop - stream.clientHeight < (streamed ? 16 : 65);
+        const atBottom = oldHeight - oldTop - stream.clientHeight < (streamed ? 16 : 65) && !readingSelection();
         const answer = messages.at(-1);
         const newAnswer = (arrival === 'reply' || arrival === 'sent') && answer?.role === 'assistant';
         const restore = replaceLast && workbenchSelection(liveReply.body);

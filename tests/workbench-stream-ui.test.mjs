@@ -279,6 +279,21 @@ test('live article updates without taking scroll or focus and is replaced once b
   assert.equal(stream.scrollTop, 180);
 });
 
+test('selection near the end pauses follow until the reader clears it', async () => {
+  const { ui, calls, tick, stream, transcript } = page();
+  stream.scrollTop = 615;
+  transcript.contains = () => true;
+  ui.getSelection = () => ({ isCollapsed:false, anchorNode:transcript.firstChild });
+  calls[0].resolve(packet(1, '正在阅读'));
+  await flush();
+  assert.equal(stream.scrollTop, 615);
+  ui.getSelection = () => null;
+  tick();
+  calls[1].resolve(packet(2, '正在阅读下一段'));
+  await flush();
+  assert.equal(stream.scrollTop, stream.scrollHeight);
+});
+
 test('snapshots and verified replies are readable immediately, without hiding or replaying the tail', async () => {
   const { calls, tick, transcript, frames, complete } = page('sent');
   const body = transcript.lastChild.childNodes[0];
