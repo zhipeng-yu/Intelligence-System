@@ -405,6 +405,101 @@ test('only an active lease can recover earlier context and files from its own co
   assert.equal((await read(job,original)).status,409);
 });
 
+test('navigation upgrade keeps existing replies read and archives only the owner’s chats without altering projects, files or receipts', async t => {
+  const { db, call, submit, claim, reply } = await setup(t);
+  const old = await submit({content:'历史聊天',files:[textFile('原文','资料清单.txt')]});
+  await reply(await claim(),[]);
+  const path = 'threads/' + old.thread_id;
+  const { project } = await call('projects',{data:{name:'第一组'}});
+  await call(path,{method:'PATCH',data:{project_id:project.id,pinned:true}});
+  const pending = await submit({content:'后台聊天'});
+  const job = await claim();
+  db.sql.exec(readFileSync(new URL('../migrations/0029_workbench_navigation.sql',import.meta.url),'utf8'));
+  const version = async () => (await call('status')).navigation_version;
+  const initial = await version();
+  assert.deepEqual((await call('threads')).unread,[]);
+  const archive = {method:'PATCH',data:{archived:true}};
+  await call(path,{...archive,user:1},404);
+  await call(path,{...archive,data:{archived:1}},400);
+  await call(path,archive);
+  await call('threads/'+pending.thread_id,archive);
+  assert.notEqual(await version(),initial);
+  const page = await call('threads');
+  for (const section of ['threads','processing','grouped','pinned']) assert.deepEqual(page[section],[]);
+  const query = 'threads?archived=1&search=' + encodeURIComponent('清单');
+  assert.deepEqual((await call(query,{user:1})).threads,[]);
+  assert.equal((await call(query)).threads[0].id,old.thread_id);
+  assert.equal((await call('threads?search=' + encodeURIComponent('历史'))).threads[0].archived,true);
+  const before = await version();
+  await reply(job,[]);
+  assert.notEqual(await version(),before);
+  assert.equal((await call('navigation')).unread,1);
+  assert.equal((await call('navigation',{user:1})).unread,0);
+  assert.equal((await call('threads')).unread[0].request_id,pending.request_id);
+  const read = {method:'PATCH',data:{read:pending.request_id}};
+  await call('navigation/'+pending.thread_id,{...read,user:1},404);
+  await call('navigation/'+pending.thread_id,read);
+  assert.equal((await call('navigation')).unread,0);
+  await submit({thread_id:pending.thread_id,content:'继续处理'});
+  await reply(await claim(),[],200,'failed');
+  await call('navigation/'+pending.thread_id,read);
+  assert.equal((await call('threads')).unread[0].status,'failed');
+  await call(path,{method:'PATCH',data:{archived:false}});
+  const restored = await call('threads');
+  assert.equal(restored.grouped[0].project_id,project.id);
+  assert.equal(restored.pinned[0].id,old.thread_id);
+  assert.equal((await call(path)).messages[0].files[0].name,'资料清单.txt');
+  assert.equal((await call('requests/'+old.request_id)).status,'completed');
+});
+
+test('reading markers are owner scoped and stale saves cannot rewind a newer device', async t => {
+  const { db, call, submit, claim, reply } = await setup(t);
+  const a = await submit(), b = await submit();
+  await reply(await claim(),[]);
+  await reply(await claim(),[]);
+  db.sql.exec(readFileSync(new URL('../migrations/0029_workbench_navigation.sql',import.meta.url),'utf8'));
+  const detail = async () => call('threads/'+a.thread_id);
+  const marker = {message:(await detail()).messages[1].id,offset:239,height:1595};
+  const save = (chat,position,revision,user=0,status=200) =>
+    call('navigation/'+chat.thread_id,{method:'PATCH',user,data:{position,revision}},status);
+  const version = (await call('status')).navigation_version;
+  await save(a,marker,0,1,404);
+  await save(b,marker,0,0,404);
+  await save(a,{...marker,height:0},0,0,400);
+  assert.deepEqual((await detail()).reading,{revision:0,position:null});
+  assert.equal((await save(a,marker,0)).revision,1);
+  assert.deepEqual((await detail()).reading,{revision:1,position:marker});
+  assert.deepEqual(await save(a,{bottom:true},0,0,409),{conflict:true,revision:1,position:marker});
+  await save(a,{bottom:true},1);
+  assert.deepEqual((await detail()).reading,{revision:2,position:{bottom:true}});
+  assert.equal((await call('status')).navigation_version,version);
+  await call('threads/'+a.thread_id,{method:'DELETE'});
+  await save(a,marker,2,0,404);
+});
+
+test('archived pages use independent cursors and restoring an older entry preserves its original turn', async t => {
+  const { db, call, submit } = await setup(t);
+  db.sql.exec(readFileSync(new URL('../migrations/0029_workbench_navigation.sql',import.meta.url),'utf8'));
+  const chats = [];
+  for (let i=0;i<31;i++) {
+    const chat = await submit({content:'归档分页 '+i});
+    chats.push(chat.thread_id);
+    await call('threads/'+chat.thread_id,{method:'PATCH',data:{archived:true}});
+  }
+  const first = await call('threads?archived=1');
+  assert.equal(first.threads.length,30);
+  const last = await call('threads?archived=1&cursor='+first.next_cursor);
+  assert.deepEqual([...first.threads,...last.threads].map(t=>t.id),[...chats].reverse());
+  assert.equal(last.next_cursor,null);
+  assert.deepEqual((await call('threads')).threads,[]);
+  await call('threads/'+chats[0],{method:'PATCH',data:{archived:false}});
+  assert.equal((await call('threads')).threads[0].request_id,last.threads[0].request_id);
+  assert.equal((await call('threads?archived=1')).next_cursor,null);
+  await call('threads?archived=1',{user:null},401);
+  db.sql.prepare("DELETE FROM users WHERE id='u0'").run();
+  assert.equal(db.sql.prepare('SELECT COUNT(*) AS n FROM workbench_navigation').get().n,0);
+});
+
 test('private projects, pinned history, search, moving and removing a project keep the original version', async t => {
   const {call,claim,reply,request,db}=await setup(t);
   const mine=await call('projects',{data:{name:'语文备课'}});

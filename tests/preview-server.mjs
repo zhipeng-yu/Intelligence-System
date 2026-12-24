@@ -62,6 +62,7 @@ db.sql.exec(readFileSync(new URL('../migrations/0022_workbench_weekly_limits.sql
 db.sql.exec(readFileSync(new URL('../migrations/0024_workbench_questions.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0026_workbench_points.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0027_workbench_live.sql', import.meta.url), 'utf8'));
+db.sql.exec(readFileSync(new URL('../migrations/0029_workbench_navigation.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0030_workbench_office.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0032_workbench_file_heads.sql', import.meta.url), 'utf8'));
 if (workbenchDemo && process.argv.includes('--quota-partial')) {
