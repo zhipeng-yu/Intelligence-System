@@ -6,7 +6,7 @@
 
 ## 运行
 
-遵守[工作台架构硬性规则](AGENTS.md)。登录的 Windows 用户需有 Conda base、pywin32、PyMuPDF、Pillow、defusedxml 和已登录的官方 Codex。网页校验账号归属，处理器用独立的 `WORKBENCH_WORKER_KEY` 主动领取 D1 任务，按租约交付到 R2。目录不隔离本机权限。勿在桌面续写工作台线程，勿记录凭据或手机号。
+遵守[硬性规则](AGENTS.md)。当前 Windows 用户需有 Conda base、pywin32、PyMuPDF、Pillow、defusedxml 和已登录的官方 Codex。网页核验账号归属，处理器凭独立密钥按租约领取 D1 任务并交付到 R2。勿在桌面续写工作台线程或记录凭据、手机号。
 
 ```powershell
 Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\558c856"
@@ -15,7 +15,8 @@ Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\558c856"
 
 - 立即启动用 `-NativeCurrentLogin`，登录自启用 `-Install -NativeCurrentLogin`，停机用 `-Stop`。无参数是旧 Desktop，`--native` 是旧 LPAC。升级 CLI 先验证空线程和固定回包。
 - 每 5 秒心跳，失联 20 秒停收。租约 90 秒，每 20 秒续租，75 秒未确认自行停止。静默约 60 秒探测，约 60 秒仍无响应则中断。追问占一个名额。按账号和聊天保存工作目录，每轮更新 `in`。可复用的 App Server 卸载线程后空闲保留 180 秒。
-- 轮内文字和停止分别走 `turn/steer`、`turn/interrupt`。先查原聊天的回执，结果不明勿重派。工具摘要不含命令参数和原始输出。浏览器仅展示任务主动写出的 `browser-preview.png`。项目说明在领取时读取。
+- 追加和停止走 `turn/steer`、`turn/interrupt`。回执不明先查原聊天，勿重派。分支基于官方轮次定位，原聊天保留。工具记录不含原始参数和输出，浏览器快照用 `browser-preview.png`。
+- 原版式预览由心跳唤醒独立队列，需本机 Word、Excel、PowerPoint。按文件版本缓存打印页，删除源文件时清理。失败可切内容模式。分支共享不可变文件，最后一个引用删除才清理原件。
 - 推送与发布分别授权。切换前、旧版停机后、新版启动前检查排队、运行和 `workbench_token_holds` 均为零。从核准提交提取 `index.html`、`workbench-katex-0.19.1.min.js`、`_routes.json` 和 Functions，保留绑定。旧目录 `-Uninstall` 后从新目录安装并启动。核对唯一进程、自启、连续心跳、在线、非演示、8 路和 9 模型。保留上一版 Pages、处理器、数据和工作目录用于回退。
 
 ## 积分
