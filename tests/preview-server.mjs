@@ -355,6 +355,10 @@ const server = createServer(async (incoming, outgoing) => {
     response = new Response(samplePhotos.get(url.pathname), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' } });
   } else if (url.pathname === '/mobile') response = new Response('<iframe title="390px 页面" src="/?binding=' + (['ready','blocked','expired'].includes(url.searchParams.get('binding')) ? url.searchParams.get('binding') : 'ready') + '" style="width:390px;height:844px;border:1px solid #ccc"></iframe>');
   else if (url.pathname === '/favicon.ico') response = new Response(null, { status: 204 });
+  else if (url.pathname === '/workbench-katex-0.19.1.min.js') {
+    response = new Response(readFileSync(new URL('..' + url.pathname, import.meta.url)),
+      { headers: { 'Content-Type': 'text/javascript;charset=utf-8' } });
+  }
   else if (['/', '/login', '/screenshot', '/test/grading-demo'].includes(url.pathname)) {
     const gradingDemo = url.pathname === '/test/grading-demo';
     const arkWorkbench = arkMode && url.pathname === '/';
