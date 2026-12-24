@@ -60,21 +60,24 @@ async function heartbeat(env, body, demo) {
   let saved, capacity = max_parallel;
   const priced = body.metered === true && body.points === true &&
     catalog?.some(item => item.is_default && Object.hasOwn(rates, item.id));
-  const save = extended => statement(db, `INSERT INTO workbench_service(singleton,ready,demo,seen_ms,models,catalog${extended ? ',parallel' : ''})
-    VALUES(1,?1,?2,?3,?4,?5${extended ? ',?7' : ''})
+  const save = (extended, branch = false) => statement(db, `INSERT INTO workbench_service(singleton,ready,demo,seen_ms,models,catalog${extended ? ',parallel' : ''}${branch ? ',branch_ms' : ''})
+    VALUES(1,?1,?2,?3,?4,?5${extended ? ',?7' : ''}${branch ? ',?3' : ''})
     ON CONFLICT(singleton) DO UPDATE SET ready=excluded.ready,seen_ms=excluded.seen_ms,
       models=CASE WHEN ?6 THEN excluded.models ELSE workbench_service.models END,
       catalog=CASE WHEN ?6 THEN excluded.catalog ELSE workbench_service.catalog END
       ${extended ? ',parallel=excluded.parallel' : ''}
+      ${branch ? ',branch_ms=excluded.branch_ms' : ''}
     WHERE workbench_service.demo=excluded.demo`,
     Number(Boolean(body.ready && (demo || priced) && catalog?.length !== 0)), Number(demo), now, JSON.stringify(models),
     catalog ? JSON.stringify(catalog) : null, Number(body.ready), ...(extended ? [capacity] : [])).run();
   try {
-    saved = await save(true);
+    saved = await save(true, body.branch === true && body.ready);
   } catch (error) {
     // A rolling upgrade may still be serving the 0017 or pre-0017 schema.
     if (capacity === 8 && /CHECK constraint failed: parallel IN \(1,2,4\)/i.test(String(error))) {
       capacity = 4;
+      saved = await save(true);
+    } else if (/table workbench_service has no column named branch_ms\b/i.test(String(error))) {
       saved = await save(true);
     } else if (/table workbench_service has no column named parallel\b/i.test(String(error))) {
       capacity = Math.min(capacity, 2);
@@ -93,6 +96,23 @@ const nativeFileCount = `(SELECT count(*) FROM workbench_jobs older
   JOIN workbench_files f ON f.job_id=older.id
   WHERE older.thread_id=workbench_jobs.thread_id AND older.seq<=workbench_jobs.seq)`;
 const nativeScope = row => sha256Hex(JSON.stringify(['workbench/native', row.user_id, row.thread_id]));
+
+async function branchContext(db, job) {
+  if (!('branch_from' in job)) return {};
+  if (!job.branch_from) {
+    const inherited = await one(db, `SELECT 1 FROM workbench_jobs WHERE thread_id=?1 AND branch_from IS NOT NULL`, job.thread_id);
+    return inherited ? { branch_chat: true } : {};
+  }
+  const source = await one(db, `SELECT s.thread_id,s.user_id,s.status,
+      (SELECT count(*) FROM workbench_jobs WHERE thread_id=s.thread_id AND seq<s.seq) AS position,
+      (SELECT count(*) FROM workbench_jobs WHERE thread_id=s.thread_id) AS turns,
+      (SELECT id FROM workbench_jobs WHERE thread_id=s.thread_id ORDER BY seq DESC LIMIT 1) AS head,
+      (SELECT id FROM workbench_jobs WHERE thread_id=s.thread_id AND seq<s.seq ORDER BY seq DESC LIMIT 1) AS prior
+    FROM workbench_jobs s WHERE s.id=?1 AND s.user_id=?2`, job.branch_from, job.user_id);
+  if (!source) return { branch: { missing: true } };
+  const { user_id, ...point } = source;
+  return { branch: { ...point, scope: await nativeScope(source), job_id: job.branch_from } };
+}
 
 async function nativeCheck(db, { entries, retain_running, workspace }) {
   if (!Array.isArray(entries) || entries.length > 32 || !entries.every(e =>
@@ -148,14 +168,14 @@ async function claim(env, { parallel = 1, native = false }) {
   const active = await one(db, `SELECT ${native === true ? nativeFileCount : '1'} AS files
     FROM workbench_jobs WHERE ${current}`, row.id, hash, Date.now());
   if (!active || messages.at(-1)?.id !== row.id + '-user') return lost();
-  // Parallel workers can fetch earlier versions on demand. A retry explicitly
-  // asks to reuse the original inputs, so it keeps the eager download path.
-  if (parallel > 1 && messages.at(-1).content !== '请按上一条要求重新处理，沿用当时的附件。') {
+  // Original branch inputs are attached to the new question itself.
+  if (parallel > 1) {
     for (const message of messages.slice(0, -1)) {
       if (message.files.length) message.defer_files = true;
     }
   }
   return json({ job: { id: row.id, lease, thread_id: row.thread_id, model: row.model, effort: row.effort, messages, next_cursor,
+    ...await branchContext(db, row),
     ...(project?.instructions && { project_instructions: project.instructions }),
     ...(row.point_rate && { point_rates: { ...rates, [row.model]: row.point_rate } }),
     ...(native === true && 'receipt' in row && { live: true }),

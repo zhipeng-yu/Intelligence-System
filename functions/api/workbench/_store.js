@@ -28,6 +28,7 @@ export async function service(env, { worker = false } = {}) {
   if (worker) return { online, parallel: state.parallel ?? 2 };
   const catalog = pricedCatalog(JSON.parse(state.catalog), demo);
   return { online: online && (demo || catalog.some(item => item.is_default)), demo,
+    ...(state.branch_ms === state.seen_ms && { branch: true }),
     models: catalog?.map(item => item.id) ?? JSON.parse(state.models), catalog };
 }
 

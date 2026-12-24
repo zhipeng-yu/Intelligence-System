@@ -122,7 +122,7 @@ class WorkbenchInputTests(unittest.TestCase):
                 self.assertTrue(materials.pdf_preview(reader.page(1)))
             self.assertTrue(all(d.is_closed for d in handles))
 
-    def test_retry_keeps_book_scope_and_page_hints_without_rewriting_history(self):
+    def test_original_prompt_keeps_book_scope_and_page_hints_without_rewriting_history(self):
         with pdf.open() as doc:
             for n in range(1, 66):
                 doc.new_page().insert_text((20, 40), f"ROW-{n:03d}")
@@ -130,11 +130,8 @@ class WorkbenchInputTests(unittest.TestCase):
             source = doc.tobytes()
         for prompt, pages in (("精读《山林》", range(11, 55)), ("查看第49页", [49])):
             messages = self.messages(prompt, ("合订本.pdf", source))
-            for _ in range(2):
-                messages.extend([{"role": "assistant", "content": "第9页", "files": []},
-                                 {"role": "user", "content": "请按上一条要求重新处理，沿用当时的附件。", "files": []}])
             result = desktop.material(self.root, "prepare", lambda: False, messages=messages)
-            self.assertEqual(result["messages"][-1], messages[-1])
+            self.assertEqual(result["messages"][-1]["content"], prompt)
             text = result["messages"][0]["files"][0]["material"]
             self.assertEqual(re.findall(r"ROW-(\d+)", text), [f"{n:03d}" for n in pages])
             messages.append({"role": "user", "content": "另查第60页", "files": []})

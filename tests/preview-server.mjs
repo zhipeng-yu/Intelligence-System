@@ -62,6 +62,7 @@ db.sql.exec(readFileSync(new URL('../migrations/0022_workbench_weekly_limits.sql
 db.sql.exec(readFileSync(new URL('../migrations/0024_workbench_questions.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0026_workbench_points.sql', import.meta.url), 'utf8'));
 db.sql.exec(readFileSync(new URL('../migrations/0027_workbench_live.sql', import.meta.url), 'utf8'));
+db.sql.exec(readFileSync(new URL('../migrations/0028_workbench_branch.sql', import.meta.url), 'utf8'));
 if (workbenchDemo && process.argv.includes('--quota-partial')) {
   db.sql.exec(`INSERT INTO workbench_token_weeks(user_id,week,used,point_units,incomplete)
     VALUES('u0',(unixepoch()-316800)/604800,2500000,250000012,1)`);
@@ -281,6 +282,7 @@ function launchDemo() {
   const signed = paid && process.argv.includes('--desktop-login');
   const args = paid ? ['tests.workbench_native_preview', origin, ...(signed ? ['--desktop-login'] : [])]
     : fixture ? ['tests.workbench_native_fixture', origin,
+    ...(process.argv.includes('--fixture-branch') ? ['--branch'] : []),
     ...(process.argv.includes('--fixture-live') ? ['--live'] : []),
     ...(process.argv.includes('--fixture-question') ? ['--question'] : []),
     ...(process.argv.includes('--fixture-batch') ? ['--batch'] : []),

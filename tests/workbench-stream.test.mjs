@@ -489,7 +489,7 @@ test('four slots balance concurrent teachers, keep drafts and files private and 
   assert.equal((await poll(queued[0])).text, '草稿0');
 });
 
-test('parallel claims defer only historical attachments, keeping retries, legacy and history unchanged', async t => {
+test('parallel claims defer historical attachments independently of prompt text, preserving legacy and history', async t => {
   const { sql, send, claim, call, worker, finish } = await setup(t, 17);
   await advertise(worker);
   const textFile = name => new File(['abc'], name + '.txt', { type: 'text/plain' });
@@ -513,9 +513,9 @@ test('parallel claims defer only historical attachments, keeping retries, legacy
   const plain = await claim(2);
   assert.deepEqual(plain.messages.map(m => m.defer_files), [true, true, true, undefined, undefined]);
   await finish(plain, 'failed');
-  await send(0, { thread_id, content: '请按上一条要求重新处理，沿用当时的附件。' });
+  await send(0, { thread_id, content: '请重新处理' });
   const retry = await claim(4);
-  assert.ok(retry.messages.every(m => !('defer_files' in m)));
+  assert.ok(retry.messages.filter(m => m.files.length).every(m => m.defer_files));
   assert.deepEqual(retry.messages[2].files, next.messages[2].files);
   await finish(retry);
   await send(0, { thread_id, content: '普通追问' });
@@ -631,7 +631,7 @@ test('delayed renewals cannot shrink or revive a lease, expired jobs retain retr
   const reply = (await call('threads/' + req.thread_id)).messages.at(-1).content;
   assert.match(reply, /失去联系.*附件已保留.*重新发送/);
   assert.equal(count(), 0);
-  await send(0, { thread_id: req.thread_id, content: '请按上一条要求重新处理，沿用当时的附件。' });
+  await send(0, { thread_id: req.thread_id, content: '继续查看原件' });
   const retry = await claim();
   assert.equal(retry.messages[0].files[0].id, job.messages[0].files[0].id);
   env.BUCKET.get = async () => ({ body: new TextEncoder().encode('abcd') });

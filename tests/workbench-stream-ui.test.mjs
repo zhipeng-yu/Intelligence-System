@@ -243,7 +243,7 @@ function page(arrival = '') {
     requestAnimationFrame(fn) { return frames.push(fn); },
     reducedMotion: { matches: false },
     updateLatest() {}, reveal() {}, stopReading() {}, replyActions: () => node('div','复制'),
-    fileCard: file => node('div', file.name), actionButton: label => node('button',label), retryMessage() {},
+    fileCard: file => node('div', file.name), actionButton: label => node('button',label), iconButton: () => node('button'),
     loadDetail: mode => test.done.push(mode) });
   runInNewContext(formatter + detail + '\nfunction updateControls() { liveReply?.watch.sync(); }', ui);
   ui.renderDetail('open', arrival);

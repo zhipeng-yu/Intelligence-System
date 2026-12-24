@@ -691,8 +691,29 @@
     #wbReading { margin: 28px auto; text-align: center; font-size: 14px; color: var(--wb-muted, #676767); animation: appear 160ms ease 240ms backwards; }
     .wb-entry { min-width: 0; overflow-wrap: anywhere; line-height: 1.68; }
     .wb-text { white-space: pre-wrap; margin: 0; }
-    .wb-user { justify-self: end; max-width: 88%; background: #f2f3f5; padding: 10px 17px; border-radius: 20px; }
+    .wb-user { position: relative; justify-self: end; max-width: 88%; background: #f2f3f5; padding: 10px 17px; border-radius: 20px; }
+    .wb-user:has(.wb-user-actions:not([hidden])) { margin-bottom: 15px; }
+    .wb-user-actions { position: absolute; top: 100%; right: 0; display: flex; padding-top: 2px; color: var(--wb-muted); }
+    .wb-user-actions .wb-icon { width: 32px; height: 32px; color: inherit; }
+    @media (hover:hover) and (pointer:fine) {
+      .wb-user:not(:hover,:focus-within) .wb-user-actions { opacity: 0; }
+    }
     .wb-user:has(.wb-file) { width: min(100%,360px); }
+    #wbTranscript .wb-user:has(.wb-edit-question) { width: min(680px,100%); max-width: 100%; }
+    .wb-user:has(.wb-edit-question) :is(.wb-user-actions,.wb-text) { display: none; }
+    .wb-edit-question textarea { display: block; width: 100%; resize: vertical; min-height: 64px; max-height: 46dvh;
+      margin-block: 8px 12px; padding: 6px 8px; border: 0; background: transparent; color: inherit; font: 16px/1.6 var(--body); }
+    #workbenchView .wb-edit-question textarea:focus-visible { outline: 1px solid var(--wb-muted); }
+    .wb-edit-question div { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; align-items: center; }
+    .wb-edit-question small { margin-right: auto; font-size: 13px; color: var(--wb-muted); }
+    #workbenchView .wb-edit-question button { padding: 6px 14px; border-radius: 22px; font-size: 14px;
+      color: var(--wb-ink); background: var(--wb-surface); }
+    #workbenchView .wb-edit-question button[type=submit] { color: var(--wb-surface); background: var(--wb-ink); }
+    @media (max-width:680px) {
+      .wb-edit-question small { flex: 0 0 100%; }
+      #workbenchView .wb-edit-question button { min-height: 40px; padding-inline: 18px; }
+    }
+    #workbenchView :is(.wb-reply-actions,.wb-user-actions) .wb-icon:hover { color: var(--wb-ink); background: var(--wb-hover); }
     .wb-entry:empty::after { content: "附件已删除"; font-size: 13px; color: var(--ink-soft); }
     .wb-sheet { width:min(760px,94vw); padding:0; border:0; border-radius:18px; color:var(--wb-ink,#202123); background:var(--wb-surface,#fff); max-height:90dvh; }
     .wb-sheet::backdrop { background:rgb(16 24 34 / .42); }
@@ -1565,7 +1586,7 @@
           <div id="wbQuotaNotice" role="status" hidden></div>
           <div id="wbModelNotice" role="status" hidden></div>
           <div id="wbNotice" role="status"></div>
-          <div id="wbDraftNote" role="status" hidden>刷新后需重新添加附件。<button type="button" id="wbDismissNote">知道了</button></div>
+          <div id="wbDraftNote" role="status" hidden><span></span><button type="button" id="wbDismissNote">知道了</button></div>
           <div class="wb-upload" id="wbTransfer" hidden><span id="wbProgressText" role="status"></span><progress id="wbProgress" aria-label="上传进度"></progress><button id="wbStop" type="button">取消上传</button></div>
           <form id="wbForm">
             <div id="wbDrafts" aria-label="待发送的附件"></div>
@@ -3955,7 +3976,7 @@
     }
 
     function workbenchCanSend(state, draft) {
-      return Boolean(state.status?.online && !state.checking && !state.posting && !state.deleting &&
+      return Boolean(state.status?.online && !state.checking && !state.posting && !state.deleting && !draft.restoring &&
         state.status.quota?.remaining !== 0 && !workbenchModelChoice(state).error &&
         (!state.id || (state.detail && state.detail.thread.status !== 'processing')) &&
         (draft.text.trim() || draft.files.length));
@@ -4340,9 +4361,29 @@
       return name || (/^\d{4}$/.test(last) ? '教师 · ' + last : '教师');
     }
 
-    // Session storage keeps unsent text local to this tab. Never serialize file bodies.
-    function workbenchTab(userId) {
+    // Only this tab keeps the random lookup key. IndexedDB stores the File
+    // objects directly, without putting base64 data in sessionStorage.
+    function workbenchTab(userId, changed = () => {}) {
       const prefix = 'wb-tab:' + encodeURIComponent(userId) + ':';
+      let database;
+      async function files(action) {
+        database ??= new Promise((resolve, reject) => {
+          const open = indexedDB.open('ledu-workbench-drafts', 1);
+          open.onupgradeneeded = () => open.result.createObjectStore('files');
+          open.onsuccess = () => resolve(open.result);
+          open.onerror = () => reject(open.error);
+        });
+        const db = await database;
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction('files', 'readwrite');
+          const result = action(tx.objectStore('files'));
+          tx.oncomplete = () => resolve(result?.result);
+          tx.onabort = () => reject(tx.error);
+        });
+      }
+      function discard(id) {
+        if (id) files(store => store.delete(prefix + id)).catch(() => {});
+      }
       function read(key) {
         try { return JSON.parse(sessionStorage.getItem(prefix + key)); } catch { return null; }
       }
@@ -4350,27 +4391,59 @@
         try {
           if (value == null) sessionStorage.removeItem(prefix + key);
           else sessionStorage.setItem(prefix + key, JSON.stringify(value));
+          return true;
         } catch { /* Private browsing or a full tab store. In-memory drafts still work. */ }
       }
       function clear() {
         try {
-          for (const key of Object.keys(sessionStorage)) if (key.startsWith(prefix)) sessionStorage.removeItem(key);
+          for (const key of Object.keys(sessionStorage)) if (key.startsWith(prefix)) {
+            discard(read(key.slice(prefix.length))?.fileKey);
+            sessionStorage.removeItem(key);
+          }
         } catch {}
       }
       function key(id, projectId) { return id ? 'chat:' + id : 'new:' + projectId; }
       return {
         clear,
+        pending(name, value) { return value === undefined ? read(name) : save(name, value); },
         get choice() { return read('choice'); },
         set choice(value) { save('choice', value); },
         load(id, projectId) {
-          const item = read(key(id, projectId));
-          return { text: typeof item?.text === 'string' ? item.text : '', files: [],
+          const name = key(id, projectId), item = read(name);
+          const draft = { text: typeof item?.text === 'string' ? item.text : '', files: [],
             requestId: item?.requestId || '', missingFiles: Boolean(item?.missingFiles) };
+          if (item?.fileKey) {
+            draft.restoring = files(store => store.get(prefix + item.fileKey)).then(saved => {
+              if (!saved?.length || read(name)?.fileKey !== item.fileKey) return;
+              draft.files = saved;
+              draft.saved = [...saved];
+              draft.missingFiles = false;
+            }).catch(() => {}).finally(() => {
+              draft.restoring = null;
+              changed(draft, true);
+            });
+          }
+          return draft;
         },
         write(id, projectId, draft) {
-          const missingFiles = Boolean(draft?.files.length || draft?.missingFiles);
-          save(key(id, projectId), draft && (draft.text || missingFiles || draft.requestId)
-            ? { text: draft.text, requestId: draft.requestId, missingFiles } : null);
+          const name = key(id, projectId), old = read(name)?.fileKey;
+          const missingFiles = Boolean(draft?.files.length || draft?.missingFiles || draft?.restoring);
+          const dirty = draft?.files.length && !draft.restoring && (draft.files.length !== draft.saved?.length ||
+            draft.files.some((file, i) => file !== draft.saved[i]));
+          let fileKey = draft?.restoring || draft?.files.length ? old : undefined;
+          if (dirty && globalThis.indexedDB) fileKey = crypto.randomUUID();
+          const ok = save(name, draft && (draft.text || missingFiles || draft.requestId)
+            ? { text: draft.text, requestId: draft.requestId, missingFiles, fileKey } : null);
+          if (old !== fileKey) discard(old);
+          if (!dirty) return;
+          if (!ok || !fileKey) { draft.unsaved = true; return; }
+          draft.unsaved = false;
+          const snapshot = draft.saved = [...draft.files];
+          files(store => store.put(snapshot, prefix + fileKey)).catch(() => {
+            if (draft.saved !== snapshot) return;
+            draft.unsaved = true;
+            changed(draft);
+          });
         }
       };
     }
@@ -4495,7 +4568,11 @@
       }
 
       function signIn(userId) {
-        const tab = workbenchTab(userId);
+        const tab = workbenchTab(userId, (item, restored) => {
+          if (state?.tab !== tab || state.drafts.get(state.id) !== item) return;
+          if (restored) renderDraftFiles();
+          updateControls();
+        });
         const choice = tab.choice;
         state = {
           tab, model: choice?.model, effort: choice?.effort,
@@ -4702,8 +4779,13 @@
         send.title = running ? '追加要求或纠正方向' : '发送';
         send.setAttribute('aria-label', send.title);
         input.placeholder = running ? '追加要求或纠正方向…' : id ? '继续对话' : '有问题，尽管问';
-        el('DraftNote').hidden = !draft().missingFiles;
-        send.disabled = running ? el('Interrupt').disabled || !input.value.trim() || !!draft().files.length
+        const item = draft();
+        const note = item.restoring ? '正在恢复附件…' : item.missingFiles ? '附件未能恢复，请重新添加。'
+          : item.files.length && item.unsaved ? '浏览器未能保存附件，刷新后需重新添加。' : '';
+        el('DraftNote').hidden = !note;
+        el('DraftNote').querySelector('span').textContent = note;
+        el('DismissNote').hidden = Boolean(item.restoring);
+        send.disabled = running ? el('Interrupt').disabled || !input.value.trim() || !!item.files.length || !!item.restoring
           : !workbenchCanSend(state, draft());
         form.setAttribute('aria-busy', String(Boolean(posting || (state.sentId && state.loading))));
         el('DeleteThread').hidden = !id;
@@ -4712,9 +4794,12 @@
         picker.disabled = el('Add').disabled = Boolean(!status?.extensions || posting);
         el('Options').disabled = Boolean(posting || !status?.extensions || status.catalog?.length === 0);
         for (const button of el('Drafts').querySelectorAll('.wb-remove')) button.disabled = Boolean(posting);
-        const retry = transcript.querySelector('.wb-retry, [data-regenerate]');
-        if (retry) retry.disabled = Boolean(!status?.online || status.quota?.remaining === 0 || state.checking ||
+        const branchBusy = Boolean(!status?.online || status.quota?.remaining === 0 || state.checking ||
           posting || deleting || workbenchModelChoice(state).error || detail?.thread.status === 'processing');
+        for (const button of transcript.querySelectorAll('[data-branch]')) {
+          button.hidden = !status?.branch;
+          button.disabled = branchBusy;
+        }
       }
 
       function resizeInput() {
@@ -4764,6 +4849,8 @@
           expand: 'M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6',
           split: 'M3 4h18v16H3zM12 4v16',
           copy: 'M8 8h12v13H8zM4 16H3V3h12v2',
+          edit: 'M15 5l4 4M4 20l4-1L21 6l-4-4L4 15z',
+          retry: 'M20 10a8 8 0 0 0-14-4L3 9m0-6v6h6M4 14a8 8 0 0 0 14 4l3-3m0 6v-6h-6',
           share: 'M12 15V3m-5 5 5-5 5 5M5 13v7h14v-7',
           speaker: 'M3 9h4l6-5v16l-6-5H3ZM16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12',
           up: 'M7 10H3v10h4zM7 10l5-8q3 0 2 7h6q2 0 1 4l-2 7H7',
@@ -5428,6 +5515,12 @@
 
       function addFiles(files) {
         if (!state?.status?.extensions || state.posting || !files.length) return;
+        const target = draft();
+        if (target.restoring) {
+          const pending = [...files];
+          target.restoring.then(() => { if (state && draft() === target) addFiles(pending); });
+          return;
+        }
         const next = [...draft().files, ...files];
         const error = workbenchAttachmentError(next, state.status);
         if (error) return notice(error);
@@ -6173,7 +6266,7 @@
         quoteReply(text.replace(/\n+$/, ''));
         quote.hidden = true;
       });
-      function replyActions(message, question, latest) {
+      function replyActions(message, question) {
         const bar = node('div', '', 'wb-reply-actions'), status = node('small');
         status.setAttribute('role', 'status');
         const owner = state;
@@ -6239,6 +6332,11 @@
           btn.setAttribute('aria-pressed', String(message.feedback === value));
           votes.push(btn);
         }
+        if (question?.role === 'user') {
+          const retry = button('重新生成', 'retry', () => branchMessage(question));
+          retry.title = '用当前模型在新分支中重新生成';
+          retry.setAttribute('data-branch', '');
+        }
         const extra = node('div', '', 'wb-reply-more');
         extra.hidden = true;
         const more = button('更多回复操作', 'more', btn => {
@@ -6256,7 +6354,6 @@
         function option(label, fn) {
           const opt = node('button', label);
           opt.type = 'button';
-          if (fn === retryMessage) opt.setAttribute('data-regenerate', '');
           opt.addEventListener('click', () => {
             if (owner !== state || state.posting) return;
             extra.hidden = true;
@@ -6264,11 +6361,13 @@
             fn();
           });
           extra.append(opt);
+          return opt;
         }
         option('引用回复', () => quoteReply(message.content));
         option('复制 Markdown', () => copy(true).catch(() => { status.textContent = '复制失败，请手动复制。'; }));
-        if (question?.content) option('编辑原问题', () => insertReply(question.content));
-        if (latest) option('重新生成', retryMessage);
+        if (question?.role === 'user') option('编辑原问题', () => {
+          editQuestion(bar.closest('article').previousElementSibling, question);
+        }).setAttribute('data-branch', '');
         option('下载 Markdown', () => {
           const link = node('a');
           link.href = URL.createObjectURL(new Blob([message.content], { type: 'text/markdown;charset=utf-8' }));
@@ -6661,12 +6760,24 @@
             showFiles();
           }
           if (teacher && message.content) entry.append(node('p', message.content, 'wb-text'));
+          if (teacher) {
+            const actions = node('div', '', 'wb-user-actions');
+            if (message.content) actions.append(iconButton('复制问题', 'copy', async () => {
+              try { await navigator.clipboard.writeText(message.content); notice('已复制问题'); }
+              catch { notice('复制失败，请手动复制。'); }
+            }));
+            const edit = iconButton('编辑消息', 'edit', () => editQuestion(entry, message));
+            edit.setAttribute('data-branch','');
+            actions.append(edit);
+            entry.append(actions);
+          }
           if (!teacher && !(index === messages.length - 1 && thread.status === 'failed')) {
-            entry.append(replyActions(message, messages[index-1], index === messages.length - 1));
+            entry.append(replyActions(message, messages[index-1]));
           }
           if (!teacher && index === messages.length - 1 && thread.status === 'failed') {
             entry.classList.add('wb-issue');
-            const retry = actionButton('重新发送', retryMessage);
+            const retry = actionButton('重新发送', () => branchMessage(messages[index-1]));
+            retry.setAttribute('data-branch','');
             retry.className = 'wb-retry';
             entry.append(retry);
           }
@@ -6938,16 +7049,78 @@
         }
       }
 
-      function retryMessage() {
-        if (state?.status?.quota?.remaining === 0) return;
-        if (draft().text || draft().files.length) {
-          notice('输入框已有草稿，请先发送或清空草稿。');
-          input.focus();
-          return;
+      function editQuestion(entry, question) {
+        if (!entry?.classList.contains('wb-user') || state.posting) return;
+        transcript.querySelector('.wb-edit-question')?.remove();
+        const editor = node('form', '', 'wb-edit-question'), field = node('textarea');
+        field.setAttribute('aria-label', '编辑原问题');
+        field.maxLength = input.maxLength;
+        field.value = question.content;
+        const buttons = node('div'), cancel = actionButton('取消', () => {
+          editor.remove();
+          entry.querySelector('[data-branch]')?.focus({preventScroll:true});
+        });
+        const submit = node('button', '发送');
+        submit.type = 'submit';
+        submit.setAttribute('data-branch', '');
+        buttons.append(node('small', '在新分支中发送，保留原聊天' + (question.files.length ? '及本轮附件' : '')), cancel, submit);
+        editor.append(field, buttons);
+        entry.append(editor);
+        editor.onsubmit = event => {
+          event.preventDefault();
+          if (!field.value.trim() && !question.files.length) return field.focus();
+          branchMessage(question, field.value);
+        };
+        field.onkeydown = event => {
+          if (event.key === 'Escape' && !event.isComposing) cancel.click();
+        };
+        field.style.height = Math.max(90, field.scrollHeight) + 'px';
+        field.focus({preventScroll:true});
+        editor.scrollIntoView({block:'nearest'});
+      }
+
+      async function branchMessage(question, content) {
+        const owner = state;
+        if (!owner?.status?.branch || !owner.status.online || owner.status.quota?.remaining === 0 ||
+            owner.posting || owner.deleting || owner.checking || workbenchModelChoice(owner).error ||
+            owner.detail?.thread.status === 'processing' || !question) return;
+        const model = owner.model || 'default', effort = owner.effort || 'default';
+        const source = question.request_id;
+        const key = 'branch:' + source;
+        // Lost confirmations must be resolved by the original receipt before
+        // another branch can be submitted, including after a page reload.
+        const pending = owner.tab.pending(key);
+        const request_id = pending || crypto.randomUUID();
+        owner.posting = true;
+        updateControls();
+        notice('正在创建分支…');
+        try {
+          let result;
+          if (pending) {
+            try { result = await request('requests/' + pending); }
+            catch (error) { if (error.status !== 404) throw error; }
+          }
+          if (!result) {
+            owner.tab.pending(key, request_id);
+            result = await request('branches/' + source, jsonRequest('POST', { request_id, model, effort, content }));
+          }
+          if (owner !== state) return;
+          if (result.request_id !== request_id || !result.thread_id || result.thread_id === owner.id) throw new Error();
+          owner.tab.pending(key, null);
+          owner.posting = false;
+          select(result.thread_id, false, '', request_id);
+          loadHistory();
+        } catch (error) {
+          if (owner !== state) return;
+          if (error.status && error.status < 500 && error.status !== 408) owner.tab.pending(key, null);
+          notice(error.status ? error.message : '暂时无法确认分支，请再次点击以核对原请求。');
+        } finally {
+          if (owner === state) {
+            owner.posting = false;
+            updateControls();
+            if (owner.pendingRoute) restoreRoute(owner.pendingRoute);
+          }
         }
-        input.value = '请按上一条要求重新处理，沿用当时的附件。';
-        updateDraft();
-        send();
       }
 
       function confirmDeletion(file = null, thread = null, project = null) {
@@ -7315,6 +7488,7 @@
       input.addEventListener('input', updateDraft);
       el('DismissNote').addEventListener('click', () => {
         draft().missingFiles = false;
+        draft().unsaved = false;
         state.tab.write(state.id, state.projectId, draft());
         updateControls();
         input.focus();
