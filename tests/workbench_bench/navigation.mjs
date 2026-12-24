@@ -103,11 +103,11 @@ for (const [width,height] of [[1440,900],[390,844]]) test('navigation at ' + wid
     await loc('#wbDrawer').waitFor({state:'hidden'});
     await open();
   }
-  await page.addStyleTag({content:`
-    .sidebar, #wbDrawer, #wbSidebarMenu {
-      color-scheme: dark; --wb-surface:#212121; --wb-muted:#b4b4b4; --wb-ink:#ececec; --wb-soft:#303030; --wb-line:#484848;
-    }
-  `});
+  await page.emulateMedia({colorScheme:'dark'});
+  await page.waitForSelector('body[data-wb-dark]');
+  const colors = await loc(mobile ? '#wbDrawer' : '.sidebar').evaluate(rail =>
+    [getComputedStyle(rail).backgroundColor, getComputedStyle(rail.querySelector('#wbNew')).color]);
+  assert.deepEqual(colors, ['rgb(24, 24, 24)', 'rgb(236, 236, 236)']);
   await loc('#wbSearchButton').click();
   await loc('#wbSearch').press('Escape');
   assert.ok(await chat(first).isVisible());

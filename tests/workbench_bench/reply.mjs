@@ -145,8 +145,8 @@ try {
       });
       assert.deepEqual(widths, [0, 0, mobile]);
       await page.screenshot({ path: join(dir, 'reply-' + width + '.png') });
-      await page.addStyleTag({ content: '#wbStream {--wb-ink:#ececec;--wb-soft:#303030;--wb-muted:#b4b4b4;' +
-        '--wb-line:#444;--wb-surface:#212121;background:#212121}' });
+      await page.emulateMedia({ colorScheme:'dark' });
+      await page.waitForSelector('body[data-wb-dark]');
       await body.locator('pre').evaluate(el => el.scrollIntoView({ block: 'center' }));
       await page.screenshot({ path: join(dir, 'reply-dark-' + width + '.png') });
       assert.deepEqual(errors, []);
