@@ -9,6 +9,32 @@ runInNewContext(html.slice(html.indexOf('    function mergeWorkbenchHistory('), 
 const ids = rows => Array.from(rows, item => item.id);
 const fresh = () => ({ threads: [], recentIds: new Set(), projects: [] });
 
+test('recent groups use local calendar boundaries, sort by update and leave server pagination order intact', () => {
+  const now = new Date(2026, 0, 2, 0, 1);
+  const rows = [31, 1, 8, 0, 2, 7, 30].map(age => ({
+    id: age, updated_at: new Date(2026, 0, 2 - age, age ? 23 : 0).toISOString()
+  }));
+  const groups = ui.workbenchDates(rows, now);
+  assert.deepEqual([...groups].map(([label, items]) => [label, ids(items)]), [
+    ['今天', [0]], ['昨天', [1]], ['过去 7 天', [2, 7]], ['过去 30 天', [8, 30]], ['2025 年 12 月', [31]]
+  ]);
+  assert.deepEqual(ids(rows), [31, 1, 8, 0, 2, 7, 30]);
+});
+
+test('in-flight chats survive pagination and leave the active section only on a confirmed result', () => {
+  const state = fresh();
+  const older = { id: 'old', status: 'processing' };
+  const pinned = { id: 'pin', pinned: true, status: 'processing' };
+  ui.organizeWorkbenchPage(state, { threads: [pinned], next_cursor: '5', projects: [],
+    pinned: [pinned], grouped: [], processing: [pinned, older] }, false);
+  ui.organizeWorkbenchPage(state, { threads: [{id:'new'}], next_cursor: '3' }, true);
+  assert.deepEqual(ids(ui.workbenchSections(state).processing), ['pin','old']);
+  assert.deepEqual(ids(ui.workbenchSections(state).recent), ['new']);
+  ui.organizeWorkbenchPage(state, { threads: [{ ...older, status:'completed' }], next_cursor: null }, true);
+  assert.deepEqual(ids(ui.workbenchSections(state).processing), ['pin']);
+  assert.deepEqual(ids(ui.workbenchSections(state).recent), ['new','old']);
+});
+
 test('organized conversations outside the newest page stay accessible and never appear twice in the same section', () => {
   const state = fresh();
   const a = { id: 'a', pinned: true };

@@ -527,40 +527,51 @@
     :where(#workbenchView,.wb-history,#wbDrawer) button:hover:not(:disabled), .wb-icon:hover { color: var(--ink); background: var(--paper-deep); }
     :is(#workbenchView,.wb-history,#wbDrawer) :focus-visible { outline-width: 2px; outline-offset: 1px; }
     .wb-icon { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 9px; color: var(--ink-soft); }
-    .wb-history { display: contents; font-size: 14px; line-height: 1.55; color: #41464c; }
-    .wb-rail-top, #wbNew, #wbAccount, .wb-section-label, .wb-rail-row, .wb-rail-row > button:first-child { display: flex; align-items: center; min-width: 0; }
+    .wb-history { display: contents; font-size: 14px; line-height: 1.55; color: var(--wb-ink, #202123); }
+    .wb-rail-top, .wb-shortcuts > button, #wbAccount, .wb-section-label, .wb-rail-row, .wb-rail-row > button:first-child { display: flex; align-items: center; min-width: 0; }
     .wb-rail-top { height: 52px; padding: 0 8px 0 10px; margin-bottom: 6px; gap: 4px; }
-    .wb-rail-top strong { font-size: 20px; letter-spacing: -.03em; margin-right: auto; color: #363b42; }
-    .wb-history .wb-icon { width: 32px; height: 32px; color: #6d747c; }
+    .wb-rail-top strong { font-size: 20px; letter-spacing: -.03em; margin-right: auto; }
+    .wb-history .wb-icon { width: 32px; height: 32px; color: var(--wb-muted, #676767); }
     .wb-history svg { width: 17px; height: 17px; stroke-width: 1.55; }
-    .wb-history #wbNew, .wb-rail-row > button:first-child { min-height: 34px; gap: 9px; padding: 4px 10px; text-align: left; }
-    .wb-history #wbNew { margin-right: 8px; font-weight: 500; }
-    .wb-history-scroll { overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px 0; margin: 0 -4px 0 -2px; padding-left: 2px; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #dadee3 transparent; }
-    .wb-section-label { justify-content: space-between; margin: 16px 0 2px; padding-left: 10px; min-height: 32px; }
-    .wb-section-label, .wb-section-label h3 { font-size: 14px; font-weight: 500; color: #747a82; }
+    .wb-shortcuts { display: grid; grid-template-columns: minmax(0,1fr); margin-right: 8px; }
+    .wb-shortcuts > button, .wb-rail-row > button:first-child { min-height: 36px; gap: 9px; padding: 4px 10px; text-align: left; }
+    .wb-history #wbNew { font-weight: 500; }
+    #wbSearchButton kbd { margin-left: auto; color: var(--wb-muted, #676767); font: inherit; font-size: 12px; }
+    .wb-history-scroll { overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px 2px; margin: 0 -4px 0 -2px; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--wb-line, #dadee3) transparent; }
+    .wb-section-label { justify-content: space-between; margin: 12px 0 2px; padding-left: 10px; min-height: 32px; }
+    .wb-section-label, .wb-section-label h3 { font-size: 13px; font-weight: 500; color: var(--wb-muted, #676767); }
     .wb-rail-row { position: relative; border-radius: 10px; transition: background-color 140ms; }
     .wb-rail-row > button:first-child { flex: 1; padding-right: 1px; }
-    .wb-rail-row > button:first-child:hover { background: transparent; }
-    .wb-rail-row:hover, #wbAccount:hover, .wb-history #wbNew:hover { background: #edf0f3; }
-    .wb-rail-row:has([aria-current]), .wb-project-row[data-draft] { background: #e9ecef; color: #22272c; }
+    .wb-history button:hover:not(:disabled) { color: inherit; background: color-mix(in srgb, currentColor 6%, transparent); }
+    .wb-rail-row > button:first-child:hover:not(:disabled) { background: transparent; }
+    .wb-rail-row:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
+    .wb-rail-row:has([aria-current]), .wb-project-row[data-draft] { background: color-mix(in srgb, currentColor 10%, transparent); }
     .wb-rail-row span, #wbName, #wbTitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .wb-thread[data-processing]::after { content: ""; width: 9px; height: 9px; border: 2px solid #c3c8d0; border-right-color: #4d5359; border-radius: 50%; margin-left: auto; flex: none; animation: spin 900ms linear infinite; }
+    .wb-thread[data-processing]::after { content: ""; width: 10px; height: 10px; border: 2px solid var(--wb-line, #dedede); border-right-color: currentColor; border-radius: 50%; margin-left: auto; flex: none; animation: spin 900ms linear infinite; }
+    .wb-rail-row small { font-size: 12px; color: var(--wb-muted, #676767); flex: none; margin-left: auto; }
+    .wb-rail-row small.wb-failed { color: light-dark(#ab352a, #ff9388); }
+    .wb-thread span small { display: block; overflow: hidden; text-overflow: ellipsis; }
     .wb-project-tree { display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: 1fr; transition: grid-template-rows 200ms var(--ease), opacity 140ms; }
     .wb-project-tree[inert] { grid-template-rows: 0fr; opacity: 0; }
-    .wb-project-items { min-height: 0; overflow: clip; overflow-clip-margin: 3px; margin-left: 17px; padding-left: 5px; border-left: 1px solid #dfe4e9; }
-    .wb-history .wb-rail-action { width: 30px; height: 30px; margin-right: 2px; color: #5d646c; }
+    .wb-project-items { min-height: 0; overflow: clip; overflow-clip-margin: 3px; margin-left: 17px; padding-left: 5px; border-left: 1px solid var(--wb-line, #e5e5e5); }
+    .wb-history .wb-rail-action { width: 30px; height: 30px; margin-right: 2px; }
     .wb-history .wb-rail-action svg { width: 16px; height: 16px; }
     @media (min-width:851px) and (hover:hover) and (pointer:fine) {
       .wb-rail-action, #wbRefresh { transition: opacity 130ms, background-color 140ms, transform 120ms var(--ease); }
-      .wb-rail-row:not(:hover):not(:focus-within) .wb-rail-action, .wb-section-label:not(:hover):not(:focus-within) #wbRefresh { opacity: 0; }
+      .wb-rail-row:not(:hover):not(:focus-within) .wb-rail-action:last-child, .wb-project-row:not(:hover):not(:focus-within) .wb-rail-action, .wb-section-label:not(:hover):not(:focus-within) #wbRefresh { opacity: 0; }
     }
-    #wbSearchBox { display: flex; gap: 4px; align-items: center; margin: 8px 2px; }
-    #wbSearch { min-height: 36px; font-size: 14px; padding: 6px 10px; border-color: #ccd1d8; }
-    #wbCloseSearch { padding: 7px; }
-    #wbMore, #wbListNote, .wb-rail-empty { font-size: 13px; color: #737a82; }
-    #wbListNote, .wb-rail-empty { margin: 4px 10px; }
+    #wbSearchBox { display: flex; gap: 2px; align-items: center; }
+    #wbSearch { min-width: 0; min-height: 36px; font-size: 14px; padding: 6px 9px; border-color: var(--wb-line, #e5e5e5); color: inherit; background: var(--wb-surface, #fff); }
+    #wbCloseSearch { flex: none; padding: 7px 4px; font-size: 13px; }
+    #wbMore, #wbListNote { font-size: 13px; color: var(--wb-muted, #676767); }
+    #wbListNote { margin: 4px 10px; }
     #wbMore { width: 100%; padding: 8px 10px; text-align: left; }
     #wbListNote:empty, #wbDrawerButton, #wbMobileNew, #wbExpand { display: none; }
+    :is(#wbDrawerButton,#wbExpand)[data-count] { position: relative; }
+    :is(#wbDrawerButton,#wbExpand)[data-count]::after {
+      content: attr(data-count); position: absolute; right: 0; top: 1px; min-width: 15px; padding: 0 3px;
+      border-radius: 10px; font-size: 10px; line-height: 15px; background: var(--wb-ink, #202123); color: var(--wb-surface, #fff);
+    }
     .wb-footer { position: relative; display: grid; grid-template-columns: minmax(0,1fr) 40px 38px; align-items: center; margin: 4px 6px 0 0; }
     #wbAccount { grid-area: 1 / 1 / 2 / -1; padding: 8px 10px; gap: 8px; min-height: 40px; }
     #wbName { margin-right: 42px; }
@@ -596,22 +607,23 @@
     #wbDrawer #wbQuota > summary { height: 44px; }
     #wbDrawer {
       width: min(330px,90vw); height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0 18px 18px 0;
-      padding: 8px 12px max(10px,env(safe-area-inset-bottom)); background: #f6f9fc;
+      padding: max(8px,env(safe-area-inset-top)) 12px max(10px,env(safe-area-inset-bottom)); background: var(--wb-surface, #fff); overscroll-behavior: contain;
       grid-template-rows: auto auto minmax(0,1fr) auto; grid-template-columns: minmax(0,1fr); transform: translateX(-100%);
     }
     #wbDrawer[open] { display: grid; transform: none; }
     #wbDrawer:not([open]) { pointer-events: none; }
     @starting-style { #wbDrawer[open] { transform: translateX(-100%); } }
-    #wbCloseDrawer { position: absolute; right: 10px; top: 13px; }
-    #wbDrawer #wbCollapse { display: none; }
+    #wbCloseDrawer { position: absolute; right: 10px; top: calc(max(8px,env(safe-area-inset-top)) + 4px); width: 44px; height: 44px; color: var(--wb-muted, #676767); }
+    #wbDrawer #wbCollapse, #wbDrawer kbd { display: none; }
     #wbDrawer .wb-rail-top { padding-right: 43px; }
-    #wbDrawer .wb-rail-row button, #wbDrawer #wbNew { min-height: 42px; }
-    #wbDrawer .wb-rail-action { width: 36px; }
-    #wbSidebarMenu { position: fixed; width: min(206px,calc(100vw - 20px)); inset: auto; margin: 0; padding: 5px; border-radius: 14px; border-color: #e1e4e8; box-shadow: 0 5px 25px #101d3021; }
+    #wbDrawer .wb-rail-row button, #wbDrawer .wb-shortcuts button, #wbDrawer #wbSearch { min-height: 44px; }
+    #wbDrawer #wbSearch { font-size: 16px; }
+    #wbDrawer .wb-rail-action { width: 40px; }
+    #wbSidebarMenu { position: fixed; width: min(206px,calc(100vw - 20px)); inset: auto; margin: 0; padding: 5px; border-radius: 14px; background: var(--wb-surface, #fff); border-color: var(--wb-line, #e5e5e5); box-shadow: 0 5px 25px #101d3021; }
     #wbSidebarMenu::backdrop { background: transparent; }
-    #wbSidebarMenu button { display: block; width: 100%; padding: 8px 12px; color: #303438; font-size: 14px; border: 0; border-radius: 8px; text-align: left; background: none; }
-    #wbSidebarMenu button:hover { background: #f1f3f5; }
-    #wbSidebarMenu .danger, #wbSidebarMenu #wbDeleteThread { color: #aa392e; }
+    #wbSidebarMenu button { display: block; width: 100%; padding: 8px 12px; color: var(--wb-ink, #202123); font-size: 14px; border: 0; border-radius: 8px; text-align: left; background: none; overflow-wrap: anywhere; }
+    #wbSidebarMenu button:hover { background: var(--wb-soft, #f4f4f4); }
+    #wbSidebarMenu .danger, #wbSidebarMenu #wbDeleteThread { color: light-dark(#aa392e, #ff9388); }
     #wbSidebarMenu button:focus-visible { outline-offset: -2px; outline-width: 2px; }
     #wbEdit { width: min(400px,calc(100% - 32px)); }
     #wbEdit h2 { font-size: 19px; margin-bottom: 14px; }
@@ -626,14 +638,14 @@
     @media (min-width: 851px) {
       #appShell.workbench-active { grid-template-columns: 264px minmax(0,1fr); background: #f6f9fc; }
       .workbench-active main { border: 1px solid #eef1f4; border-radius: 14px 0 0 14px; background: #fff; }
-      .workbench-active .sidebar { display: grid; width: 264px; grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto auto minmax(0,1fr) auto; padding: 0 9px 6px 8px; background: #f6f9fc; border: 0; overflow: hidden; }
+      .workbench-active .sidebar { display: grid; width: 264px; grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto auto minmax(0,1fr) auto; padding: 0 9px 6px 8px; background: var(--wb-soft, #f6f9fc); border: 0; overflow: hidden; }
       .workbench-active .sidebar:has(#wbQuota[open]) { overflow: visible; z-index: 5; }
       .workbench-active .sidebar > .brand { display: none; }
       .workbench-active .side-nav { grid-row: 3; gap: 0; margin-right: 8px; }
-      .workbench-active .side-nav button { min-height: 34px; padding: 4px 10px; color: #41464c; gap: 9px; border: none; }
+      .workbench-active .side-nav button { min-height: 34px; padding: 4px 10px; color: var(--wb-ink, #41464c); gap: 9px; border: none; }
       .workbench-active .side-nav .nav-icon { width: 17px; height: 17px; stroke-width: 1.5; }
       .workbench-active .side-nav button.active { background: transparent; box-shadow: none; font-weight: 500; }
-      .workbench-active .side-nav button:hover { background: #edf0f3; }
+      .workbench-active .side-nav button:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
       #appShell.workbench-active.wb-collapsed { grid-template-columns: 0px minmax(0,1fr); }
       .workbench-active.wb-collapsed .sidebar { transform: translateX(-100%); visibility: hidden; }
       .workbench-active.wb-collapsed #wbExpand { display: inline-grid; }
@@ -654,7 +666,8 @@
     .wb-column { width: min(100% - 56px,812px); margin-inline: auto; }
     #wbTranscript { padding: 28px 0 10px; display: grid; grid-template-columns: minmax(0,1fr); gap: 28px; font-size: 15px; color: #202327; }
     #wbTranscript:empty { display: none; }
-    #wbEarlier { display: block; margin: 18px auto 0; color: var(--ink-soft); padding: 7px 14px; font-size: 13px; }
+    #wbEarlier { display: block; margin: 18px auto 0; color: var(--wb-muted, #676767); padding: 7px 14px; font-size: 13px; }
+    #wbReading { margin: 28px auto; text-align: center; font-size: 14px; color: var(--wb-muted, #676767); animation: appear 160ms ease 240ms backwards; }
     .wb-entry { min-width: 0; overflow-wrap: anywhere; line-height: 1.68; }
     .wb-text { white-space: pre-wrap; margin: 0; }
     .wb-user { justify-self: end; max-width: 88%; background: #f2f3f5; padding: 10px 17px; border-radius: 20px; }
@@ -955,16 +968,20 @@
         <div class="wb-rail-top">
           <strong>乐读</strong>
           <button type="button" id="wbCollapse" class="wb-icon" aria-label="收起侧栏" title="收起侧栏"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></svg></button>
-          <button type="button" id="wbSearchButton" class="wb-icon" aria-expanded="false" aria-controls="wbSearchBox" aria-label="搜索聊天" title="搜索聊天"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg></button>
         </div>
-        <button type="button" id="wbNew"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M10 14l1-4 8-8 3 3-8 8-4 1Z"/></svg>新聊天</button>
-        <div class="wb-history-scroll" id="wbHistoryScroll">
+        <div class="wb-shortcuts">
+          <button type="button" id="wbNew"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M10 14l1-4 8-8 3 3-8 8-4 1Z"/></svg>新聊天</button>
+          <button type="button" id="wbSearchButton" aria-expanded="false" aria-controls="wbSearchBox" aria-label="搜索聊天" aria-keyshortcuts="Control+k Meta+k"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>搜索聊天<kbd aria-hidden="true">Ctrl K</kbd></button>
           <div id="wbSearchBox" hidden>
-            <input id="wbSearch" type="search" aria-label="搜索聊天" placeholder="搜索聊天" maxlength="100" autocomplete="off">
-            <button type="button" id="wbCloseSearch" aria-label="关闭搜索" title="关闭搜索"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+            <input id="wbSearch" type="search" aria-label="搜索聊天和项目" placeholder="搜索聊天、文件名或项目" aria-controls="wbThreads" maxlength="100" autocomplete="off" enterkeyhint="search">
+            <button type="button" id="wbCloseSearch" aria-label="关闭搜索">取消</button>
           </div>
+        </div>
+        <div class="wb-history-scroll" id="wbHistoryScroll">
           <div id="wbGroups">
-            <h3 class="wb-section-label">置顶</h3>
+            <h3 class="wb-section-label" id="wbProcessingTitle" hidden>进行中</h3>
+            <div id="wbProcessing"></div>
+            <h3 class="wb-section-label" id="wbPinnedTitle" hidden>置顶</h3>
             <div id="wbPinned"></div>
             <div class="wb-section-label">
               <h3>项目</h3>
@@ -976,7 +993,7 @@
             <h3 id="wbRecentTitle">最近</h3>
             <button type="button" id="wbRefresh" class="wb-icon" aria-label="刷新聊天列表" title="刷新聊天列表"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-.4 5M20 4v6h-6"/></svg></button>
           </div>
-          <div id="wbThreads"></div>
+          <div id="wbThreads" aria-label="最近聊天"></div>
           <button type="button" id="wbMore" hidden>加载更多聊天</button>
           <p id="wbListNote" role="status"></p>
         </div>
@@ -1392,13 +1409,14 @@
 
       <section id="workbenchView" aria-labelledby="wbTitle" data-empty hidden>
         <header class="wb-header">
-          <button type="button" id="wbDrawerButton" class="wb-icon" aria-haspopup="dialog" aria-controls="wbDrawer" aria-label="对话历史"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+          <button type="button" id="wbDrawerButton" class="wb-icon" aria-haspopup="dialog" aria-expanded="false" aria-controls="wbDrawer" aria-label="对话历史"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
           <button type="button" class="wb-icon" id="wbExpand" aria-label="展开侧栏" title="展开侧栏"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></svg></button>
           <h2 class="wb-title"><button type="button" id="wbTitle" aria-haspopup="dialog">新聊天</button></h2>
           <span id="wbDemo" hidden>本地模拟</span>
           <button type="button" class="wb-icon" id="wbMobileNew" aria-label="新聊天" title="新聊天"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 14l1-4 8-8 3 3-8 8-4 1Z"/></svg></button>
         </header>
         <div id="wbStream" class="wb-stream" tabindex="0" aria-label="对话内容" role="region">
+          <p id="wbReading" role="status" hidden>正在读取聊天…</p>
           <button type="button" id="wbEarlier" hidden>查看更早的消息</button>
           <div id="wbTranscript" class="wb-column" role="log" aria-label="消息"></div>
         </div>
@@ -4030,29 +4048,47 @@
     }
 
     function organizeWorkbenchPage(owner, page, more) {
-      // A project or pinned conversation may be older than the latest page.
+      // A project, pinned or still processing chat may predate the latest page.
       // Keep its presence in the rail independent of the pagination cursor.
       const recent = { threads: owner.threads.filter(item => owner.recentIds.has(item.id)), nextHistory: owner.nextHistory };
       mergeWorkbenchHistory(recent, page, more);
       owner.nextHistory = recent.nextHistory;
       owner.recentIds = new Set(recent.threads.map(thread => thread.id));
       if (page.projects) owner.projects = page.projects;
-      const extras = more ? owner.threads.filter(t => t.pinned || t.project_id) : [...page.pinned, ...page.grouped];
+      const extras = more ? owner.threads.filter(t => t.pinned || t.project_id || t.status === 'processing')
+        : [...page.pinned, ...page.grouped, ...(page.processing || [])];
       const all = new Map(recent.threads.map(t => [t.id, t]));
       for (const thread of extras) if (!more || !all.has(thread.id)) all.set(thread.id, thread);
       owner.threads = [...all.values()];
     }
 
     function workbenchSections(owner) {
-      const pinned = [], recent = [], projects = new Map(owner.projects.map(p => [p.id, []]));
+      const pinned = [], recent = [], processing = [], projects = new Map(owner.projects.map(p => [p.id, []]));
       for (const item of owner.threads) {
+        if (item.status === 'processing') processing.push(item);
         if (item.pinned) pinned.push(item);
-        if (item.project_id) projects.get(item.project_id)?.push(item);
-        else if (!item.pinned && owner.recentIds.has(item.id)) recent.push(item);
+        if (projects.has(item.project_id)) projects.get(item.project_id).push(item);
+        else if (!item.pinned && item.status !== 'processing' && (owner.recentIds.has(item.id) || item.id === owner.id)) recent.push(item);
       }
       const pinnedProjects = owner.projects.filter(project => project.pinned);
       const otherProjects = owner.projects.filter(project => !project.pinned);
-      return { pinned, recent, projects, pinnedProjects, otherProjects };
+      return { pinned, recent, processing, projects, pinnedProjects, otherProjects };
+    }
+
+    function workbenchDates(threads, now = new Date()) {
+      // Calendar days in the same local time zone as formatDate, including DST changes.
+      const day = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+      const today = day(now);
+      const groups = new Map();
+      for (const thread of [...threads].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))) {
+        const time = new Date(thread.updated_at);
+        const age = (today - day(time)) / 86400000;
+        const label = age === 0 ? '今天' : age === 1 ? '昨天' : age > 1 && age <= 7 ? '过去 7 天'
+          : age > 7 && age <= 30 ? '过去 30 天' : age > 30 ? time.getFullYear() + ' 年 ' + (time.getMonth() + 1) + ' 月' : '其他日期';
+        if (!groups.has(label)) groups.set(label, []);
+        groups.get(label).push(thread);
+      }
+      return groups;
     }
 
     function workbenchDraftProject(owner, projectId) {
@@ -4132,9 +4168,10 @@
         el('ApplyEdit').disabled = el('CancelEdit').disabled = false;
         el('EditName').value = el('Search').value = '';
         el('SearchBox').hidden = el('Account').hidden = true;
+        el('SearchButton').hidden = false;
         renderQuota(null);
         el('SearchButton').setAttribute('aria-expanded', 'false');
-        for (const id of ['Pinned','Projects','MenuItems','EditError','MoveTo','Name','Avatar']) el(id).replaceChildren();
+        for (const id of ['Processing','Pinned','Projects','MenuItems','EditError','MoveTo','Name','Avatar']) el(id).replaceChildren();
         document.body.classList.remove('wb-checking');
         state?.controller.abort();
         state = null;
@@ -4160,7 +4197,7 @@
           userId, controller: new AbortController(), status: null, id: '', detail: null,
           initialized: false, checking: false, receiptIndex: 0, deletedFiles: new Set(),
           projectId: '', projectDrafts: new Map(), projects: [], folded: new Set(), recentIds: new Set(),
-          query: '', matches: { threads: [] },
+          query: '', matches: { threads: [] }, finished: new Set(), positions: new Map(),
           threads: [], drafts: new Map(), listRevision: 0, detailRevision: 0, pollRevision: 0
         };
       }
@@ -4756,6 +4793,7 @@
         path.setAttribute('d', {
           folder: 'M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18',
           open: 'M3 17V6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2M3 19l3-8h16l-3 9H5a2 2 0 0 1-2-2v-1Z',
+          files: 'M8 6V4a1 1 0 0 1 1-1h7l4 4v10a1 1 0 0 1-1 1h-2M4 7h8l4 4v10H4ZM11 7v5h5',
           more: 'M5 12h.1M12 12h.1M19 12h.1', add: 'M5 12h14M12 5v14'
         }[kind]);
         if (kind === 'more') path.setAttribute('stroke-width', '3');
@@ -4767,23 +4805,35 @@
         const button = railButton('', event => handler(event.currentTarget), 'wb-icon wb-rail-action');
         button.title = label;
         button.setAttribute('aria-label', label);
-        if (kind === 'more') button.setAttribute('aria-haspopup', 'dialog');
+        if (kind !== 'add') button.setAttribute('aria-haspopup', 'dialog');
         button.append(railIcon(kind));
         return button;
       }
 
+      const railDate = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' });
       function threadRow(thread) {
         const row = node('div', '', 'wb-rail-row');
         const button = railButton('', () => select(thread.id), 'wb-thread');
         button.dataset.id = thread.id;
-        button.title = thread.title;
-        button.append(node('span', thread.title));
+        const date = thread.updated_at && railDate.format(new Date(thread.updated_at));
+        const label = node('span', thread.title);
+        if (state.query) {
+          const project = state.projects.find(p => p.id === thread.project_id);
+          label.append(node('small', [project?.name, date].filter(Boolean).join(' · ')));
+        }
+        button.append(label);
         if (thread.id === state.id) button.setAttribute('aria-current', 'true');
+        const status = { processing: '正在处理', failed: '处理失败', completed: '已完成' }[thread.status];
+        button.title = [thread.title, status, date].filter(Boolean).join(' · ');
         if (thread.status === 'processing') {
           button.setAttribute('data-processing', '');
           button.setAttribute('aria-label', thread.title + '，正在处理');
+        } else if (thread.status === 'failed' || state.finished.has(thread.request_id)) {
+          button.append(node('small', status, thread.status === 'failed' ? 'wb-failed' : ''));
         }
-        row.append(button, railAction('聊天选项 · ' + thread.title, 'more', anchor => threadMenu(anchor, thread)));
+        row.append(button);
+        if (state.query) row.append(railAction('文件与版本 · ' + thread.title, 'files', () => openLibrary('thread', thread.id, thread.title)));
+        row.append(railAction('聊天选项 · ' + thread.title, 'more', anchor => threadMenu(anchor, thread)));
         return row;
       }
 
@@ -4795,17 +4845,19 @@
         const children = node('div', '', 'wb-project-items');
         tree.append(children);
         function setOpen(open) {
-          toggle.setAttribute('aria-expanded', String(open));
+          if (items.length) toggle.setAttribute('aria-expanded', String(open));
           toggle.replaceChildren(railIcon(open && items.length ? 'open' : 'folder'), node('span', project.name));
+          if (!open && items.length) toggle.append(node('small', String(items.length)));
           tree.inert = !open;
           if (open && !children.childElementCount) children.append(...items.map(threadRow));
         }
         const toggle = railButton('', () => {
+          if (!items.length) return select('', true, project.id);
           if (tree.inert) state.folded.delete(project.id);
           else state.folded.add(project.id);
           setOpen(!state.folded.has(project.id));
         });
-        toggle.title = project.name;
+        toggle.title = items.length ? project.name + ' · ' + items.length + ' 个聊天' : '在“' + project.name + '”中新建聊天';
         toggle.dataset.id = project.id;
         setOpen(!state.folded.has(project.id));
         row.append(toggle, railAction('在“' + project.name + '”中新建聊天', 'add', () => select('', true, project.id)),
@@ -4826,18 +4878,42 @@
         const active = document.activeElement;
         const restore = scroll.contains(active) && active.dataset.id;
         const sections = workbenchSections(state);
+        for (const button of [el('DrawerButton'), el('Expand')]) {
+          if (sections.processing.length) button.dataset.count = sections.processing.length;
+          else delete button.dataset.count;
+        }
         const searching = Boolean(state.query);
         const list = searching ? state.matches.threads : sections.recent;
         el('Groups').hidden = searching;
-        el('RecentTitle').textContent = searching ? '搜索结果' : '最近';
         const folder = project => projectRow(project, sections.projects.get(project.id));
-        el('Pinned').replaceChildren(...sections.pinnedProjects.map(folder), ...sections.pinned.map(threadRow));
-        if (!el('Pinned').childElementCount) el('Pinned').append(node('p','暂无置顶项目或聊天','wb-rail-empty'));
-        el('Projects').replaceChildren(...sections.otherProjects.map(folder));
-        el('Threads').replaceChildren(...list.map(threadRow));
-        if (restore) [...scroll.querySelectorAll('[data-id]')].find(item => item.dataset.id === restore)?.focus({ preventScroll: true });
+        const results = document.createDocumentFragment();
+        let title = '最近';
+        if (searching) {
+          title = '搜索结果';
+          const query = state.query.toLowerCase();
+          const projects = state.projects.filter(p => p.name.toLowerCase().includes(query));
+          results.append(...projects.map(folder));
+          if (projects.length && list.length) results.append(node('h3', '聊天', 'wb-section-label'));
+          results.append(...list.map(threadRow));
+        } else {
+          el('ProcessingTitle').hidden = !sections.processing.length;
+          el('ProcessingTitle').textContent = '进行中 · ' + sections.processing.length;
+          el('Processing').replaceChildren(...sections.processing.map(threadRow));
+          el('Pinned').replaceChildren(...sections.pinnedProjects.map(folder), ...sections.pinned.map(threadRow));
+          el('PinnedTitle').hidden = !el('Pinned').childElementCount;
+          el('Projects').replaceChildren(...sections.otherProjects.map(folder));
+          for (const [date, threads] of workbenchDates(list)) {
+            if (results.childElementCount) results.append(node('h3', date, 'wb-section-label'));
+            else title = date;
+            results.append(...threads.map(threadRow));
+          }
+        }
+        el('RecentTitle').textContent = title;
+        el('Threads').replaceChildren(results);
+        if (restore) [...scroll.querySelectorAll('[data-id]')].find(item => item.dataset.id === restore && item.offsetWidth)?.focus({ preventScroll: true });
         el('More').hidden = !(searching ? state.matches.nextHistory : state.nextHistory);
-        el('ListNote').textContent = list.length || !el('More').hidden ? '' : searching ? '未找到相关聊天' : '暂无最近聊天';
+        el('ListNote').textContent = el('Threads').childElementCount || !el('More').hidden ? ''
+          : searching ? '未找到相关聊天或项目' : '暂无最近聊天';
       }
 
       function newChatTitle() {
@@ -4845,7 +4921,7 @@
         return project ? project.name + ' · 新聊天' : '新聊天';
       }
 
-      async function loadHistory(more = false) {
+      async function loadHistory(more = false, openFirst = false) {
         const owner = state;
         const revision = ++owner.listRevision;
         const params = new URLSearchParams();
@@ -4855,15 +4931,22 @@
         try {
           const page = await request('threads' + (params.toString() ? '?' + params : ''));
           if (owner !== state || revision !== owner.listRevision) return;
-          const firstNew = el('Threads').childElementCount;
+          const oldIds = more && new Set((owner.query ? owner.matches.threads : owner.threads).map(t => t.id));
           if (owner.query) mergeWorkbenchHistory(owner.matches, page, more);
           else {
             organizeWorkbenchPage(owner, page, more);
-            if (owner.projectId && !owner.projects.some(p => p.id === owner.projectId)) owner.projectId = '';
+            // A search can open a conversation older than the pages loaded so far.
+            const current = owner.detail?.thread;
+            if (current && !owner.threads.some(t => t.id === current.id)) owner.threads.push({ ...current });
+            if (page.projects) owner.projectsLoaded = true;
+            if (owner.projectId && !owner.projects.some(p => p.id === owner.projectId)) select('', false, '', '', true);
             if (!owner.id) el('Title').textContent = newChatTitle();
           }
           renderHistory();
-          if (more) el('Threads').children[firstNew]?.querySelector('button')?.focus();
+          if (openFirst && document.activeElement === el('Search')) el('Threads').querySelector('button[data-id]')?.click();
+          if (more && (document.activeElement === el('More') || document.activeElement === document.body)) {
+            [...el('Threads').querySelectorAll('.wb-thread')].find(b => !oldIds.has(b.dataset.id))?.focus();
+          }
         } catch {
           if (owner === state && revision === owner.listRevision) el('ListNote').textContent = '读取失败，请刷新聊天列表。';
         } finally {
@@ -4873,19 +4956,24 @@
 
       function searchChats(open) {
         if (!state) return;
+        const scroll = el('HistoryScroll');
+        if (open && el('SearchBox').hidden) state.beforeSearch = scroll.scrollTop;
         el('SearchBox').hidden = !open;
+        el('SearchButton').hidden = open;
         el('SearchButton').setAttribute('aria-expanded', String(open));
         if (open) {
-          el('HistoryScroll').scrollTop = 0;
+          scroll.scrollTop = 0;
           el('Search').focus();
+          el('Search').select();
         } else {
           clearTimeout(state.searchTimer);
           state.query = el('Search').value = '';
           state.matches = { threads: [] };
           state.listRevision++;
           renderHistory();
-          loadHistory();
-          el('SearchButton').focus();
+          scroll.scrollTop = state.beforeSearch;
+          el('SearchButton').focus({ preventScroll: true });
+          return loadHistory();
         }
       }
 
@@ -4907,8 +4995,11 @@
 
       function threadMenu(anchor, thread) {
         const current = thread.id === state.id;
+        const project = state.projects.find(p => p.id === thread.project_id);
         const actions = [
           ['文件与版本', () => openLibrary('thread',thread.id,thread.title)],
+          ...(project ? [['项目说明与文件', () => openLibrary('project',project.id,project.name)],
+            ['在项目中新建聊天', () => select('', true, project.id)]] : []),
           [thread.pinned ? '取消置顶' : '置顶', () => saveSidebar('threads/' + thread.id, { pinned: !thread.pinned })],
           ['移动到项目', () => editItem('move', thread)],
           ['重命名', () => editItem('thread', thread)]
@@ -4927,7 +5018,8 @@
         target.disabled = target.hidden = !move;
         name.value = item?.name || item?.title || '';
         if (move) {
-          target.replaceChildren(new Option('移出项目', ''), ...state.projects.map(p => new Option(p.name, p.id)), new Option('新建项目…', 'new'));
+          target.replaceChildren(...(item.project_id ? [new Option('移出项目', '')] : []),
+            ...state.projects.map(p => new Option(p.name, p.id)), new Option('新建项目…', 'new'));
           target.value = item.project_id || (state.projects[0]?.id ?? 'new');
           target.onchange = () => {
             name.hidden = name.disabled = target.value !== 'new';
@@ -4982,12 +5074,12 @@
             }
           }
           if (editing) el('Edit').close();
-          if (owner.query && (data.project_id || result.project)) searchChats(false);
+          if (owner.query && ('project_id' in data || result.project)) await searchChats(false);
           else await loadHistory();
-          if (state === owner && result.project && 'pinned' in data &&
+          if (state === owner && (result.project || thread) && !owner.query &&
               (document.activeElement === document.body || historyPanel.contains(document.activeElement))) {
-            const target = [...historyPanel.querySelectorAll('.wb-project-row [data-id]')]
-              .find(button => button.dataset.id === result.project.id);
+            const target = [...historyPanel.querySelectorAll('[data-id]')]
+              .find(button => button.dataset.id === (result.project || thread).id && !button.closest('[inert]'));
             target?.focus({ preventScroll: true });
             target?.scrollIntoView({ block: 'nearest' });
           }
@@ -5580,7 +5672,36 @@
         return entry;
       }
 
-      function renderDetail(mode, arrival = '', previous) {
+      // Store only a message ID and viewport offset. The transcript itself is
+      // always fetched again with the current account's credentials.
+      function positionFor(id, value) {
+        const key = 'wb-position-' + state.userId + '-' + id;
+        if (value !== undefined) state.positions.set(id, value);
+        try {
+          if (value === null) sessionStorage.removeItem(key);
+          else if (value) sessionStorage.setItem(key, JSON.stringify(value));
+          else if (!state.positions.has(id)) state.positions.set(id, JSON.parse(sessionStorage.getItem(key)));
+        } catch {}
+        return state.positions.get(id);
+      }
+
+      function readingPosition() {
+        if (!state?.detail || !stream.clientHeight || !transcript.childElementCount) return;
+        const top = stream.scrollTop;
+        if (stream.scrollHeight - stream.clientHeight - top < 16) return { bottom: true };
+        const entries = transcript.children;
+        const messages = state.detail.messages;
+        let index = 0;
+        while (index + 1 < messages.length && entries[index + 1].offsetTop <= top) index++;
+        return { message: messages[index].id, offset: top - entries[index].offsetTop };
+      }
+
+      function rememberPosition() {
+        const position = readingPosition();
+        if (position) positionFor(state.id, position);
+      }
+
+      function renderDetail(mode, arrival = '', previous, position) {
         const { thread, messages, next_cursor } = state.detail;
         const active = liveReply?.id === thread.id && liveReply.requestId === thread.request_id;
         const finished = active && thread.status !== 'processing';
@@ -5676,10 +5797,14 @@
         if (mode === 'earlier') {
           stream.scrollTop = oldTop + stream.scrollHeight - oldHeight;
           if (!next_cursor) stream.focus({ preventScroll: true });
-        } else if (mode === 'open' || atBottom) {
+        } else if (position || mode === 'open' || atBottom) {
           // A new long answer should start at its first line. Keep following
           // late image loads only while the reader stays at that position.
-          const follow = () => { stream.scrollTop = anchor ? anchor.offsetTop - 18 : stream.scrollHeight; };
+          const saved = position?.message && transcript.children[messages.findIndex(m => m.id === position.message)];
+          const follow = () => {
+            stream.scrollTop = saved ? saved.offsetTop + position.offset
+              : anchor && !position?.bottom ? anchor.offsetTop - 18 : stream.scrollHeight;
+          };
           follow();
           let bottom = stream.scrollTop;
           const target = replaceLast ? entries[0] : transcript;
@@ -5704,7 +5829,8 @@
           if (actions) reveal(actions, 4, 75);
         }
         const recent = state.threads.find(item => item.id === thread.id);
-        if (recent && (recent.status !== thread.status || recent.request_id !== thread.request_id)) {
+        if (recent && (recent.status !== thread.status || recent.request_id !== thread.request_id ||
+            recent.project_id !== thread.project_id || recent.title !== thread.title || recent.pinned !== thread.pinned)) {
           Object.assign(recent, thread);
           renderHistory();
         }
@@ -5714,20 +5840,35 @@
       async function loadDetail(mode = 'refresh') {
         const owner = state;
         if (!owner.id || owner.posting || owner.deleting || (mode !== 'open' && owner.loading)) return;
+        const id = owner.id;
         const revision = ++owner.detailRevision;
-        const current = () => state === owner && owner.detailRevision === revision;
+        const current = () => state === owner && owner.id === id && owner.detailRevision === revision;
         const earlier = mode === 'earlier';
-        const suffix = earlier ? '?cursor=' + encodeURIComponent(owner.detail.next_cursor) : '';
+        const position = !owner.detail && !owner.sentId && positionFor(id);
+        const controller = owner.detailLoad = new AbortController();
+        const fetchPage = async cursor => {
+          const suffix = cursor ? '?cursor=' + encodeURIComponent(cursor) : '';
+          const page = await request('threads/' + encodeURIComponent(id) + suffix, { signal: controller.signal });
+          if (page.thread.id !== id) throw new Error('聊天不匹配');
+          return page;
+        };
         owner.loading = true;
+        el('Reading').hidden = Boolean(owner.detail || transcript.childElementCount);
         el('Earlier').disabled = true;
         try {
-          const page = await request('threads/' + encodeURIComponent(owner.id) + suffix);
+          const page = await fetchPage(earlier && owner.detail.next_cursor);
           if (!current()) return;
           if (el('Notice').textContent === '暂时无法读取对话，请重新打开。') notice();
           if (mode === 'refresh' && page.thread.status === owner.detail?.thread.status &&
               page.thread.updated_at === owner.detail.thread.updated_at) return;
           const previous = owner.detail;
-          const detail = mergeWorkbenchMessages(previous, page, earlier, owner.deletedFiles);
+          let detail = mergeWorkbenchMessages(previous, page, earlier, owner.deletedFiles);
+          // Only pull earlier pages when the saved message predates this page.
+          while (position?.message && detail.next_cursor && !detail.messages.some(m => m.id === position.message)) {
+            const older = await fetchPage(detail.next_cursor);
+            if (!current()) return;
+            detail = mergeWorkbenchMessages(detail, older, true, owner.deletedFiles);
+          }
           const arrival = visible() && !owner.checking && workbenchArrival(owner.detail, detail, mode, owner.sentId);
           owner.detail = detail;
           try {
@@ -5736,17 +5877,25 @@
             else if (sessionStorage.getItem(key) === owner.id) sessionStorage.removeItem(key);
           } catch {}
           owner.sentId = '';
-          renderDetail(mode, arrival, previous);
+          el('Reading').hidden = true;
+          renderDetail(mode, arrival, previous, position);
+          if (!owner.threads.some(t => t.id === id)) {
+            owner.threads.push({ ...detail.thread });
+            renderHistory();
+          }
         } catch (error) {
           if (!current()) return;
           if (error.status === 404) {
             owner.drafts.delete(owner.id);
-            select('');
+            select('', false, '', '', true);
+            positionFor(id, null);
             loadHistory();
             notice('这段对话已删除。');
           } else notice('暂时无法读取对话，请重新打开。');
         } finally {
           if (current()) {
+            el('Reading').hidden = true;
+            owner.detailLoad = null;
             owner.loading = false;
             el('Earlier').disabled = false;
             if (owner.sentId) updateControls();
@@ -5754,22 +5903,52 @@
         }
       }
 
-      function select(id, focus = true, projectId = '', sentId = '') {
+      function restoreRoute(route) {
+        if (!state?.initialized || route?.user !== state.userId) return;
+        // A send or deletion must finish against its original conversation.
+        if (state.posting || state.deleting) {
+          state.pendingRoute = route;
+          return;
+        }
+        state.pendingRoute = null;
+        for (const dialog of [el('SidebarMenu'), el('Edit'), confirmDialog, viewer, library, imagePreviewDialog]) {
+          if (dialog.open) dialog.close();
+        }
+        const valid = id => /^[\da-f-]{36}$/i.test(id);
+        const id = valid(route.thread) ? route.thread : '';
+        select(id, false, !id && valid(route.project) ? route.project : '', '', true);
+      }
+
+      function select(id, focus = true, projectId = '', sentId = '', replace = false) {
         if (!state || state.posting || state.deleting) return;
+        if (state.projectsLoaded && projectId && !state.projects.some(p => p.id === projectId)) projectId = '';
+        const changed = id !== state.id || projectId !== state.projectId;
+        const selected = state.matches.threads.find(t => t.id === id) || state.threads.find(t => t.id === id);
+        if (!el('SearchBox').hidden) searchChats(false);
+        drawer.close();
+        if (selected?.project_id) state.folded.delete(selected.project_id);
+        if (!changed && !sentId && state.detail) {
+          renderHistory();
+          if (focus) el('Title').focus({ preventScroll: true });
+          return;
+        }
+        if (changed) rememberPosition();
+        if (sentId) positionFor(id, null);
+        if (selected) state.finished.delete(selected.request_id);
+        state.detailLoad?.abort();
         const moving = Boolean(id) !== Boolean(state.id) && visible() && !state.checking && !reducedMotion.matches;
         const top = moving ? form.getBoundingClientRect().top : null;
         const followUp = Boolean(sentId && id === state.id);
         releaseLiveReply();
         stopReading();
         closePopups();
-        const selected = state.matches.threads.find(t => t.id === id) || state.threads.find(t => t.id === id);
-        if (!el('SearchBox').hidden) searchChats(false);
-        drawer.close();
         workbenchDraftProject(state, id ? '' : projectId);
         if (projectId) state.folded.delete(projectId);
         state.detailRevision++;
         state.id = id;
-        history.replaceState(id ? { workbench: { user: state.userId, thread: id } } : null, '');
+        const route = { user: state.userId, thread: id, project: state.projectId };
+        const method = replace || !changed ? 'replaceState' : 'pushState';
+        if (!state.pendingRoute) history[method]({ ...history.state, workbench: route }, '');
         state.sentId = sentId;
         state.loading = false;
         state.detail = null;
@@ -5778,6 +5957,7 @@
         el('Title').textContent = id ? selected?.title || '聊天' : newChatTitle();
         el('Title').title = '';
         el('Earlier').hidden = true;
+        el('Reading').hidden = true;
         // Keep history in place until the confirmed follow-up is available.
         // Its old actions must not operate on a detail that is still loading.
         transcript.inert = followUp;
@@ -5854,6 +6034,7 @@
             owner.transfer = null;
             syncComposer();
             updateControls();
+            if (owner.pendingRoute) restoreRoute(owner.pendingRoute);
           }
         }
       }
@@ -5897,10 +6078,10 @@
             owner.deleting = false;
             if (project) {
               owner.projects = owner.projects.filter(item => item.id !== id);
-              owner.projectDrafts.delete(id);
               owner.folded.delete(id);
-              if (owner.projectId === id) owner.projectId = '';
-              for (const item of owner.threads) if (item.project_id === id) item.project_id = null;
+              if (owner.projectId === id) select('', false, '', '', true);
+              owner.projectDrafts.delete(id);
+              for (const item of [...owner.threads, ...owner.matches.threads]) if (item.project_id === id) item.project_id = null;
               if (owner.detail?.thread.project_id === id) owner.detail.thread.project_id = null;
               renderHistory();
               loadHistory();
@@ -5914,8 +6095,9 @@
               owner.drafts.delete(id);
               owner.threads = owner.threads.filter(thread => thread.id !== id);
               owner.matches.threads = owner.matches.threads.filter(thread => thread.id !== id);
-              if (selected === id) select('');
+              if (selected === id) select('', true, '', '', true);
               else renderHistory();
+              positionFor(id, null);
               loadHistory();
             }
             notice();
@@ -5926,6 +6108,8 @@
             updateControls();
             if (selected && selected === id) loadDetail('open');
             else loadHistory();
+          } finally {
+            if (state === owner && owner.pendingRoute) restoreRoute(owner.pendingRoute);
           }
         };
         confirmDialog.showModal();
@@ -5946,8 +6130,16 @@
         }
         const recent = state.threads.find(thread => thread.id === id);
         if (recent?.request_id !== request_id) return;
-        if (result) recent.status = result.status;
-        else state.threads = state.threads.filter(thread => thread !== recent);
+        if (result) {
+          recent.status = result.status;
+          state.recentIds.add(id);
+          if (result.status === 'completed') state.finished.add(request_id);
+          const match = state.matches.threads.find(t => t.request_id === request_id);
+          if (match) match.status = result.status;
+        } else {
+          state.threads = state.threads.filter(thread => thread !== recent);
+          state.matches.threads = state.matches.threads.filter(t => t.request_id !== request_id);
+        }
         renderHistory();
       }
 
@@ -5999,6 +6191,7 @@
       }
 
       function display(active) {
+        if (!active) rememberPosition();
         view.hidden = historyPanel.hidden = !active;
         appShell.classList.toggle('workbench-active', active);
         setSidebar();
@@ -6021,9 +6214,10 @@
           let pending;
           try { pending = sessionStorage.getItem('wb-active-' + state.userId); } catch {}
           const previous = history.state?.workbench;
-          const resume = previous?.user === state.userId && /^[\da-f-]{36}$/i.test(previous?.thread) &&
-            performance.getEntriesByType('navigation')[0]?.type === 'reload';
-          select(resume ? previous.thread : /^[\da-f-]{36}$/i.test(pending) ? pending : '', false);
+          const resume = previous?.user === state.userId &&
+            ['reload','back_forward'].includes(performance.getEntriesByType('navigation')[0]?.type);
+          if (resume) restoreRoute(previous);
+          else select(/^[\da-f-]{36}$/i.test(pending) ? pending : '', false, '', '', true);
         }
         updateControls();
         resizeInput();
@@ -6038,13 +6232,52 @@
         setSidebar(false, true);
         el('Collapse').focus();
       });
+      function openDrawer() {
+        if (drawer.open) return;
+        if (historyPanel.parentElement !== drawer) drawer.append(historyPanel);
+        drawer.inert = false;
+        drawer.showModal();
+        el('DrawerButton').setAttribute('aria-expanded', 'true');
+        loadHistory();
+      }
+      if (/Mac|iPhone|iPad/.test(navigator.platform)) el('SearchButton').querySelector('kbd').textContent = '⌘ K';
+      document.addEventListener('keydown', event => {
+        if (!visible() || state.checking || event.isComposing || event.altKey || event.shiftKey ||
+            !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k' ||
+            document.querySelector('dialog[open]:not(#wbDrawer)')) return;
+        event.preventDefault();
+        if (mobile.matches) openDrawer();
+        else setSidebar(false);
+        searchChats(true);
+      });
       el('SearchButton').addEventListener('click', () => searchChats(el('SearchBox').hidden));
       el('CloseSearch').addEventListener('click', () => searchChats(false));
-      el('Search').addEventListener('keydown', event => {
+      historyPanel.addEventListener('keydown', event => {
+        if (el('SearchBox').hidden || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
         if (event.key === 'Escape') {
           event.preventDefault();
           searchChats(false);
+          return;
         }
+        const search = el('Search');
+        if (!['ArrowDown','ArrowUp','Enter'].includes(event.key)) return;
+        const items = [...el('HistoryScroll').querySelectorAll('button[data-id]')].filter(b => b.offsetWidth && !b.closest('[inert]'));
+        const i = items.indexOf(event.target);
+        if (event.target !== search && i < 0) return;
+        if (event.key === 'Enter') {
+          if (event.target === search && state.query) {
+            event.preventDefault();
+            if (items.length) items[0].click();
+            else {
+              clearTimeout(state.searchTimer);
+              loadHistory(false, true);
+            }
+          }
+          return;
+        }
+        event.preventDefault();
+        if (event.key === 'ArrowDown') (items[i + 1] || search).focus();
+        else (i < 0 ? items.at(-1) : items[i - 1] || search)?.focus();
       });
       el('Search').addEventListener('input', () => {
         const query = el('Search').value.trim();
@@ -6053,6 +6286,7 @@
         clearTimeout(state.searchTimer);
         state.query = query;
         state.matches = { threads: [] };
+        el('HistoryScroll').scrollTop = 0;
         renderHistory();
         if (query) el('ListNote').textContent = '正在搜索…';
         state.searchTimer = setTimeout(() => loadHistory(), 200);
@@ -6093,21 +6327,22 @@
       });
       el('Title').addEventListener('click', event => {
         const active = state.detail?.thread || state.threads.find(item => item.id === state.id);
+        const project = state.projects.find(p => p.id === state.projectId);
         if (active) threadMenu(event.currentTarget, active);
         else openMenu(event.currentTarget, [
+          ...(project ? [['项目说明与文件', () => openLibrary('project',project.id,project.name)]] : []),
           ['新聊天', () => select('')],
           ['新建项目', () => editItem('project')],
           ...state.projects.map(p => ['在“' + p.name + '”中新建聊天', () => select('', true, p.id)])
         ]);
       });
-      el('DrawerButton').addEventListener('click', () => {
-        drawer.append(historyPanel);
-        drawer.inert = false;
-        drawer.showModal();
-        loadHistory();
+      el('DrawerButton').addEventListener('click', openDrawer);
+      drawer.addEventListener('click', event => {
+        if (event.target === drawer && event.clientX > drawer.getBoundingClientRect().right) drawer.close();
       });
       drawer.addEventListener('close', () => {
         drawer.inert = !drawer.open;
+        el('DrawerButton').setAttribute('aria-expanded', String(drawer.open));
         quotaBox.open = false;
       });
       mobile.addEventListener('change', () => {
@@ -6175,8 +6410,13 @@
       });
       el('Form').addEventListener('submit', event => { event.preventDefault(); send(); });
       // Keep drafts in memory but conceal them until the Cookie owner is rechecked.
+      window.addEventListener('pagehide', rememberPosition);
+      window.addEventListener('popstate', event => {
+        if (!view.hidden) restoreRoute(event.state?.workbench);
+      });
       document.addEventListener('visibilitychange', () => {
         if (state?.initialized && document.hidden) {
+          rememberPosition();
           finishTyping?.();
           liveReply?.watch.pause();
           stopReading();
