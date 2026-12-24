@@ -2,14 +2,14 @@
 
 ## 正式环境
 
-2026-12-24 [正式站](https://ledu-school-archive.pages.dev/) Pages `99fe1f67` 和处理器均为 `558c856`。沿用 D1 的 25 项迁移和 17 条有效教师额度。回退基线为 Pages `2a34b461` 和处理器 `ff7b6fa`。[验收和限制](artifacts/workbench-host/report.md)。
+2026-12-24 [正式站](https://ledu-school-archive.pages.dev/) Pages `d00f48d6` 与处理器均为 `ba51179`。D1 共 29 项迁移，切换时保留 18 条有效单独额度。上一版为 Pages `99fe1f67`、处理器 `558c856`。回退时保留数据和迁移，旧版不支持分支续聊。[验收记录](artifacts/workbench-host/report.md)。
 
 ## 运行
 
 遵守[硬性规则](AGENTS.md)。当前 Windows 用户需有 Conda base、pywin32、PyMuPDF、Pillow、defusedxml 和已登录的官方 Codex。网页核验账号归属，处理器凭独立密钥按租约领取 D1 任务并交付到 R2。勿在桌面续写工作台线程或记录凭据、手机号。
 
 ```powershell
-Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\558c856"
+Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\ba51179"
 .\automation\start-workbench.ps1 -Status
 ```
 
