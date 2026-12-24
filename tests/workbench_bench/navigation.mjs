@@ -74,7 +74,12 @@ async function serve(page, env, user, beforeReply) {
 }
 
 for (const [width,height] of [[1440,900],[390,844]]) test('navigation at ' + width, {timeout:60000}, async t => {
-  const { sql, env, first, second, pending, slow } = await setup(t);
+  const { sql, env, first, second, pending, slow, seed } = await setup(t);
+  const markArchived = sql.prepare(`UPDATE workbench_threads SET archived=1,
+    read_seq=(SELECT MAX(seq) FROM workbench_jobs WHERE thread_id=workbench_threads.id) WHERE id=?`);
+  const oldestArchive = seed('归档记录 1', 1);
+  markArchived.run(oldestArchive.chat);
+  for (let i = 2; i <= 31; i++) markArchived.run(seed('归档记录 ' + i, i).chat);
   const mobile = width < 850;
   const browser = await chromium.launch({channel:'chrome',headless:true});
   t.after(() => browser.close());
@@ -105,11 +110,26 @@ for (const [width,height] of [[1440,900],[390,844]]) test('navigation at ' + wid
   assert.equal(await loc('#wbDrawerButton').getAttribute('data-count'),'1');
   assert.equal(await loc('#wbProcessing .wb-thread').count(),1);
   assert.equal(await loc('#wbProcessing .wb-thread').textContent(),'处理中的旧聊天');
+  const archive = loc('#wbProjects #wbArchive');
+  assert.deepEqual(await loc('#wbProjects .wb-project-row > button:first-child span').allTextContents(), ['阅读小组', '已归档']);
+  assert.equal(await archive.getAttribute('aria-expanded'),'false');
   assert.equal(await recent.textContent(),'最近');
   assert.equal(await recent.getAttribute('aria-expanded'),'false');
   assert.ok(await chat(first).isHidden());
   assert.ok(await loc('#wbMore').isHidden());
   await page.screenshot({path:join(dir,'rail-' + width + '.png'),animations:'disabled'});
+  await archive.click();
+  await loc('#wbArchiveMore').waitFor();
+  assert.equal(await loc('#wbArchiveThreads .wb-thread').count(),30);
+  assert.ok(await loc('#wbUserProjects').isVisible());
+  assert.ok(await recent.isVisible());
+  await loc('#wbArchiveMore').click();
+  await chat(oldestArchive).waitFor();
+  assert.equal(await loc('#wbArchiveThreads .wb-thread').count(),31);
+  assert.equal(await loc('#wbThreads .wb-thread').filter({hasText:'归档记录'}).count(),0);
+  await archive.click();
+  assert.equal(await archive.getAttribute('aria-expanded'),'false');
+  assert.equal(await recent.getAttribute('aria-expanded'),'false');
   if (mobile) await recent.click();
   else await recent.press('Enter');
   assert.equal(await recent.getAttribute('aria-expanded'),'true');
@@ -216,8 +236,12 @@ for (const [width,height] of [[1440,900],[390,844]]) test('navigation at ' + wid
   await loc('#wbDrafts').getByText('资料清单.txt').waitFor();
   await open();
   await recent.click();
+  await archive.click();
+  await loc('#wbArchiveMore').waitFor();
   await loc('#wbMore').click();
   await loc('#wbThreads').getByText('往期聊天 35',{exact:true}).waitFor();
+  assert.equal(await loc('#wbArchiveThreads .wb-thread').count(),30);
+  await archive.click();
   sql.prepare("UPDATE workbench_jobs SET status='completed',reply='已交付',updated_ms=? WHERE id=?").run(Date.now(), pending.job);
   await loc('#wbProcessingTitle').waitFor({state:'hidden'});
   assert.equal(await loc('#wbDrawerButton').getAttribute('data-count'),null);
@@ -329,8 +353,12 @@ test('same account in Chrome and mobile Edge, plus an independent teacher', {tim
   await b.click('#wbDrawerButton');
   await row(b,source).waitFor({state:'hidden'});
   await b.click('#wbArchive');
+  await b.locator('#wbArchiveThreads .wb-thread[data-id="' + source.chat + '"]').waitFor();
+  assert.ok(await row(b,second).isVisible());
+  assert.ok(await row(b,first).isVisible());
+  await b.screenshot({path:join(dir,'archive-project-390.png')});
   await b.fill('#wbSearch','资料清单');
-  await row(b,source).waitFor();
+  await b.locator('#wbThreads .wb-thread[data-id="' + source.chat + '"]').waitFor();
   await b.screenshot({path:join(dir,'archive-390.png')});
   await other.click('#wbArchive');
   await other.getByText('暂无归档聊天',{exact:true}).waitFor();

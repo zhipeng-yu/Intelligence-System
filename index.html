@@ -549,7 +549,6 @@
     .wb-shortcuts { display: grid; grid-template-columns: minmax(0,1fr); margin-right: 8px; }
     .wb-shortcuts > button, .wb-rail-row > button:first-child { min-height: 36px; gap: 9px; padding: 4px 10px; text-align: left; }
     .wb-history #wbNew { font-weight: 500; }
-    #wbArchive[aria-pressed=true] { background: var(--wb-hover); font-weight: 500; }
     #wbHistory .wb-unread { color: var(--wb-ink); font-weight: 500; }
     #wbHistory .wb-unread::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: #3693ec; }
     #wbSearchButton kbd { margin-left: auto; color: var(--wb-muted, #676767); font: inherit; font-size: 12px; }
@@ -585,10 +584,10 @@
     #wbSearchBox { display: flex; gap: 2px; align-items: center; }
     #wbSearch { min-width: 0; min-height: 36px; font-size: 14px; padding: 6px 9px; border-color: var(--wb-line, #e5e5e5); color: inherit; background: var(--wb-surface, #fff); }
     #wbCloseSearch { flex: none; padding: 7px 4px; font-size: 13px; }
-    #wbMore, #wbListNote { font-size: 13px; color: var(--wb-muted, #676767); }
-    #wbListNote { margin: 4px 10px; }
-    #wbMore { width: 100%; padding: 8px 10px; text-align: left; }
-    #wbListNote:empty, #wbDrawerButton, #wbMobileNew, #wbExpand { display: none; }
+    #wbMore, #wbArchiveMore, #wbListNote, #wbArchiveNote { font-size: 13px; color: var(--wb-muted, #676767); }
+    #wbListNote, #wbArchiveNote { margin: 4px 10px; }
+    #wbMore, #wbArchiveMore { width: 100%; padding: 8px 10px; text-align: left; }
+    #wbListNote:empty, #wbArchiveNote:empty, #wbDrawerButton, #wbMobileNew, #wbExpand { display: none; }
     :is(#wbDrawerButton,#wbExpand)[data-count] { position: relative; }
     :is(#wbDrawerButton,#wbExpand)[data-count]::after {
       content: attr(data-count); position: absolute; right: 0; top: 1px; min-width: 15px; padding: 0 3px;
@@ -1192,7 +1191,6 @@
             <input id="wbSearch" type="search" aria-label="搜索聊天和项目" placeholder="搜索聊天、文件名或项目" aria-controls="wbThreads" maxlength="100" autocomplete="off" enterkeyhint="search">
             <button type="button" id="wbCloseSearch" aria-label="关闭搜索">取消</button>
           </div>
-          <button type="button" id="wbArchive" aria-pressed="false" aria-controls="wbHistoryScroll" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></svg>已归档</button>
         </div>
         <div class="wb-history-scroll" id="wbHistoryScroll">
           <div id="wbGroups">
@@ -1204,7 +1202,21 @@
               <h3>项目</h3>
               <button type="button" class="wb-icon" id="wbCreateProject" aria-label="新建项目" title="新建项目"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg></button>
             </div>
-            <div id="wbProjects"></div>
+            <div id="wbProjects">
+              <div id="wbUserProjects"></div>
+              <div id="wbArchiveProject" hidden>
+                <div class="wb-rail-row wb-project-row">
+                  <button type="button" id="wbArchive" aria-expanded="false" aria-controls="wbArchiveTree">已归档</button>
+                </div>
+                <div id="wbArchiveTree" class="wb-project-tree" inert>
+                  <div class="wb-project-items">
+                    <div id="wbArchiveThreads" aria-labelledby="wbArchive"></div>
+                    <button type="button" id="wbArchiveMore" hidden>加载更多归档聊天</button>
+                    <p id="wbArchiveNote" role="status"></p>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
           <div class="wb-section-label" id="wbRecentHeader">
             <h3 id="wbRecentTitle"><button type="button" id="wbRecentToggle" aria-expanded="false" aria-controls="wbHistoryList">最近<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></h3>
@@ -4733,7 +4745,7 @@
         el('ApplyEdit').disabled = el('CancelEdit').disabled = false;
         el('EditName').value = el('Search').value = '';
         el('SearchBox').hidden = el('Account').hidden = true;
-        el('Archive').hidden = el('Updates').hidden = el('ProjectSwitch').hidden = true;
+        el('ArchiveProject').hidden = el('Updates').hidden = el('ProjectSwitch').hidden = true;
         el('Updates').querySelector('span').textContent = el('ProjectSwitch').querySelector('span').textContent = '';
         el('Updates').title = el('ProjectSwitch').title = '';
         el('Updates').removeAttribute('aria-label');
@@ -4744,7 +4756,7 @@
         el('RecentToggle').setAttribute('aria-expanded', 'false');
         el('HistoryList').hidden = el('ResultsTitle').hidden = true;
         el('RecentTitle').hidden = false;
-        for (const id of ['Processing','Pinned','Projects','MenuItems','EditError','MoveTo','Name','Avatar']) el(id).replaceChildren();
+        for (const id of ['Processing','Pinned','UserProjects','ArchiveThreads','ArchiveNote','MenuItems','EditError','MoveTo','Name','Avatar']) el(id).replaceChildren();
         document.body.classList.remove('wb-checking');
         state?.controller.abort();
         state = null;
@@ -6281,7 +6293,7 @@
         button.dataset.id = thread.id;
         const date = thread.updated_at && railDate.format(new Date(thread.updated_at));
         const label = node('span', thread.title);
-        if (state.query || state.archive) {
+        if (state.query || thread.archived) {
           const project = state.projects.find(p => p.id === thread.project_id);
           label.append(node('small', [thread.archived && !state.archive && '已归档',project?.name, date].filter(Boolean).join(' · ')));
         }
@@ -6349,9 +6361,12 @@
         button.querySelector('span').textContent = project?.name || '';
         button.title = project ? '切换项目聊天 · ' + project.name : '';
         button.setAttribute('aria-label', button.title);
-        el('Archive').hidden = !state.navigation;
-        el('Archive').setAttribute('aria-pressed', String(state.archive));
+        el('ArchiveProject').hidden = !state.navigation;
+        el('Archive').setAttribute('aria-expanded', String(state.archive));
+        el('Archive').replaceChildren(railIcon(state.archive ? 'open' : 'folder'), node('span', '已归档'));
+        el('ArchiveTree').inert = !state.archive;
         el('Search').placeholder = state.archive ? '搜索已归档聊天或文件名' : '搜索聊天、文件名或项目';
+        el('Search').setAttribute('aria-label', state.archive ? '搜索已归档聊天或文件名' : '搜索聊天和项目');
         const unread = state.unread.filter(t => t.id !== state.id);
         const updates = el('Updates');
         const text = unread.length === 1 ? unread[0].title + (unread[0].status === 'failed' ? ' · 处理失败' : ' · 已完成') : '任务新回执';
@@ -6390,7 +6405,7 @@
           if (sections.processing.length) button.dataset.count = sections.processing.length;
           else delete button.dataset.count;
         }
-        const searching = Boolean(state.query || state.archive);
+        const searching = Boolean(state.query);
         const list = searching ? state.matches.threads : sections.recent;
         el('Groups').hidden = searching;
         el('RecentTitle').hidden = searching;
@@ -6400,7 +6415,7 @@
         const folder = project => projectRow(project, sections.projects.get(project.id));
         const results = document.createDocumentFragment();
         if (searching) {
-          el('ResultsTitle').textContent = state.archive ? (state.query ? '归档搜索结果' : '归档聊天') : '搜索结果';
+          el('ResultsTitle').textContent = state.archive ? '归档搜索结果' : '搜索结果';
           const query = state.query.toLowerCase();
           const projects = state.archive ? [] : state.projects.filter(p => p.name.toLowerCase().includes(query));
           results.append(...projects.map(folder));
@@ -6411,14 +6426,18 @@
           el('Processing').replaceChildren(...sections.processing.map(threadRow));
           el('Pinned').replaceChildren(...sections.pinnedProjects.map(folder), ...sections.pinned.map(threadRow));
           el('PinnedTitle').hidden = !el('Pinned').childElementCount;
-          el('Projects').replaceChildren(...sections.otherProjects.map(folder));
+          el('UserProjects').replaceChildren(...sections.otherProjects.map(folder));
         }
+        const archiveOpen = state.archive && !searching;
+        el('ArchiveThreads').replaceChildren(...(archiveOpen ? state.matches.threads.map(threadRow) : []));
+        el('ArchiveMore').hidden = !archiveOpen || !state.matches.nextHistory;
+        el('ArchiveNote').textContent = archiveOpen && !state.matches.threads.length ? '暂无归档聊天' : '';
         results.append(...list.map(threadRow));
         el('Threads').replaceChildren(results);
         if (restore) [...scroll.querySelectorAll('[data-id]')].find(item => item.dataset.id === restore && item.offsetWidth)?.focus({ preventScroll: true });
         el('More').hidden = !(searching ? state.matches.nextHistory : state.nextHistory);
         el('ListNote').textContent = el('Threads').childElementCount || !el('More').hidden ? ''
-          : state.archive ? (state.query ? '未找到相关归档聊天' : '暂无归档聊天')
+          : searching && state.archive ? '未找到相关归档聊天'
           : searching ? '未找到相关聊天或项目' : '暂无最近聊天';
       }
 
@@ -6427,23 +6446,27 @@
         return project ? project.name + ' · 新聊天' : '新聊天';
       }
 
-      async function loadHistory(more = false, openFirst = false) {
+      async function loadHistory(moreButton = null, openFirst = false) {
         const owner = state;
         const revision = ++owner.listRevision;
-        const filtered = Boolean(owner.query || owner.archive);
+        const more = Boolean(moreButton);
+        // The archive folder and recent chats can both be open, each with its own cursor.
+        const inlineArchive = owner.archive && !owner.query && moreButton !== el('More');
+        const filtered = Boolean(owner.query || inlineArchive);
+        const threads = el(inlineArchive ? 'ArchiveThreads' : 'Threads');
         const version = owner.status?.navigation_version;
         const currentId = owner.id;
         owner.listBusy = true;
         const params = new URLSearchParams();
         if (owner.query) params.set('search', owner.query);
-        if (owner.archive) params.set('archived', '1');
+        if (filtered && owner.archive) params.set('archived', '1');
         if (more) params.set('cursor', filtered ? owner.matches.nextHistory : owner.nextHistory);
         const basePath = 'threads' + (currentId ? '?current=' + encodeURIComponent(currentId) : '');
-        el('More').disabled = true;
+        el('More').disabled = el('ArchiveMore').disabled = true;
         try {
           const [page, basePage] = await Promise.all([
             request(params.size ? 'threads?' + params : basePath),
-            filtered && !more && (owner.historyDirty || !owner.projectsLoaded || owner.listVersion !== version)
+            filtered && !more && (owner.historyDirty || !owner.projectsLoaded || owner.listVersion !== version || (inlineArchive && owner.saving))
               ? request(basePath) : null
           ]);
           if (owner !== state || revision !== owner.listRevision) return;
@@ -6484,18 +6507,18 @@
             if (!owner.id) el('Title').textContent = newChatTitle();
           }
           renderHistory();
-          if (openFirst && document.activeElement === el('Search')) el('Threads').querySelector('button[data-id]')?.click();
-          if (more && (document.activeElement === el('More') || document.activeElement === document.body)) {
-            [...el('Threads').querySelectorAll('.wb-thread')].find(b => !oldIds.has(b.dataset.id))?.focus();
+          if (openFirst && document.activeElement === el('Search')) threads.querySelector('button[data-id]')?.click();
+          if (more && (document.activeElement === moreButton || document.activeElement === document.body)) {
+            [...threads.querySelectorAll('.wb-thread')].find(b => !oldIds.has(b.dataset.id))?.focus();
           }
         } catch {
-          if (owner === state && revision === owner.listRevision) el('ListNote').textContent = '读取失败，请刷新聊天列表。';
+          if (owner === state && revision === owner.listRevision) el(inlineArchive ? 'ArchiveNote' : 'ListNote').textContent = '读取失败，请刷新聊天列表。';
         } finally {
-          if (owner === state && revision === owner.listRevision) owner.listBusy = el('More').disabled = false;
+          if (owner === state && revision === owner.listRevision) owner.listBusy = el('More').disabled = el('ArchiveMore').disabled = false;
         }
       }
 
-      function searchChats(open) {
+      function searchChats(open, focusSearch = true) {
         if (!state) return;
         const scroll = el('HistoryScroll');
         if (open && el('SearchBox').hidden) state.beforeSearch = scroll.scrollTop;
@@ -6503,6 +6526,7 @@
         el('SearchButton').hidden = open;
         el('SearchButton').setAttribute('aria-expanded', String(open));
         if (open) {
+          if (!focusSearch) return;
           scroll.scrollTop = 0;
           el('Search').focus();
           el('Search').select();
@@ -6513,8 +6537,10 @@
           state.matches = { threads: [] };
           state.listRevision++;
           renderHistory();
-          scroll.scrollTop = state.beforeSearch;
-          el('SearchButton').focus({ preventScroll: true });
+          if (focusSearch) {
+            scroll.scrollTop = state.beforeSearch;
+            el('SearchButton').focus({ preventScroll: true });
+          }
           return loadHistory();
         }
       }
@@ -6640,7 +6666,7 @@
           if (state !== owner) return;
           const message = error.status ? error.message : '暂时无法确认修改，请刷新聊天列表后重试。';
           if (editing) el('EditError').textContent = message;
-          else el('ListNote').textContent = message;
+          else el(owner.archive && !owner.query ? 'ArchiveNote' : 'ListNote').textContent = message;
         } finally {
           if (state === owner) {
             owner.saving = false;
@@ -7752,7 +7778,7 @@
         const selected = state.matches.threads.find(t => t.id === id) || state.threads.find(t => t.id === id) || state.unread.find(t => t.id === id);
         if (!el('SearchBox').hidden && !(state.archive && selected?.archived)) searchChats(false);
         drawer.close();
-        if (selected?.project_id) state.folded.delete(selected.project_id);
+        if (selected?.project_id && !selected.archived) state.folded.delete(selected.project_id);
         if (!changed && !sentId && state.detail) {
           renderHistory();
           if (focus) el('Title').focus({ preventScroll: true });
@@ -8175,13 +8201,13 @@
       });
       el('SearchButton').addEventListener('click', () => searchChats(el('SearchBox').hidden));
       el('Archive').addEventListener('click', () => {
-        if (state.archive) return searchChats(false);
+        if (state.archive) return searchChats(false, false);
         clearTimeout(state.searchTimer);
         state.archive = true;
         state.matches = { threads: [] };
-        searchChats(true);
+        searchChats(true, false);
         renderHistory();
-        el('ListNote').textContent = '正在读取归档…';
+        el('ArchiveNote').textContent = '正在读取归档…';
         loadHistory();
       });
       el('Updates').addEventListener('click', event => {
@@ -8218,7 +8244,8 @@
         }
         const search = el('Search');
         if (!['ArrowDown','ArrowUp','Enter'].includes(event.key)) return;
-        const items = [...el('HistoryScroll').querySelectorAll('button[data-id]')].filter(b => b.offsetWidth && !b.closest('[inert]'));
+        const container = el(state.archive && !state.query ? 'ArchiveThreads' : 'HistoryScroll');
+        const items = [...container.querySelectorAll('button[data-id]')].filter(b => b.offsetWidth && !b.closest('[inert]'));
         const i = items.indexOf(event.target);
         if (event.target !== search && i < 0) return;
         if (event.key === 'Enter') {
@@ -8227,7 +8254,7 @@
             if (items.length) items[0].click();
             else {
               clearTimeout(state.searchTimer);
-              loadHistory(false, true);
+              loadHistory(null, true);
             }
           }
           return;
@@ -8329,7 +8356,9 @@
         event.currentTarget.setAttribute('aria-expanded', String(open));
         el('HistoryList').hidden = !open;
       });
-      el('More').addEventListener('click', () => loadHistory(true));
+      for (const button of [el('More'), el('ArchiveMore')]) {
+        button.addEventListener('click', () => loadHistory(button));
+      }
       el('Earlier').addEventListener('click', () => loadDetail('earlier'));
       el('Refresh').addEventListener('click', () => poll(true));
       el('Interrupt').addEventListener('click', () => sendSignal('stop'));
