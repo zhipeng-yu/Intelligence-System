@@ -18,7 +18,19 @@ test('the module notice stays out of the application grid before, during and aft
   assert.match(rule?.[1] ?? '', /position:\s*fixed\b/);
 });
 
-test('only the module owner preloads and opens restricted sections, even after switching accounts', async () => {
+test('login reuses the initial session response and refreshes it after sign-out', async () => {
+  const calls = [];
+  const showLogin = uiFunction('showLogin', {
+    appShell:{}, loginScreen:{}, phoneInput:{focus(){}}, setupLogin:key=>calls.push(key),
+    apiFetch:path=>{ calls.push(path); return {json:()=>({turnstile_site_key:'second'})}; }
+  });
+  await showLogin({authenticated:false,turnstile_site_key:'first'});
+  assert.deepEqual(calls,['first']);
+  await showLogin();
+  assert.deepEqual(calls,['first','/api/auth/me','second']);
+});
+
+test('only the owner preloads school data and opens restricted sections, network data waits for its tab', async () => {
   const shell = { hidden: true, classList: { toggle() {} } };
   const buttons = ['school', 'network', 'diagnosis', 'grading', 'workbench'].map(view => ({
     dataset: { view }, classList: { toggle() {} },
@@ -55,7 +67,7 @@ test('only the module owner preloads and opens restricted sections, even after s
   const activate = uiFunction('activateView', context);
   const enter = uiFunction('enterApp', context);
   await enter('site', { id: 'first', can_access_modules: true });
-  assert.deepEqual(loads, ['school', 'network', 'upload']);
+  assert.deepEqual(loads, ['school', 'upload']);
   for (const button of buttons.slice(0, 4)) assert.equal(activate(button), true);
   loads.length = 0;
   await enter('', { id: 'second', note: 'initial-admin', can_access_modules: false });

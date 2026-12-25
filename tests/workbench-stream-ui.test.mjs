@@ -460,6 +460,26 @@ test('live polls follow actual queue and tool events, slow down when idle and pr
   assert.doesNotMatch(article.textContent,/核对日期/);
 });
 
+test('only rendered events are acknowledged and text-only updates preserve the visible log', async () => {
+  const { calls, tick, transcript } = page();
+  const article = transcript.lastChild;
+  const activity = {plan:[],agents:[],steps:[{agent:0,title:'已执行',kind:'commentary',state:'update'}]};
+  calls[0].resolve({...packet(1,'一'),queued:false,activity,snapshot:'first'});
+  await flush();
+  tick(200);
+  assert.match(calls[1].path, /snapshot=first/);
+  calls[1].resolve({...packet(2,'一二'),queued:false,snapshot:'first'});
+  await flush();
+  assert.match(article.textContent,/已执行.*一二/);
+  tick(200);
+  assert.match(calls[2].path, /snapshot=first/);
+  calls[2].resolve({...packet(3,'一二三'),queued:false,activity:{plan:[],agents:[],steps:[]}});
+  await flush();
+  tick(200);
+  assert.doesNotMatch(calls[3].path, /snapshot=/);
+  assert.doesNotMatch(article.textContent,/已执行/);
+});
+
 test('live commentary updates in place, thinking requires a public event and the answer follows real snapshots', async () => {
   const { calls, tick, transcript } = page();
   const article = transcript.lastChild, stage = article.lastChild;

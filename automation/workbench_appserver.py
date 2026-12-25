@@ -421,6 +421,10 @@ class Rpc:
         turn_id = identifier(turn["turn"]["id"])
         final, public, draft = None, None, ""
         updates = {}
+        root = Path(env["cwd"])
+        # The worker can project the latest immutable draft at send time.
+        # Plain progress callbacks still receive only public strings.
+        buffered = getattr(progress, "buffered_answers", False) is True
         self.turn = tid, turn_id
         checkpoint()
         live[tid] = turn_id
@@ -508,12 +512,14 @@ class Rpc:
                 if main and self.activity and data["itemId"] in updates:
                     key = data["itemId"]
                     updates[key] += data["delta"]
-                    text = public_text(updates[key], Path(env["cwd"]), partial=True)
+                    text = public_text(updates[key], root, partial=True)
                     self.activity.event("commentary", dict(id=key, text=text, partial=True))
                 if main and public and data["itemId"] == public:
                     draft += data["delta"]
-                    if progress:
-                        progress(public_text(draft, Path(env["cwd"]), partial=True), "正在回答")
+                    if buffered:
+                        progress(draft, "正在回答", draft_root=root)
+                    elif progress:
+                        progress(public_text(draft, root, partial=True), "正在回答")
             elif method in ("item/started", "item/completed"):
                 item = data["item"]
                 kind, key = item["type"], item["id"]
@@ -538,7 +544,7 @@ class Rpc:
                             updates[key] = ""
                         else:
                             updates.pop(key, None)
-                            self.activity.event("commentary", dict(id=key, text=public_text(item["text"], Path(env["cwd"]))))
+                            self.activity.event("commentary", dict(id=key, text=public_text(item["text"], root)))
                     if not opening:
                         for index, q in enumerate(item.get("questions") or []):
                             self.question(key, index, q)

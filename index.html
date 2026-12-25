@@ -985,7 +985,7 @@
     #wbInput::placeholder { color: var(--wb-muted); }
     #wbInput:focus { outline: none; box-shadow: none; }
     .wb-tools { align-items: center; flex-wrap: wrap; gap: 6px; }
-    #wbForm #wbInput { order: -1; flex: 0 0 100%; padding: 5px 9px 8px; }
+    #wbForm #wbInput { order: -1; flex: 0 0 100%; padding: 5px 9px 8px; field-sizing: content; }
     #wbForm #wbOptions { margin-left: auto; max-width: calc(100% - 94px); }
     .wb-tools .wb-icon { height: 34px; width: 34px; }
     #wbAdd { color: var(--ink); }
@@ -3268,16 +3268,14 @@
       activateView(document.getElementById('workbenchNav'));
       if (!canAccessModules) return;
       const returnedSiteKey = await refreshData();
-      await refreshNetwork();
       setupUpload(returnedSiteKey || siteKey);
       if (isAdmin) await refreshAdminUsers();
     }
 
-    async function showLogin() {
+    async function showLogin(session) {
       appShell.hidden = true;
       loginScreen.hidden = false;
-      const response = await apiFetch('/api/auth/me');
-      const data = await response.json();
+      const data = session ?? await (await apiFetch('/api/auth/me')).json();
       await setupLogin(data.turnstile_site_key || '');
       phoneInput.focus();
     }
@@ -4563,7 +4561,7 @@
       const path = 'threads/' + encodeURIComponent(thread.id) + '/progress?request_id=' +
         encodeURIComponent(thread.request_id) + '&after=';
       let timer, pending, started, revision = 0, failures = 0, checked = 0, ended = false;
-      let asked, settled, queued, tokens, units, quiet = 0, quick = 0;
+      let asked, settled, queued, tokens, units, snapshot, quiet = 0, quick = 0;
       function pause() {
         clearTimeout(timer);
         timer = null;
@@ -4579,7 +4577,8 @@
         let delay = 750;
         try {
           const query = (events ? '&live=1' : '') + (asked ? '&asked=' + encodeURIComponent(asked) : '') +
-            (settled ? '&settled=' + encodeURIComponent(settled) : '');
+            (settled ? '&settled=' + encodeURIComponent(settled) : '') +
+            (snapshot ? '&snapshot=' + encodeURIComponent(snapshot) : '');
           const update = await request(path + revision + query, { signal: call.signal });
           if (pending !== call || !current()) return;
           if (update.request_id !== thread.request_id) throw new Error();
@@ -4604,6 +4603,7 @@
           }
           if (changed) {
             paint(update.text, stages.includes(update.stage) ? update.stage : stages[0], !checked);
+            if (update.activity) snapshot = update.snapshot;
             revision = update.revision;
           } else if (!revision && typeof update.queued === 'boolean' && queued !== update.queued) {
             paint('', update.queued ? '正在排队' : stages[0], !checked);
@@ -5320,14 +5320,7 @@
         send.title = running ? '追加要求或纠正方向' : '发送';
         send.setAttribute('aria-label', send.title);
         input.placeholder = running ? '追加要求或纠正方向…' : id ? '继续对话' : '有问题，尽管问';
-        const item = draft();
-        const note = item.restoring ? '正在恢复附件…' : item.missingFiles ? '附件未能恢复，请重新添加。'
-          : item.files.length && item.unsaved ? '浏览器未能保存附件，刷新后需重新添加。' : '';
-        el('DraftNote').hidden = !note;
-        el('DraftNote').querySelector('span').textContent = note;
-        el('DismissNote').hidden = Boolean(item.restoring);
-        send.disabled = running ? el('Interrupt').disabled || !input.value.trim() || !!item.files.length || !!item.restoring
-          : !workbenchCanSend(state, draft());
+        updateDraftControls(draft());
         form.setAttribute('aria-busy', String(Boolean(posting || (state.sentId && state.loading))));
         el('DeleteThread').hidden = !id;
         el('DeleteThread').disabled = Boolean(posting || deleting);
@@ -5343,7 +5336,23 @@
         }
       }
 
+      // A keystroke cannot change the history, model, lease or uploaded files.
+      function updateDraftControls(item) {
+        const note = item.restoring ? '正在恢复附件…' : item.missingFiles ? '附件未能恢复，请重新添加。'
+          : item.files.length && item.unsaved ? '浏览器未能保存附件，刷新后需重新添加。' : '';
+        const box = el('DraftNote');
+        if (note || !box.hidden) {
+          box.hidden = !note;
+          box.querySelector('span').textContent = note;
+          el('DismissNote').hidden = Boolean(item.restoring);
+        }
+        const running = liveReply && state.detail?.thread.status === 'processing';
+        el('Send').disabled = running ? el('Interrupt').disabled || !input.value.trim() || !!item.files.length || !!item.restoring
+          : !workbenchCanSend(state, item);
+      }
+
       function resizeInput() {
+        if ('fieldSizing' in input.style) return;
         input.style.height = 'auto';
         input.style.height = input.scrollHeight + 'px';
       }
@@ -5359,7 +5368,7 @@
         state.tab.write(state.id, state.projectId, item);
         notice();
         resizeInput();
-        updateControls();
+        updateDraftControls(item);
       }
 
       function clearDraftPreviews() {
@@ -7007,9 +7016,10 @@
         const span = node('span', '', display ? 'wb-equation' : 'wb-math');
         span.title = source;
         if (!globalThis.katex) {
-          // A restored chat can arrive before the local bundle finishes loading.
+          // Plain chats need no formula parser. Share the first in-flight import.
+          mathLibrary ??= import('/workbench-katex-0.19.1.min.js').catch(() => null);
           span.append(source);
-          mathLibrary?.then(() => {
+          mathLibrary.then(() => {
             if (span.isConnected && globalThis.katex) span.replaceWith(formula(source, display));
           });
           return span;
@@ -8007,8 +8017,12 @@
         if (stream.scrollHeight - stream.clientHeight - top < 16) return { bottom: true };
         const entries = transcript.children;
         const messages = state.detail.messages;
-        let index = 0;
-        while (index + 1 < messages.length && entries[index + 1].offsetTop <= top) index++;
+        let index = 0, end = messages.length;
+        while (index + 1 < end) {
+          const mid = Math.floor((index + end) / 2);
+          if (entries[mid].offsetTop <= top) index = mid;
+          else end = mid;
+        }
         return { message: messages[index].id, offset: top - entries[index].offsetTop, height: entries[index].offsetHeight || 1 };
       }
 
@@ -8724,7 +8738,6 @@
         }
         if (!state.initialized) {
           state.initialized = true;
-          mathLibrary ??= import('/workbench-katex-0.19.1.min.js').catch(() => null);
           let pending;
           try { pending = sessionStorage.getItem('wb-active-' + state.userId); } catch {}
           const previous = history.state?.workbench;
@@ -9250,7 +9263,12 @@
       if (!activateView(button)) return;
       const view = button.dataset.view;
       if (view === 'network') {
-        try { await refreshNetwork(); } catch (error) { showMessage(searchMessage, error.message, 'error'); }
+        const status = document.querySelector('#bindingStatus');
+        status.textContent = '正在读取绑定状态…';
+        try { await refreshNetwork(); } catch (error) {
+          status.textContent = '状态读取失败，请刷新状态';
+          showMessage(searchMessage, error.message, 'error');
+        }
       }
       if (view === 'diagnosis') {
         const message = document.querySelector('#diagnosisLoadMessage');
@@ -9277,7 +9295,7 @@
 
     apiFetch('/api/auth/me')
       .then(response => response.json())
-      .then(data => data.authenticated ? enterApp(data.turnstile_site_key || '', data.user) : showLogin())
+      .then(data => data.authenticated ? enterApp(data.turnstile_site_key || '', data.user) : showLogin(data))
       .catch(error => showMessage(appShell.hidden ? loginMessage : profileMessage, error.message || '无法连接资料库，请刷新页面重试。', 'error'));
   </script>
 </body>

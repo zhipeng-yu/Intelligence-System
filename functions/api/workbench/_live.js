@@ -69,8 +69,8 @@ export async function readSignals(db, rows) {
 
 // Keep common updates in one row. Oversized responses are split on Unicode
 // scalar boundaries. All parts commit in the same batch as the guarded swap.
-export function packActivity(db, id, raw, text = '') {
-  if (!raw || raw.length <= 48000 && text.length <= 60000) return {raw, text, writes:[]};
+export function packActivity(db, id, raw, text = '', frame = '') {
+  if (!raw || raw.length + frame.length <= 48000 && text.length <= 60000) return {raw, text, writes:[]};
   const events = raw.match(/[^]{1,60000}/gu);
   const draft = text.length > 60000 ? text.match(/[^]{1,60000}/gu) : [];
   const snapshot = crypto.randomUUID();
@@ -84,12 +84,21 @@ export function packActivity(db, id, raw, text = '') {
         WHERE j.id=?1 AND j.activity=?2`, id, marker, snapshot, start+i, JSON.stringify(series.slice(i,i+4))));
     }
   }
-  return {raw:marker, text:draft.length ? '' : text, writes};
+  // Only immutable event parts can outlive a draft revision. Negative
+  // (draft) parts must always be replaced together with their marker.
+  return {raw:marker, text:draft.length ? '' : text, writes, snapshot:draft.length ? undefined : snapshot};
 }
 
-export async function unpackActivity(db, row, live = false) {
+export async function unpackActivity(db, row, live = false, known) {
   if (!row.activity?.startsWith('{"snapshot":')) return;
   const {snapshot, parts, draft} = JSON.parse(row.activity);
+  if (live && !draft) {
+    row.snapshot = snapshot;
+    if (snapshot === known) {
+      row.activity = null;
+      return;
+    }
+  }
   const events = [], text = [];
   let cursor = live ? -draft : 0;
   while (cursor < parts) {

@@ -1,39 +1,39 @@
 # 乐读内部资料库运维交接
 
-## 正式环境
+2026-12-25 [正式站](https://ledu-school-archive.pages.dev/) Pages `e449d142`，网页、Functions、处理器 `46f000f`，D1 至 `0034`（31 项）。[历次验收](artifacts/workbench-host/report.md)
 
-2026-12-25 [正式站](https://ledu-school-archive.pages.dev/) Pages `e449d142`，网页、Functions、处理器 `46f000f`，D1 至 `0034`（31 项）。[历次验收及前版](artifacts/workbench-host/report.md)。
+[上线验收](artifacts/workbench-host/native-audit-20261225.md) · [本地优化与打包，未发布](artifacts/workbench-host/performance-604bb33.md)
 
-[本轮验收](artifacts/workbench-host/native-audit-20261225.md)。前版 `3d64df8` 保留。回退须保留 `0033`、`0034` 表和列及长回答、事件分段读取能力。
+保留前版 `3d64df8`。回退须保留 `0033`、`0034` 表列及长回答、事件分段读取能力。
 
 ## 运行
 
-遵守[硬性规则](AGENTS.md)。需 Windows 登录会话、Conda base、pywin32、PyMuPDF、Pillow、defusedxml 和已登录的官方 Codex。成品存 R2。勿在桌面续写工作台线程或记录凭据、手机号。
+遵守[硬性规则](AGENTS.md)。需 Windows 登录会话、Conda base、pywin32、PyMuPDF、Pillow、defusedxml 及已登录的官方 Codex。成品存 R2。勿在桌面续写工作台线程或记录凭据、手机号。
 
 ```powershell
 Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\46f000f"
 .\automation\start-workbench.ps1 -Status
 ```
 
-- 无参数启动，`-Install` 设置登录自启，均为 `NativeCurrentLogin`，可显式加 `-NativeCurrentLogin`，异常不回退。停机用 `-Stop`。升级 Codex 先验空线程、固定回包、Work 指引和交付上下文。
-- 心跳 5 秒，失联 20 秒停收。租约 90 秒，每 20 秒续租，75 秒未确认即停。静默 60 秒探测，再等 60 秒无响应则中断。追问占一席。卸载线程后 App Server 空闲复用 180 秒。
-- 追加用 `turn/steer`，停止用 `turn/interrupt`。回执不明查原聊天，勿重派。停止与原生中断匹配才续用原线程。分支按官方轮次定位。账号、聊天各有工作目录，每轮更新 `in`，停止及冷恢复可读 `in/000000.txt`。
+- 无参数启动，`-Install` 登录自启，均用 `NativeCurrentLogin`，可显式加 `-NativeCurrentLogin`，异常不回退。`-Stop` 停机。升级 Codex 先验空线程、固定回包、Work 指引和交付上下文。
+- 心跳 5 秒，失联 20 秒停收。租约 90 秒，每 20 秒续租，75 秒未确认即停。静默 60 秒探测，再等 60 秒无响应即中断。追问占一席。卸载线程后 App Server 空闲复用 180 秒。
+- 追加用 `turn/steer`，停止用 `turn/interrupt`。回执不明查原聊天，勿重派。停止与原生中断匹配才续用原线程。分支按官方轮次定位。按账号、聊天分工作目录，每轮更新 `in`，停止及冷恢复可读 `in/000000.txt`。
 - `activity` 记录公开事件、命令及输出，凭据脱敏，不传内部推理。浏览器快照用 `browser-preview.png`。模型与强度取自 `status.catalog`，失效须重选。
-- 心跳唤醒原版式预览队列，需本机 Word、Excel、PowerPoint。按版本缓存打印页，失败切内容模式。分支共享不可变原件，删完引用才清理。
+- 心跳唤醒原版式预览，需本机 Word、Excel、PowerPoint。按版本缓存打印页，失败切内容模式。分支共享不可变原件，删完引用才清理。
 
 ## 切换
 
-1. 确认排队、运行、待结算（`workbench_token_holds`）均为零。Pages 从核准提交提取 `.assetsignore` 列出的静态文件及路由，带 Functions，保留绑定。PDF.js 6.5.438 两个脚本和许可来自 npm `pdfjs-dist`。
-2. 仅更新网页无需停机。换处理器时趁心跳刚更新，条件确认三项清零并置 `workbench_service.ready=0`。复核暂停和三项清零，随即停机，心跳可能恢复接单。
-3. 停机后、启动前复核三项。有新任务先恢复原服务核对，勿自动重派。旧目录 `-Uninstall`，新目录安装并启动。核对唯一正式进程、自启、连续心跳、在线、非演示、8 路和 9 模型。保留旧版、数据和工作目录。
+1. 排队、运行、待结算（`workbench_token_holds`）均须为零。Pages 取核准提交的 Functions 及 `.assetsignore` 所列静态文件、路由，保留绑定。PDF.js 6.5.438 两个脚本和许可来自 npm `pdfjs-dist`。
+2. 仅改网页不停机。换处理器趁心跳刚更新，条件确认三项清零并置 `workbench_service.ready=0`。复核暂停和清零后立即停机，心跳可能恢复接单。
+3. 停机后、启动前复核三项。有新任务先恢复原服务核对，勿自动重派。旧目录 `-Uninstall`，新目录安装启动。核对唯一正式进程、自启、连续心跳、在线、非演示、8 路和 9 模型。保留旧版、数据和工作目录。
 
 ## 积分
 
 [九模型倍率](functions/api/workbench/_pricing.js)以 GPT-6.2 Sol 1× 为基准，取[标准费率](https://help.openai.com/en/articles/11481834-chatgpt-rate-card-for-enterprise-and-edu-credit-based-pricing)普通输入、缓存输入、输出相对基准的中位数。`weekly_tokens` 存整点，`point_rate` 和 `point_units` 用百分之一点。
 
-[每周额度](readme.md#每周额度)按提交时间分周。提交和领取查余额，不预扣。按官方各线程新增 Token 分模型计量，含子任务。进度与续租报累计值，按任务去重。失败、删聊和调额保留已报用量。并发可超额，回报不全须核对。
+[每周额度](readme.md#每周额度)按提交时间分周。提交和领取查余额，不预扣。按官方各线程新增 Token 分模型计量，含子任务。进度、续租报累计值，按任务去重。失败、删聊和调额保留已报用量。并发可超额，回报不全须核对。
 
 ## 待办
 
-- 网络资料工作器停机，每分钟任务禁用。上次扫码出现 461/471。人工确认官方网页版登录，再验两名用户独立扫码、核验和检索，通过后恢复定时任务。遇安全验证或拒绝立即停机，不复用旧共享会话。
-- 教学诊断与辅助批改用火山方舟。诊断因果判断和验证标准需教师复核。正式站登录后的批改识图待验证，作业和点评不得入库。
+- 网络资料工作器及每分钟任务已停。扫码报 461/471。人工确认官方网页版登录，再验两人独立扫码、核验和检索，通过后恢复定时任务。遇安全验证或拒绝立即停机，不复用旧共享会话。
+- 教学诊断与辅助批改用火山方舟。教师复核诊断因果和验证标准。正式站登录后批改识图待验，作业和点评不得入库。

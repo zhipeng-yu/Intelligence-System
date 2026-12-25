@@ -661,6 +661,8 @@ class Lease:
 class Progress:
     """One latest public snapshot per lease, never a queue of text fragments."""
 
+    buffered_answers = True
+
     def __init__(self, site, lease):
         self.site, self.lease = site, lease
         self.activity = lease.activity
@@ -674,12 +676,12 @@ class Progress:
         except RuntimeError:
             self.closed.set()
 
-    def __call__(self, text, stage):
+    def __call__(self, text, stage, *, draft_root=None):
         if not isinstance(text, str) or not isinstance(stage, str) or stage not in STAGES:
             return
         with self.lock:
             if not self.closed.is_set():
-                self.snapshot = (text, stage)
+                self.snapshot = (text, stage, draft_root)
                 self.changed.set()
 
     def close(self):
@@ -692,6 +694,7 @@ class Progress:
 
     def _send(self):
         sent, revision, next_at = None, 0, 0
+        confirmed = None
         last_usage = failures = 0
         while self.changed.wait():
             if self.closed.wait(max(0, next_at - time.monotonic())) or self.lease.cancelled():
@@ -699,7 +702,10 @@ class Progress:
             with self.lock:
                 self.changed.clear()
                 snapshot = self.snapshot
-            text, stage = snapshot or ("", "正在处理")
+            text, stage, draft_root = snapshot or ("", "正在处理", None)
+            if draft_root is not None:
+                from .workbench_appserver import public_text
+                text = public_text(text, draft_root, partial=True)
             text = text.replace("\x00", "�")
             usage = self.lease.usage.snapshot()
             activity = self.activity.snapshot() if self.activity else None
@@ -724,17 +730,33 @@ class Progress:
                 if usage["tokens"] > last_usage:
                     payload["usage"] = usage
                 started = time.monotonic()
-                if activity:
+                # Only reuse the event set acknowledged for this lease. A
+                # changed frame or a draft needing parts requires a full swap.
+                reuse = (confirmed and sent and sent[2:] == (activity, frame)
+                         and len(text) <= 60000 and len(text.encode("utf-16-le")) <= 120000)
+                if reuse:
+                    payload["snapshot"] = confirmed
+                elif activity:
                     payload["activity"] = activity
                     if frame:
                         payload["frame"] = frame
                 reply = self.site.post("live-progress" if activity else "progress", payload)
+                if reuse and reply.get("resync"):
+                    confirmed = sent = None
+                    self.changed.set()
+                    continue
+                confirmed = reply.get("snapshot") if isinstance(reply, dict) else None
                 if isinstance(reply, dict) and self.lease.points:
                     self.lease.usage.budget(reply.get("point_budget"), started)
                 last_usage = usage["tokens"]
                 sent = text, stage, activity, frame
                 failures = 0
-            except Rejected:
+            except Rejected as exc:
+                if exc.status == 400 and "snapshot" in payload:
+                    # An older Pages release may be serving this request.
+                    confirmed = sent = None
+                    self.changed.set()
+                    continue
                 return
             except Exception:
                 # A quiet tool may produce no further events after an outage.

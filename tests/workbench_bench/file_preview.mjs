@@ -3,11 +3,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
-import { fixture } from '../network-fixture.mjs';
+import { fixture, migrateWorkbench } from '../network-fixture.mjs';
 import { onRequest } from '../../functions/api/workbench/[[path]].js';
 
 const dir = resolve(process.argv[2]);
@@ -66,10 +66,7 @@ with zipfile.ZipFile('pack.zip','w') as z: z.writestr('list.txt','18,24')
 
 const origin = 'http://127.0.0.1:8940', api = origin+'/api/workbench/';
 const {db,env} = await fixture({after(){}},false,false);
-const migrations = new URL('../../migrations/',import.meta.url);
-for (const file of readdirSync(migrations).sort().filter(f=>f.includes('_workbench'))) {
-  db.sql.exec(readFileSync(new URL(file,migrations),'utf8'));
-}
+migrateWorkbench(db.sql);
 const storage = new Map();
 env.WORKBENCH_DEMO = '1';
 env.WORKBENCH_WORKER_KEY = crypto.randomUUID();

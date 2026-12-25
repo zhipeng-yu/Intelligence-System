@@ -12,7 +12,7 @@ import { onRequestGet as documents } from '../functions/api/documents/index.js';
 import { onRequest as workbench } from '../functions/api/workbench/[[path]].js';
 import { onRequestGet as listUsers, onRequestPost as addUser } from '../functions/api/admin/users/index.js';
 import { onRequestPatch as editUser } from '../functions/api/admin/users/[id].js';
-import { fixture } from './network-fixture.mjs';
+import { fixture, migrateWorkbench } from './network-fixture.mjs';
 import { onRequestGet as profile } from '../functions/api/profile/index.js';
 import { onRequestGet as bindingGet, onRequestPost as bindingPost } from '../functions/api/network/binding.js';
 import { onRequestGet as accounts, onRequestPost as add } from '../functions/api/network/accounts/index.js';
@@ -47,27 +47,7 @@ if (arkMode) {
   }
 }
 const { env, call, db } = await fixture({ after() {} }, false, false);
-db.sql.exec(readFileSync(new URL('../migrations/0011_workbench.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0012_workbench_uploads.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0013_workbench_organization.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0014_workbench_models.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0015_workbench_progress.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0016_workbench_parallel_chats.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0017_workbench_four_chats.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0018_workbench_eight_chats.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0019_workbench_options.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0020_workbench_token_quota.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0021_workbench_fixed_quotas.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0022_workbench_weekly_limits.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0024_workbench_questions.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0026_workbench_points.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0027_workbench_live.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0028_workbench_branch.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0029_workbench_navigation.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0030_workbench_office.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0032_workbench_file_heads.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0033_workbench_native_delivery.sql', import.meta.url), 'utf8'));
-db.sql.exec(readFileSync(new URL('../migrations/0034_workbench_event_parts.sql', import.meta.url), 'utf8'));
+migrateWorkbench(db.sql);
 if (workbenchDemo && process.argv.includes('--quota-partial')) {
   db.sql.exec(`INSERT INTO workbench_token_weeks(user_id,week,used,point_units,incomplete)
     VALUES('u0',(unixepoch()-316800)/604800,2500000,250000012,1)`);

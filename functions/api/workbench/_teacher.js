@@ -227,16 +227,15 @@ async function progress(db, userId, threadId, url) {
     CASE WHEN p.revision>?4 THEN p.text END AS text
     ${live ? `,CASE WHEN p.revision>?4 THEN j.activity END AS activity,
       CASE WHEN p.revision>?4 THEN p.frame END AS frame,h.tokens,h.point_units,
-      CASE WHEN ?6 IS NOT NULL AND ?6=(SELECT nonce FROM workbench_signals WHERE job_id=j.id ORDER BY rowid DESC LIMIT 1)
-        THEN NULL ELSE 1 END AS signals` : ''}
-    ${questions ? ',q.question_id,q.blocking,' + (live ? 'CASE WHEN q.question_id=?7 THEN NULL ELSE q.questions END AS questions' : 'q.questions') : ''}
+      (SELECT nonce FROM workbench_signals WHERE job_id=j.id ORDER BY rowid DESC LIMIT 1) AS last_signal` : ''}
+    ${questions ? ',q.question_id,q.blocking,' + (live ? 'CASE WHEN q.question_id=?6 THEN NULL ELSE q.questions END AS questions' : 'q.questions') : ''}
     FROM workbench_jobs j LEFT JOIN workbench_progress p ON p.job_id=j.id AND j.status='running'
     AND j.lease_until>?5
     ${live ? 'LEFT JOIN workbench_token_holds h ON h.job_id=j.id' : ''}
     ${questions ? `LEFT JOIN workbench_questions q ON q.job_id=j.id AND j.status='running'
       AND j.lease_until>?5 AND q.questions IS NOT NULL AND q.answers IS NULL` : ''}
     ${match} ${questions ? 'ORDER BY q.blocking DESC,q.rowid LIMIT 1' : ''}`, ...keys, Number(after), now,
-    ...(live ? [settled, ...(questions ? [asked] : [])] : []));
+    ...(live && questions ? [asked] : []));
   let row;
   try {
     row = await snapshot(true).catch(error => {
@@ -253,12 +252,13 @@ async function progress(db, userId, threadId, url) {
     row = await one(db, 'SELECT j.status FROM workbench_jobs j' + match, ...keys);
   }
   if (!row) return missing();
-  if (live && row.signals != null) await readSignals(db, [row]);
-  if (row.activity) await unpackActivity(db, row, true);
+  if (live && row.last_signal === null) row.signals = [];
+  else if (live && row.last_signal && row.last_signal !== settled) await readSignals(db, [row]);
+  if (row.activity) await unpackActivity(db, row, true, Number(after) ? url.searchParams.get('snapshot') : null);
   return json({ request_id: requestId, status: publicStatus(row.status), revision: row.revision ?? 0,
     ...(live && { queued: row.status === 'queued', tokens: row.tokens, units: row.point_units,
       ...(row.signals != null && { signals: row.signals }),
-      ...(row.activity && { activity: JSON.parse(row.activity), frame: row.frame }) }),
+      snapshot: row.snapshot, ...(row.activity && { activity: JSON.parse(row.activity), frame: row.frame }) }),
     ...(row.question_id && { question: { id: row.question_id, blocking: !!row.blocking,
       ...(row.questions && { questions: JSON.parse(row.questions) }) } }),
     ...(row.text != null && { text: row.text, stage: row.stage }) });

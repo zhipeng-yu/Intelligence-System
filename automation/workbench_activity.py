@@ -104,9 +104,11 @@ class Activity:
         self.waiting = False
         self.last_delta = 0
         self.command_buffers = {}
+        self.pending_lines = set()
         self.has_questions = False
         self.tool_buffers = {}
         self.revision = 0
+        self._cached = None
         self.thinking = set()
         self.input_images = {}
         self.secrets = tuple(v for v in (getattr(site, "key", None), (job or {}).get("lease"))
@@ -134,9 +136,10 @@ class Activity:
         if command:
             row["command"] = command
         if row["state"] == "inProgress":
-            self.command_buffers.setdefault(key, "")
+            self.command_buffers.setdefault(key, [])
         else:
-            streamed = self.command_buffers.pop(key, "")
+            self.pending_lines.discard((0, key))
+            streamed = "".join(self.command_buffers.pop(key, ()))
             output = item.get("aggregatedOutput") or streamed
             if streamed and output != streamed and len(streamed) > len(output):
                 output = streamed
@@ -155,12 +158,10 @@ class Activity:
                 return
             # Accumulate before redacting. Only publish complete lines while a
             # command is running, so a packet boundary cannot reveal a secret.
-            buffer += delta
-            self.command_buffers[key] = buffer
+            buffer.append(delta)
             if "\n" not in delta:
                 return
-            complete = buffer.rpartition("\n")[0].removesuffix("\r")
-            row["output"] = public_terminal(complete, self.root, self.secrets)
+            self.pending_lines.add((0, key))
             self.last_delta = time.monotonic()
         self.notify()
 
@@ -174,12 +175,9 @@ class Activity:
                     self.steps["mcpProgress", self.revision] = dict(
                         agent=0, title=value, kind="mcpToolCall", state="update", at=clock_ms())
             elif key in self.steps:
-                buffer = self.tool_buffers.get(key, "") + data["delta"]
-                self.tool_buffers[key] = buffer
-                # As for command output, don't reveal a partial credential.
-                complete = buffer.rpartition("\n")[0]
-                if complete:
-                    self.steps[key]["detail"] = public_terminal(complete, self.root, self.secrets)
+                self.tool_buffers.setdefault(key, []).append(data["delta"])
+                if "\n" in data["delta"]:
+                    self.pending_lines.add(key)
                     self.last_delta = time.monotonic()
         self.notify()
 
@@ -230,6 +228,7 @@ class Activity:
         self.notify()
 
     def notify(self):
+        self._cached = None
         if self.lease.progress:
             self.lease.progress.changed.set()
 
@@ -294,7 +293,8 @@ class Activity:
                     row.update(kind=item["type"], at=previous.get("at", clock_ms()))
                     details = self.details(item)
                     if method == "item/completed":
-                        streamed = public_terminal(self.tool_buffers.pop(key, ""), self.root, self.secrets)
+                        self.pending_lines.discard(key)
+                        streamed = public_terminal("".join(self.tool_buffers.pop(key, ())), self.root, self.secrets)
                         if item["type"] == "fileChange" and streamed:
                             details = "\n".join(filter(None, (details, streamed)))
                         else:
@@ -320,6 +320,22 @@ class Activity:
 
     def snapshot(self, final=False):
         with self.lock:
+            if not final and self._cached is not None:
+                return self._cached
+            # A burst can contain thousands of packets between two sends.
+            # Project each changed stream once, across packet boundaries, so
+            # multiline keys and escape sequences still use the same redactor.
+            for key in self.pending_lines:
+                command = key[1] in self.command_buffers
+                chunks = self.command_buffers[key[1]] if command else self.tool_buffers[key]
+                text = "".join(chunks)
+                chunks[:] = [text]
+                complete = text.rpartition("\n")[0]
+                if command:
+                    self.steps[key]["output"] = public_terminal(complete.removesuffix("\r"), self.root, self.secrets)
+                elif complete:
+                    self.steps[key]["detail"] = public_terminal(complete, self.root, self.secrets)
+            self.pending_lines.clear()
             result = dict(steps=[dict(row) for row in self.steps.values()],
                           plan=sorted(self.plan, key=lambda p: p["agent"]),
                           agents=[dict(row) for row in self.agents.values()])
@@ -328,7 +344,10 @@ class Activity:
             if final:
                 for key in result:
                     result[key] = [dict(s, state="unreported") if s["state"] == "inProgress" else s for s in result[key]]
-        return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+            raw = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+            if not final:
+                self._cached = raw
+            return raw
 
     def receipts(self):
         with self.lock:

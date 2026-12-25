@@ -1,11 +1,11 @@
 // node tests/workbench_bench/navigation.mjs <temp directory with playwright-core>
 // The page runs in an isolated Chrome profile. All requests stay in this process.
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
-import { fixture } from '../network-fixture.mjs';
+import { fixture, migrateWorkbench } from '../network-fixture.mjs';
 import { onRequest } from '../../functions/api/workbench/[[path]].js';
 
 const dir = resolve(process.argv[2]);
@@ -18,9 +18,7 @@ const id = () => crypto.randomUUID();
 async function setup(t) {
   const { db: { sql }, env } = await fixture(t, false, false);
   const navigation = '0029_workbench_navigation.sql';
-  for (const file of readdirSync(migrations).filter(name => name.includes('_workbench') && name !== navigation).sort()) {
-    sql.exec(readFileSync(new URL(file, migrations), 'utf8'));
-  }
+  migrateWorkbench(sql, navigation);
   env.WORKBENCH_DEMO = '1';
   env.WORKBENCH_WORKER_KEY = id();
   const data = Buffer.from('本地合成附件');

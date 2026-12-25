@@ -216,18 +216,27 @@ const stages = new Set([
 
 async function progress(db, body) {
   const [id, hash] = await identity(body.id, body.lease);
-  const { revision, stage, text } = body;
+  const { revision, stage, text, snapshot } = body;
   const live = body.activity !== undefined;
+  const reuse = snapshot !== undefined;
   const summary = live ? activity(body.activity) : null;
-  if ((body.frame !== undefined && (!live || !validText(body.frame, 140000) || !/^[A-Za-z0-9+/]+=*$/.test(body.frame))) ||
-      Object.keys(body).length !== 5 + Number(body.usage !== undefined) + Number(live) + Number(body.frame !== undefined) || !Number.isSafeInteger(revision) || revision < 1 ||
+  if ((reuse && (live || !uuid(snapshot))) ||
+      (body.frame !== undefined && (!live || !validText(body.frame, 140000) || !/^[A-Za-z0-9+/]+=*$/.test(body.frame))) ||
+      Object.keys(body).length !== 5 + Number(body.usage !== undefined) + Number(live || reuse) + Number(body.frame !== undefined) ||
+      !Number.isSafeInteger(revision) || revision < 1 ||
       !stages.has(stage) || !validText(text, live ? Infinity : 60000)) return bad('处理进度无效。');
   // Authorize and replace in one statement. A delayed upload cannot overwrite
   // a newer snapshot, extend the lease or resurrect a completed job.
   try {
     const now = Date.now();
-    const packed = packActivity(db, id, summary, text);
-    const update = statement(db, `INSERT INTO workbench_progress(job_id,revision,stage,text${live ? ',frame' : ''})
+    const packed = packActivity(db, id, summary, text, body.frame);
+    // A text-only update may name only this lease's current, draft-free
+    // event set. Never resolve a snapshot by ID outside the assigned job.
+    const update = reuse ? statement(db, `UPDATE workbench_progress SET revision=?4,stage=?5,text=?6
+      WHERE job_id=?1 AND revision<?4 AND EXISTS(SELECT 1 FROM workbench_jobs WHERE ${current}
+        AND json_extract(activity,'$.snapshot')=?7 AND json_extract(activity,'$.draft')=0)`,
+      id, hash, now, revision, stage, text, snapshot)
+      : statement(db, `INSERT INTO workbench_progress(job_id,revision,stage,text${live ? ',frame' : ''})
       SELECT id,?4,?5,?6${live ? ',?7' : ''} FROM workbench_jobs WHERE ${current}
       ON CONFLICT(job_id) DO UPDATE SET revision=excluded.revision,stage=excluded.stage,text=excluded.text
         ${live ? ',frame=excluded.frame' : ''}
@@ -242,16 +251,17 @@ async function progress(db, body) {
     if (body.usage !== undefined) ops.push(recordUsage(db, id, hash, now, current, body.usage, false));
     const saved = ops.length === 1 ? await update.run() : (await db.batch(ops))[0];
     if (saved.meta.changes) {
-      if (body.usage === undefined) return json({ ok: true });
+      const savedSnapshot = snapshot ?? packed.snapshot;
+      if (body.usage === undefined) return json({ ok: true, snapshot:savedSnapshot });
       const active = await pointBudget(db, id, hash, current);
-      return active ? json({ ok: true, ...active }) : lost();
+      return active ? json({ ok: true, snapshot:savedSnapshot, ...active }) : lost();
     }
   } catch (error) {
     if (!missingProgressTable(error)) throw error;
   }
   // A stale revision is harmless. Reject a lost lease even on an older DB.
   return await one(db, `SELECT 1 FROM workbench_jobs WHERE ${current}`, id, hash, Date.now())
-    ? json({ ok: true }) : lost();
+    ? json({ ok: true, ...(reuse && {resync:true}) }) : lost();
 }
 
 async function renew(db, body, demo) {

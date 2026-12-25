@@ -147,6 +147,71 @@ class Transport(unittest.TestCase):
 
 
 class ProgressTests(unittest.TestCase):
+    def test_buffered_drafts_are_projected_before_transport_including_partial_paths(self):
+        from queue import Queue
+        sent = Queue()
+        progress = worker.Progress(Mock(post=lambda action, data: sent.put(data)), worker.Lease(task(), threading.Event()))
+        self.addCleanup(progress.close)
+        root = Path(r"C:\Users\Example\Task")
+        for suffix in (str(root)[:9], "sandbox:/out/partial"):
+            progress(f"https://example.org {root}/out/file.txt {suffix}", "正在回答", draft_root=root)
+            self.assertEqual(sent.get(timeout=3)["text"], "https://example.org out/file.txt ")
+            progress("", "正在处理")
+            self.assertEqual(sent.get(timeout=3)["text"], "")
+
+    def test_many_packets_are_projected_once_per_snapshot_and_redacted_across_boundaries(self):
+        from automation.workbench_activity import public_terminal, REDACTED
+        view = Activity(None, worker.Lease(task(), threading.Event()))
+        view.bind(None, Path.cwd())
+        item = dict(id="c", type="commandExecution", command="python test.py")
+        view.event("item/started", dict(item=item))
+        with patch("automation.workbench_activity.public_terminal", wraps=public_terminal) as project:
+            for i in range(1000):
+                view.output_delta(dict(itemId="c", delta=f"{i}\r\n"))
+            view.output_delta(dict(itemId="c", delta="Authoriz"))
+            before = json.loads(view.snapshot())["steps"][0]
+            self.assertEqual(before["output"], "\n".join(map(str, range(1000))))
+            view.snapshot()
+            self.assertEqual(project.call_count, 1)
+            view.output_delta(dict(itemId="c", delta="ation: Bearer synthetic\n未结束"))
+            self.assertEqual(json.loads(view.snapshot())["steps"][0]["output"], before["output"]+"\n"+REDACTED)
+        view.event("item/completed", dict(item=dict(item, exitCode=0)))
+        self.assertTrue(json.loads(view.snapshot())["steps"][0]["output"].endswith(REDACTED+"\n未结束"))
+
+    def test_only_confirmed_unchanged_events_are_referenced_and_resync_republishes_everything(self):
+        from queue import Queue
+        lease = worker.Lease(task(), threading.Event())
+        calls, marker = Queue(), str(uuid.uuid4())
+        def post(action, body):
+            calls.put(body)
+            if body["revision"] == 2:
+                return {"ok": True, "resync": True}
+            if body["revision"] == 4:
+                raise worker.Rejected(400)
+            return {"ok": True, "snapshot": marker}
+        site = Mock(post=post)
+        lease.activity = Activity(site, lease)
+        lease.activity.event("commentary", dict(id="a", text="进展" * 25000))
+        lease.progress = worker.Progress(site, lease)
+        self.addCleanup(lease.progress.close)
+        lease.progress("初稿", "正在回答")
+        first = calls.get(timeout=3)
+        for text in ("新稿", "更新"):
+            lease.progress(text, "正在回答")
+            delta = calls.get(timeout=3)
+            self.assertEqual(delta["snapshot"], marker)
+            self.assertNotIn("activity", delta)
+            retry = calls.get(timeout=3)
+            self.assertEqual(retry["activity"], first["activity"])
+            self.assertEqual(retry["text"], text)
+        lease.activity.frame = "QUJD"
+        lease.progress("换图", "正在回答")
+        full = calls.get(timeout=3)
+        self.assertEqual(full["frame"], "QUJD")
+        self.assertIn("activity", full)
+        lease.progress("🎉" * 30001, "正在回答")
+        self.assertIn("activity", calls.get(timeout=3))
+
     def test_public_updates_keep_all_multiline_text_and_plan_explanation(self):
         view = Activity(None, worker.Lease(task(), threading.Event()))
         comment = "第一行\n  第二行。 " * 40

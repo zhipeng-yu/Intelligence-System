@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
-import { fixture } from './network-fixture.mjs';
+import { readFileSync } from 'node:fs';
+import { fixture, migrateWorkbench } from './network-fixture.mjs';
 import { sha256Hex } from '../functions/_shared.js';
 import { onRequest } from '../functions/api/workbench/[[path]].js';
 
@@ -19,11 +19,7 @@ function form(fields, attachment) {
 
 async function setup(t, questions = true) {
   const { db, env } = await fixture(t, false, false);
-  const dir = new URL('../migrations/', import.meta.url);
-  for (const file of readdirSync(dir).sort().filter(name => name >= '0011' && name.endsWith('.sql'))) {
-    if (!questions && file === '0024_workbench_questions.sql') continue;
-    db.sql.exec(readFileSync(new URL(file, dir), 'utf8'));
-  }
+  migrateWorkbench(db.sql, questions ? undefined : '0024_workbench_questions.sql');
   const deleted = [];
   Object.assign(env, { WORKBENCH_ENABLED: '1', WORKBENCH_WORKER_KEY: id(),
     BUCKET: { async put() {}, async delete(keys) { deleted.push(...keys); } } });
@@ -689,6 +685,61 @@ test('a crash after sending another answer preserves both receipts without dupli
   const next = await claim();
   assert.deepEqual(next.messages[0].supplements.map(e=>e.text),['甲','乙','追加','  甲\n']);
   await finish(next);
+});
+
+test('large immutable events are reused only for the same lease and confirmed browser snapshot', async t => {
+  const {call, db, send, claim, finish} = await setup(t);
+  const req = await send(), job = await claim(), live = poll(req)+'&live=1';
+  const ticket = {id:job.id,lease:job.lease,stage:'正在回答'};
+  const view = {steps:[{agent:0,title:'命令',kind:'commandExecution',state:'completed',
+    output:'多行输出\n'.repeat(28000)}],plan:[],agents:[]};
+  const full = {...ticket, revision:1, text:'一', activity:JSON.stringify(view), frame:'QUJD'};
+  const {snapshot} = await call('worker/live-progress',full);
+  assert.ok(snapshot);
+  const first = await call(live);
+  assert.equal(first.snapshot,snapshot);
+  assert.deepEqual(first.activity,view);
+  const sql = [], prepare = db.prepare.bind(db);
+  db.prepare = source => { sql.push(source); return prepare(source); };
+  const compact = {...ticket,revision:2,text:'一二🙂',snapshot,usage:{tokens:17,complete:true,images:0}};
+  assert.equal((await call('worker/live-progress',compact)).snapshot,snapshot);
+  const known = live+'&after=1&snapshot='+snapshot;
+  const delta = await call(known);
+  assert.equal(delta.text,compact.text);
+  assert.equal(delta.units,1700);
+  assert.equal(delta.activity,undefined);
+  assert.equal(delta.frame,undefined);
+  assert.ok(!sql.some(s=>s.includes('workbench_event_parts') || s.includes('json_each')));
+  const bytes = data => Buffer.byteLength(JSON.stringify(data));
+  const legacy = await call(live+'&after=1');
+  const { snapshot:ignored, ...fields } = compact;
+  const expanded = {...fields, activity:full.activity, frame:full.frame};
+  assert.deepEqual({...delta,activity:first.activity,frame:first.frame},legacy);
+  assert.ok(bytes(legacy) > bytes(delta) * 100);
+  t.diagnostic(`Same revision, JSON bytes: worker ${bytes(expanded)} -> ${bytes(compact)}, browser ${bytes(legacy)} -> ${bytes(delta)}`);
+  for (const path of [live,live+'&snapshot='+snapshot,live+'&after=1&snapshot='+id()]) {
+    const restored = await call(path);
+    assert.deepEqual(restored.activity,view);
+    assert.equal(restored.frame,full.frame);
+  }
+  await call(known,null,{user:1,status:404});
+  await call('worker/live-progress',{...compact,lease:'B'.repeat(43),revision:3},{status:409});
+  await call('worker/live-progress',{...compact,revision:3,frame:'QUJE'},{status:400});
+  await call('worker/live-progress',{...compact,revision:3,activity:full.activity},{status:400});
+  await call('worker/live-progress',{...compact,revision:3,text:'🙂'.repeat(30001)},{status:400});
+  const replacement = await call('worker/live-progress',{...full,revision:3,frame:'QUJE'});
+  assert.notEqual(replacement.snapshot,snapshot);
+  assert.equal((await call('worker/live-progress',{...compact,revision:4})).resync,true);
+  const next = await call(known);
+  assert.equal(next.revision,3);
+  assert.equal(next.frame,'QUJE');
+  assert.deepEqual(next.activity,view);
+  const long = '🙂'.repeat(30001);
+  assert.equal((await call('worker/live-progress',{...full,revision:5,text:long})).snapshot,undefined);
+  assert.equal((await call(known)).text,long);
+  await finish(job);
+  await call('worker/live-progress',{...compact,revision:6},{status:409});
+  assert.equal((await call('status')).quota.used,17);
 });
 
 test('large event history, draft, receipt, signals and prior plans survive revisions and branches', async t => {

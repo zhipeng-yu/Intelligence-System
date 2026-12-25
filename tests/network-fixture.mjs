@@ -30,6 +30,16 @@ export class LocalDB {
     } catch (error) { this.sql.exec('ROLLBACK'); throw error; }
   }
 }
+// Share the ordered schema with the offline preview. Upgrade tests may
+// postpone one migration until after legacy messages have been inserted.
+export function migrateWorkbench(sql, postpone) {
+  const dir = new URL('../migrations/', import.meta.url);
+  for (const name of readdirSync(dir).sort()) {
+    if (name >= '0011' && name.endsWith('.sql') && name !== postpone)
+      sql.exec(readFileSync(new URL(name, dir), 'utf8'));
+  }
+}
+
 const key = 'test-worker-key-12345678901234567890';
 export async function fixture(t, legacy = false, bound = true) {
   const db = new LocalDB();

@@ -5,12 +5,12 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
-import { fixture } from '../network-fixture.mjs';
+import { fixture, migrateWorkbench } from '../network-fixture.mjs';
 import { onRequest } from '../../functions/api/workbench/[[path]].js';
 
 assert.equal(process.platform, 'win32');
@@ -24,12 +24,7 @@ assert.deepEqual(process.argv.slice(2), [...(full ? ['--full'] : questionRun ? [
 const steps = full ? 94 : extended ? 24 : 2;
 const long = full || questionRun;
 const { env, db } = await fixture({ after() {} }, false, false);
-const migrations = new URL('../../migrations/', import.meta.url);
-for (const name of (await readdir(migrations)).sort()) {
-  if (name >= '0011' && !name.startsWith('0023') && name.endsWith('.sql')) {
-    db.sql.exec(await readFile(new URL(name, migrations), 'utf8'));
-  }
-}
+migrateWorkbench(db.sql);
 const objects = new Map();
 env.BUCKET = {
   async put(k, stream) { objects.set(k, new Uint8Array(await new Response(stream).arrayBuffer())); },
