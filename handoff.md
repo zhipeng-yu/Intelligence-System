@@ -2,7 +2,7 @@
 
 ## 正式环境
 
-2026-12-24 [正式站](https://ledu-school-archive.pages.dev/) Pages `f7dbc2d4`，网页 `58fd5a8`，Functions `0083b91`，处理器 `d3d198f`，D1 共 29 项迁移。回退表达指引用处理器 `0083b91`，回退选择器用 Pages `1079ae3e`。[验收记录](artifacts/workbench-host/report.md)。
+2026-12-25 [正式站](https://ledu-school-archive.pages.dev/) Pages `4deb7654`，网页 `c48d9a2`，Functions `0083b91`，处理器 `d3d198f`，D1 共 29 项迁移。回退动效用 Pages `f7dbc2d4`，回退整个选择器用 `1079ae3e`。回退表达指引用处理器 `0083b91`。[验收记录](artifacts/workbench-host/report.md)。
 
 对话区按 `activity` 展示公开事件、命令和输出，隐藏凭据，不传内部推理。模型与强度取自 `status.catalog`，「极高」为 `xhigh`，点闪电看全部档位。选择即时生效，缓动跟随系统「减少动态效果」设置。目录变更后失效的选项须重选。
 
