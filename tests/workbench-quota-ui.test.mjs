@@ -11,7 +11,7 @@ function snippet(from, to) {
   return html.slice(start, end);
 }
 const helpers = snippet('    function workbenchModelChoice(', '    async function uploadWorkbenchFiles(');
-const presets = { low: 1234, medium: 10000, high: 99999 };
+const presets = { low: 1234, medium: 10000, high: 99999, super: 499995 };
 const quota = {
   limit: presets.medium, remaining: 7500, used: 2500, reserved: 0, presets,
   resets_at: '2026-12-27T16:00:00.000Z', incomplete: false
@@ -74,6 +74,9 @@ test('partial receipts stay out of the teacher popover, but exhausted and paused
   assert.equal(el('QuotaTitle').textContent, '额度来源：学校分配 · 中档');
   assert.equal(el('QuotaRemaining').textContent, '7,500');
   assert.equal(el('QuotaUsed').textContent, '2,500');
+  ui.renderQuota({ ...quota, limit: presets.super, remaining: presets.super - quota.used });
+  assert.equal(el('QuotaTitle').textContent, '额度来源：学校分配 · 超级大额度');
+  assert.equal(el('QuotaLimit').textContent, '499,995');
   el('QuotaDetails').open = true;
   ui.renderQuota({ ...quota, limit: 0, remaining: 0 });
   assert.equal(el('QuotaPercent').textContent, '已暂停');
@@ -100,6 +103,8 @@ test('teacher allocation uses the server presets, accepts custom zero and saves 
   let saved;
   const ui = { node, updateUser: (teacher, patch) => { saved = { teacher, patch }; } };
   runInNewContext(helpers + snippet('    function quotaPicker(', '    function renderAdminUsers('), ui);
+  assert.equal(ui.quotaOptionPoints(35000000), '3,500 万点');
+  assert.equal(ui.quotaOptionPoints(500000000), '5 亿点');
   const first = node('div');
   const read = ui.quotaPicker(first, presets);
   assert.equal(read(), presets.low);
@@ -109,6 +114,10 @@ test('teacher allocation uses the server presets, accepts custom zero and saves 
   select.value = 'high';
   select.events.change();
   assert.equal(read(), presets.high);
+  assert.equal(select.children.find(option => option.value === 'super').text, '超级大额度 · 499,995 点');
+  select.value = 'super';
+  select.events.change();
+  assert.equal(read(), presets.super);
   select.value = 'custom';
   select.events.change();
   assert.equal(input.disabled, false);
@@ -125,10 +134,15 @@ test('teacher allocation uses the server presets, accepts custom zero and saves 
   form.events.submit({ preventDefault() {} });
   assert.equal(saved.teacher, teacher);
   assert.deepEqual({ ...saved.patch }, { weekly_tokens: 23456 });
+  const picker = form.children[0].children[0];
+  picker.value = 'super';
+  picker.events.change();
+  form.events.submit({ preventDefault() {} });
+  assert.deepEqual({ ...saved.patch }, { weekly_tokens: presets.super });
 });
 
 const syntheticPhone = i => '139' + String(i).padStart(8, '0');
-const roster = ['高', '中', '低'].map((level, i) => '合成老师\t' + syntheticPhone(i) + '  ' + level).join('\n\n');
+const roster = ['高', '中', '低', '超'].map((level, i) => '合成老师\t' + syntheticPhone(i) + '  ' + level).join('\n\n');
 function batchUi(overrides = {}) {
   const elements = {};
   const field = key => elements[key] ??= {
@@ -160,6 +174,7 @@ test('batch checking rejects invalid or repeated phones, invalid names and level
   const many = Array.from({ length: 51 }, (_, i) => '甲老师 ' + syntheticPhone(i) + ' 中');
   assert.throws(() => ui.parseAdminBatch(many.join('\n'), presets), /50/);
   assert.equal(ui.parseAdminBatch(many.slice(1).join('\r\n'), presets).length, 50);
+  assert.equal(ui.parseAdminBatch('甲老师 ' + phone + ' 超级大额度', presets)[0].limit, presets.super);
 });
 
 test('batch posts only on confirmation, masks numbers, skips conflicts and verifies saved limits by ID', async () => {
@@ -169,7 +184,7 @@ test('batch posts only on confirmation, masks numbers, skips conflicts and verif
       const i = posts.push({ url, method, ...body }) - 1;
       if (i === 1) throw { status: 409 };
       const user = { id: 'fake-' + i, enabled: 1, note: body.note, phone_last4: body.phone.slice(-4) };
-      users.unshift({ ...user, quota: { ...quota, limit: presets.high } });
+      users.unshift({ ...user, quota: { ...quota, limit: i === 2 ? presets.high : body.weekly_tokens } });
       return { status: 201, json: async () => ({ user }) };
     },
     async refreshAdminUsers() { return users; }
@@ -178,18 +193,20 @@ test('batch posts only on confirmation, masks numbers, skips conflicts and verif
   Check.click();
   assert.equal(posts.length, 0);
   assert.equal(Input.value, '');
-  assert.match(Message.textContent, /共 3 人/);
+  assert.match(Message.textContent, /共 4 人/);
   assert.match(Preview.children[0].textContent, /合成老师.*尾号 0000.*高档 99,999 点/);
+  assert.match(Preview.children[3].textContent, /合成老师.*尾号 0003.*超级大额度 499,995 点/);
   assert.doesNotMatch(JSON.stringify(Preview.children), /\d{11}/);
   const submit = Confirm.click();
   await Confirm.click();
   await submit;
-  assert.deepEqual(posts, [presets.high, presets.medium, presets.low].map((limit, i) => ({
+  assert.deepEqual(posts, [presets.high, presets.medium, presets.low, presets.super].map((limit, i) => ({
     url: '/api/admin/users', method: 'POST', phone: syntheticPhone(i), note: '合成老师', weekly_tokens: limit
   })));
-  assert.match(Message.textContent, /开通 1 人，已有账号 1 人，待处理 1 人/);
+  assert.match(Message.textContent, /开通 2 人，已有账号 1 人，待处理 1 人/);
   assert.match(Preview.children[1].textContent, /未更改/);
   assert.match(Preview.children[2].textContent, /待核实/);
+  assert.match(Preview.children[3].textContent, /已开通/);
   Clear.click();
   assert.equal(Preview.children.length, 0);
   assert.equal(Message.textContent, '');

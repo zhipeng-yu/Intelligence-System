@@ -20,7 +20,7 @@ const form = fields => {
 };
 const usage = (tokens, complete = true) => ({ tokens, complete, images: 0 });
 const previous = { low: 2000000, medium: 7000000, high: 20000000 };
-const presets = { low: 10000000, medium: 35000000, high: 100000000 };
+const presets = { low: 10000000, medium: 35000000, high: 100000000, super: 500000000 };
 const dir = new URL('../migrations/', import.meta.url);
 
 async function setup(t, through = '9999') {
@@ -78,7 +78,7 @@ test('admin session and key are both required, default and custom amounts use on
   await adjust(9,{ id:uuid(), expected:404 });
   for (const v of [-1, 0.2, '300', null, true, 1000000001]) await adjust(v, {expected:400});
   await admin({ enabled:false, weekly_tokens:100 }, {expected:400});
-  for (const [index, limit] of [undefined, 0, presets.high].entries()) {
+  for (const [index, limit] of [undefined, 0, presets.high, presets.super].entries()) {
     const data = await admin({phone:'1390000000'+index, note:'合成', weekly_tokens:limit},
       {admin:onRequestPost,method:'POST',expected:201});
     const entry = (await list()).users.find(r=>r.id===data.user.id);
@@ -86,7 +86,7 @@ test('admin session and key are both required, default and custom amounts use on
     assert.equal(entry.phone_last4,'000'+index);
     assert.ok(!('phone_hmac' in entry));
   }
-  assert.equal(sql.prepare('SELECT count(*) n FROM users').get().n,11);
+  assert.equal(sql.prepare('SELECT count(*) n FROM users').get().n,12);
   assert.deepEqual((await list()).presets,presets);
   assert.equal((await balance()).limit,presets.low);
   await adjust(presets.medium);
@@ -95,6 +95,28 @@ test('admin session and key are both required, default and custom amounts use on
   await send();
   assert.equal((await balance()).remaining,presets.medium);
   assert.equal((await balance()).reserved,0);
+});
+
+test('super grants five times the high allowance and keeps this week’s spend when switching tiers', async t => {
+  const { adjust, balance, send, claim, finish, request } = await setup(t);
+  const { high, super: large } = (await balance()).presets;
+  assert.equal(large, high * 5);
+  await adjust(high);
+  await send();
+  await finish(await claim(), usage(high));
+  await send({}, 429);
+  await adjust(large);
+  const q = await balance();
+  assert.equal(q.limit, 500000000);
+  assert.equal(q.used, high);
+  assert.equal(q.remaining, 400000000);
+  await send();
+  const { id, lease } = await claim();
+  const renewal = await request('worker/renew', { id, lease });
+  assert.equal(renewal.point_budget, q.remaining * 100);
+  await finish({ id, lease }, usage(q.remaining));
+  assert.equal((await balance()).remaining, 0);
+  await send({}, 429);
 });
 
 for (const [from, migration, old, nextTiers] of [

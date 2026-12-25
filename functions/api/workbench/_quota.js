@@ -17,7 +17,7 @@ const plans = `FROM workbench_token_plans p LEFT JOIN workbench_token_weeks w
 
 function view(row, week) {
   const { weekly_tokens: limit, units } = row;
-  const presets = { low: row.low_tokens, medium: row.medium_tokens, high: row.high_tokens };
+  const presets = { low: row.low_tokens, medium: row.medium_tokens, high: row.high_tokens, super: row.high_tokens * 5 };
   return { limit, used: units / SCALE, reserved: 0, remaining: Math.max(0, limit * SCALE - units) / SCALE,
     resets_at: new Date(MONDAY + (week + 1) * WEEK).toISOString(),
     incomplete: Boolean(row.incomplete), presets };

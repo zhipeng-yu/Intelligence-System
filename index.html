@@ -1495,7 +1495,7 @@
             <summary>批量开通工作台</summary>
             <div class="form-field" id="adminBatchEntry">
               <label for="adminBatchInput">教师名单</label>
-              <p id="adminBatchHint">每行填写姓名、手机号、档位（高、中、低），用空格或制表符分隔。最多 50 人，已有账号不会更改。</p>
+              <p id="adminBatchHint">每行填写姓名、手机号、档位，用空格或制表符分隔。档位可填低、中、高、超（超级大额度）。最多 50 人，已有账号不会更改。</p>
               <textarea id="adminBatchInput" aria-describedby="adminBatchHint" autocomplete="off" spellcheck="false"></textarea>
             </div>
             <p class="notice" id="adminBatchMessage" role="status" aria-live="polite"></p>
@@ -3724,7 +3724,8 @@
       const label = node('label', 'AI 工作台每周额度');
       const select = node('select');
       for (const [id, name] of Object.entries(quotaLevels)) {
-        const option = node('option', id === 'custom' ? name : name + ' · ' + presets[id].toLocaleString('zh-CN') + ' 点');
+        if (id !== 'custom' && !Number.isSafeInteger(presets[id])) continue;
+        const option = node('option', id === 'custom' ? name : name + ' · ' + quotaOptionPoints(presets[id]));
         option.value = id;
         select.append(option);
       }
@@ -3797,12 +3798,12 @@
         if (!line.trim()) continue;
         if (rows.length === 50) throw new Error('每批最多 50 人。');
         const [note, phone, level, extra] = line.trim().split(/[ \t]+/);
+        const id = quotaPresetIds.find(key => level === quotaLevels[key][0] || level === quotaLevels[key]);
         if (extra || !/^\p{L}[\p{L}\p{M}·.'-]{0,49}$/u.test(note) || !/^1[3-9]\d{9}$/.test(phone)
-            || !/^[高中低]$/.test(level)) throw new Error('请检查第 ' + (i + 1) + ' 行的姓名、手机号和档位。');
+            || !id || !Number.isSafeInteger(presets[id])) throw new Error('请检查第 ' + (i + 1) + ' 行的姓名、手机号和档位。');
         if (seen.has(phone)) throw new Error('第 ' + (i + 1) + ' 行的手机号重复。');
         seen.add(phone);
-        const limit = presets[{ 高: 'high', 中: 'medium', 低: 'low' }[level]];
-        rows.push({ note, phone, tail: phone.slice(-4), level, limit });
+        rows.push({ note, phone, tail: phone.slice(-4), level: quotaLevels[id], limit: presets[id] });
       }
       if (!rows.length) throw new Error('请先填写教师名单。');
       return rows;
@@ -3831,7 +3832,7 @@
         input.value = '';
         entry.hidden = check.hidden = true;
         preview.replaceChildren(...pending.map(row => node('li',
-          row.note + ' · 尾号 ' + row.tail + ' · ' + row.level + '档 ' + row.limit.toLocaleString('zh-CN') + ' 点')));
+          row.note + ' · 尾号 ' + row.tail + ' · ' + row.level + ' ' + row.limit.toLocaleString('zh-CN') + ' 点')));
         showMessage(message, '共 ' + pending.length + ' 人。请核对姓名、尾号和每周额度。');
         confirm.hidden = confirm.disabled = false;
       });
@@ -3878,7 +3879,7 @@
         clear.disabled = false;
       });
       return values => {
-        presets = values && ['low', 'medium', 'high'].every(key => Number.isSafeInteger(values[key])) ? values : null;
+        presets = values && quotaPresetIds.every(key => Number.isSafeInteger(values[key])) ? values : null;
         box.hidden = !presets;
         if (!presets) { reset(); box.open = false; }
       };
@@ -4205,9 +4206,16 @@
       state.model = selected.id;
     }
 
-    const quotaLevels = { low: '低档', medium: '中档', high: '高档', custom: '自定义' };
+    const quotaLevels = { low: '低档', medium: '中档', high: '高档', super: '超级大额度', custom: '自定义' };
+    const quotaPresetIds = Object.keys(quotaLevels).filter(id => id !== 'custom');
+    function quotaOptionPoints(points) {
+      if (points % 100000000 === 0) return points / 100000000 + ' 亿点';
+      if (points % 10000 === 0) return (points / 10000).toLocaleString('zh-CN') + ' 万点';
+      return points.toLocaleString('zh-CN') + ' 点';
+    }
+
     function quotaLevel({ presets, limit }) {
-      return ['low', 'medium', 'high'].find(level => presets[level] === limit) || 'custom';
+      return quotaPresetIds.find(id => presets[id] === limit) || 'custom';
     }
 
     function workbenchQuotaView(quota) {
