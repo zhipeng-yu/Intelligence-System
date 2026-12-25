@@ -1,3 +1,7 @@
+# 流式输出与网页性能 · 2026-12-25
+
+Pages `2034cc59`，网页及 Functions `030f7c7`，处理器 `1ca455c`，D1 仍为 `0034`。[性能对照、打包及正式切换](performance-604bb33.md)
+
 # 硬性规则复核 · 2026-12-25 · 正式 0034
 
 [逐项原因、修复、证据与复测方法](native-audit-20261225.md) · [实测输出](native-audit-20261225/results.txt) · [桌面](native-audit-20261225/1440.png) · [手机视口](native-audit-20261225/390.png)
