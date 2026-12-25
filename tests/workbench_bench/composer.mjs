@@ -12,9 +12,10 @@ async function checkPicker(page, width, mobile) {
   const options = page.locator('#wbOptions'), panel = page.locator('#wbChoices');
   const slider = panel.getByRole('slider', { name: '推理强度' });
   const choose = locator => mobile ? locator.tap() : locator.click();
+  const settled = () => panel.evaluate(el => Promise.all(el.getAnimations({subtree:true}).map(a=>a.finished.catch(()=>{}))));
   const snap = async name => {
     await page.mouse.move(0, 0);
-    await panel.evaluate(el => Promise.all(el.getAnimations({subtree:true}).map(a => a.finished)));
+    await settled();
     const box = await panel.boundingBox(), anchor = await options.boundingBox();
     const {width:w,height:h} = page.viewportSize();
     assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= w && box.y + box.height <= h, JSON.stringify(box));
@@ -35,18 +36,57 @@ async function checkPicker(page, width, mobile) {
   assert.equal(await slider.getAttribute('max'), '4');
   assert.equal(await slider.getAttribute('aria-valuetext'), '中');
   assert.equal(await panel.locator('[data-choice]').count(), 0);
+  if (!mobile) {
+    await settled();
+    const sample = await panel.evaluate(el => {
+      const start = el.getBoundingClientRect();
+      el.querySelector('.wb-current-model').click();
+      const resize = el.getAnimations().find(a => a.effect.getKeyframes().some(frame => frame.height));
+      resize.pause();
+      resize.currentTime = 50;
+      const middle = el.getBoundingClientRect();
+      const inert = el.querySelector('.wb-choice-page[inert]')?.inert;
+      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'End', bubbles:true}));
+      const last = document.activeElement.dataset.choice;
+      resize.finish();
+      const end = el.getBoundingClientRect();
+      return {start:start.toJSON(), middle:middle.toJSON(), end:end.toJSON(), inert, last};
+    });
+    assert.ok(sample.inert && sample.start.height < sample.middle.height && sample.middle.height < sample.end.height);
+    assert.ok(Math.abs(sample.start.bottom - sample.middle.bottom) < 1);
+    assert.equal(sample.last, 'model-gpt-5.6-luna');
+    await page.keyboard.press('Escape');
+  }
   await choose(panel.locator('.wb-current-model'));
   assert.equal(await panel.locator('[data-choice^="model-"]').count(), 9);
   assert.equal(await panel.locator('[aria-pressed=true]').getAttribute('data-choice'), 'model-gpt-6.2-sol');
   await choose(panel.locator('[data-choice="model-gpt-6.3-astra"]'));
+  await settled();
   const bar = await slider.boundingBox(), mid = bar.y + bar.height/2;
   const at = fraction => bar.x + 15 + (bar.width - 30)*fraction;
-  if (mobile) await page.touchscreen.tap(at(.75), mid);
-  else {
+  if (mobile) {
+    const touch = await page.context().newCDPSession(page);
+    const drag = (type, fraction) => touch.send('Input.dispatchTouchEvent', {
+      type, touchPoints: fraction == null ? [] : [{x:at(fraction),y:mid}]
+    });
+    await drag('touchStart',.25);
+    await drag('touchMove',.42);
+    await drag('touchMove',.56);
+    await drag('touchEnd');
+    await touch.detach();
+    assert.equal(await slider.inputValue(),'2');
+    assert.equal(await panel.locator('.wb-strength-stops').evaluate(el=>el.style.getPropertyValue('--at')), '50%');
+    await page.touchscreen.tap(at(.75), mid);
+  } else {
     await page.mouse.move(at(.25),mid);
     await page.mouse.down();
+    await page.mouse.move(at(.62),mid,{steps:12});
+    const stops = panel.locator('.wb-strength-stops');
+    const drag = await stops.evaluate(el => parseFloat(el.style.getPropertyValue('--at')));
+    assert.ok(Math.abs(drag-62) < 1, 'thumb should follow pointer between stops: '+drag);
     await page.mouse.move(at(.75),mid,{steps:14});
     await page.mouse.up();
+    assert.equal(await stops.evaluate(el => el.hasAttribute('data-drag')),false);
   }
   assert.equal(await slider.getAttribute('aria-valuetext'), '极高');
   assert.equal(await page.locator('#wbModelLabel').textContent(), 'GPT-6.3 Astra');
@@ -66,8 +106,35 @@ async function checkPicker(page, width, mobile) {
   await slider.press('ArrowLeft');
   assert.equal(await slider.getAttribute('aria-valuetext'), '极高');
   await page.keyboard.press('Escape');
-  assert.ok(await panel.isHidden());
+  assert.ok(await panel.evaluate(el=>el.hidden && el.inert && getComputedStyle(el).pointerEvents === 'none'));
+  await panel.waitFor({state:'hidden'});
   assert.equal(await page.locator(':focus').getAttribute('id'), 'wbOptions');
+  if (!mobile) {
+    await options.evaluate(button => {
+      const panel = document.querySelector('#wbChoices');
+      button.click();
+      panel.querySelector('.wb-current-model').click();
+      button.click();
+      button.click();
+      panel.querySelector('.wb-strength-label').click();
+      panel.querySelector('[data-choice="effort-high"]').click();
+    });
+    await settled();
+    assert.equal(await panel.locator('.wb-choice-page').count(),1);
+    assert.equal(await slider.getAttribute('aria-valuetext'),'高');
+    await slider.press('Escape');
+    await panel.waitFor({state:'hidden'});
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await options.click();
+    await panel.locator('.wb-current-model').click();
+    assert.equal(await panel.evaluate(el=>el.getAnimations({subtree:true}).length),0);
+    await page.keyboard.press('Escape');
+    await slider.press('End');
+    assert.equal(await panel.evaluate(el=>el.getAnimations({subtree:true}).length),0);
+    await slider.press('Escape');
+    assert.ok(await panel.isHidden());
+    await page.emulateMedia({reducedMotion:'no-preference'});
+  }
   console.log(width, 'model list, anchor, slider, keyboard, escape OK');
 }
 
@@ -114,7 +181,7 @@ try {
     assert.equal(await page.locator('#wbChoices input').inputValue(),'6');
     if (mobile) await page.locator('#wbOptions').tap();
     else await input.click();
-    assert.ok(await page.locator('#wbChoices').isHidden());
+    await page.locator('#wbChoices').waitFor({state:'hidden'});
     const choice = await page.locator('#wbOptions').innerText();
     assert.match(choice, /Persistent/);
     const text = '试发草稿 ' + width;

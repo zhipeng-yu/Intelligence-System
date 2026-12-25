@@ -995,7 +995,7 @@
     #wbSend:active:not(:disabled) { transform: scale(.9); }
     #wbForm[aria-busy=true] #wbSend svg { display: none; }
     #wbForm[aria-busy=true] #wbSend::after { content: ""; width: 13px; height: 13px; border: 2px solid #ffffff80; border-top-color: white; border-radius: 50%; animation: spin 750ms linear infinite; }
-    #wbOptions { display: flex; align-items: center; column-gap: 4px; height: 32px; border-radius: 16px; white-space: nowrap; padding: 0 10px; font-size: 14px; }
+    #wbOptions { display: flex; align-items: center; column-gap: 4px; height: 32px; border-radius: 16px; white-space: nowrap; padding: 0 10px; font-size: 14px; overflow: hidden; }
     #wbOptions[aria-expanded=true] { background: color-mix(in srgb,var(--wb-ink) 6%,var(--wb-pop)); }
     #wbOptions span { overflow: hidden; text-overflow: ellipsis; }
     #wbEffortLabel { flex: none; max-width: 45%; color: var(--wb-muted); }
@@ -1006,10 +1006,27 @@
     @keyframes wb-pop-in { from { opacity: 0; transform: scale(.96); } }
     #wbChoices {
       --wb-anchor: right; --slider-blue: #0788ff; --slider-text: #076ac5;
+      --snap: cubic-bezier(.23,1,.32,1); --lift: 5px;
+      animation: none; overflow: clip; grid-auto-rows: max-content; align-content: end;
       width: min(280px, 100%); padding: 5px; gap: 0; border-radius: 18px; overscroll-behavior: contain;
       border-color: color-mix(in srgb,var(--wb-line) 65%,transparent);
       box-shadow: 0 6px 18px #00000013,0 2px 4px #00000004;
+      transition: opacity 140ms ease-out, transform 210ms cubic-bezier(.19,1,.22,1);
     }
+    #wbChoices.wb-below { --lift: -5px; align-content: start; }
+    #wbChoices[hidden] {
+      pointer-events: none; opacity: 0; transform: translateY(var(--lift)) scale(.95);
+      transition: opacity 105ms ease-in, transform 120ms ease-in, display 120ms allow-discrete;
+    }
+    @starting-style {
+      #wbChoices:not([hidden]) { opacity: 0; transform: translateY(var(--lift)) scale(.93); }
+    }
+    #wbChoices .wb-choice-page {
+      display: grid; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+      max-height: calc(min(430px,var(--wb-room,53dvh)) - 12px);
+    }
+    #wbChoices .wb-choice-page[inert] { position: absolute; inset: auto 5px 5px; pointer-events: none; }
+    #wbChoices.wb-below .wb-choice-page[inert] { top: 5px; bottom: auto; }
     [data-wb-dark] #wbChoices { --slider-text: #78bbff; --slider-blue: #168af9; }
     #wbChoices :is(button,input):focus-visible { outline: 2px solid var(--slider-blue); outline-offset: -2px; }
     #wbChoices .wb-choice-title { padding: 3px 8px 4px; font-size: 14px; line-height: 20px; color: var(--wb-muted); }
@@ -1017,9 +1034,9 @@
     #wbChoices .wb-choice-row[aria-pressed=true]:not(:hover,:focus-visible) { background: transparent; }
     #wbChoices .wb-choice-row[aria-pressed=true]::after { content: ''; width: 6px; height: 11px; margin: -3px 4px 0 auto;
       border: solid currentColor; border-width: 0 1.3px 1.3px 0; transform: rotate(35deg); flex: none; }
-    #wbChoices .wb-choice-rate { color: var(--wb-muted); font-size: 12px; white-space: nowrap; }
+    #wbChoices .wb-choice-rate { color: var(--wb-muted); font-size: 12px; white-space: nowrap; transition: opacity 120ms ease; }
     @media (hover:hover) and (pointer:fine) {
-      .wb-choice-row:not(:hover,:focus-visible) .wb-choice-rate { visibility: hidden; }
+      #wbChoices .wb-choice-row:not(:hover,:focus-visible) .wb-choice-rate { opacity: 0; }
     }
     #wbChoices .wb-strength { position: relative; padding: 6px 8px 0; min-width: 0; }
     #workbenchView #wbChoices .wb-strength button {
@@ -1031,17 +1048,24 @@
     #wbChoices .wb-current-model::after { content: ''; width: 5px; height: 5px; border: solid currentColor; border-width: 1px 1px 0 0; transform: rotate(45deg); }
     .wb-strength-control { position: relative; height: 44px; margin-top: 5px; display: flex; align-items: center; }
     .wb-strength-track { display: flex; align-items: center; width: 100%; height: 27px; padding: 0 15px;
-      background: color-mix(in srgb,var(--wb-ink) 10%,var(--wb-pop)); border-radius: 99px; overflow: hidden; }
+      background: color-mix(in srgb,var(--wb-ink) 10%,var(--wb-pop)); border-radius: 99px; }
     .wb-strength-stops { position: relative; width: 100%; display: flex; align-items: center; justify-content: space-between; }
-    .wb-strength-stops::before { content: ''; position: absolute; left: -15px; width: calc(15px + var(--at)); height: 27px; background: var(--slider-blue); }
-    .wb-strength-stops i { position: relative; width: 4px; height: 4px; margin-inline: -2px; border-radius: 50%; background: currentColor; opacity: .25; }
+    .wb-strength-stops::before { content: ''; position: absolute; left: -15px; width: calc(15px + var(--at)); height: 27px;
+      border-radius: 14px 0 0 14px; background: var(--slider-blue); transition: width 180ms var(--snap); }
+    .wb-strength-stops::after { content: ''; position: absolute; left: calc(var(--at) - 15px); width: 30px; height: 30px;
+      border-radius: 50%; background: white; box-shadow: 0 0 0 1px #0001, 0 1px 4px #0002;
+      transition: left 180ms var(--snap), transform 150ms var(--snap), box-shadow 150ms ease; }
+    .wb-strength-stops[data-drag]::before, .wb-strength-stops[data-drag]::after { transition-duration: 0s,150ms,150ms; }
+    .wb-strength-control:active .wb-strength-stops::after { transform: scale(1.08); box-shadow: 0 0 0 1px #0001, 0 2px 8px #0003; }
+    .wb-strength-stops i { position: relative; width: 4px; height: 4px; margin-inline: -2px; border-radius: 50%; background: currentColor; opacity: .25; transition: color 100ms, opacity 100ms; }
     .wb-strength-stops .filled { color: white; opacity: .38; }
     .wb-strength-control input { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0;
       border: 0; border-radius: 22px; margin: 0; background: transparent; cursor: pointer; touch-action: none; }
-    .wb-strength-control input::-webkit-slider-thumb { appearance: none; width: 30px; height: 30px; border-radius: 50%;
-      background: white; box-shadow: 0 0 0 1px #0001, 0 1px 4px #0002; }
-    .wb-strength-control input::-moz-range-thumb { width: 30px; height: 30px; border-radius: 50%;
-      background: white; border: 0; box-shadow: 0 0 0 1px #0001, 0 1px 4px #0002; }
+    @media (forced-colors:none) {
+      .wb-strength-control input::-webkit-slider-thumb { appearance: none; width: 30px; height: 30px; background: transparent; }
+      .wb-strength-control input::-moz-range-thumb { width: 30px; height: 30px; border: 0; background: transparent; }
+      .wb-strength-control input::-moz-range-track { background: transparent; }
+    }
     @media (forced-colors:active) {
       .wb-strength-control input { appearance: auto; }
       .wb-strength-track { visibility: hidden; }
@@ -4982,9 +5006,19 @@
       function notice(text = '') { el('Notice').textContent = text; }
 
       const popupButtons = { Attach: 'Add', Choices: 'Options' };
+      let choiceResize, triggerResize;
+      const choiceEase = 'cubic-bezier(.23,1,.32,1)';
+      reducedMotion.addEventListener('change', () => {
+        if (!reducedMotion.matches) return;
+        for (const element of [el('Choices'), el('Options')]) {
+          for (const animation of element.getAnimations({ subtree: true })) animation.finish();
+        }
+      });
       function closePopups(focus = false) {
         for (const [id, trigger] of Object.entries(popupButtons)) {
-          if (!el(id).hidden && focus) el(trigger).focus({ preventScroll: true });
+          if (el(id).hidden) continue;
+          if (focus) el(trigger).focus({ preventScroll: true });
+          if (id === 'Choices') el(id).inert = true;
           el(id).hidden = true;
           el(trigger).setAttribute('aria-expanded', 'false');
         }
@@ -4996,10 +5030,11 @@
         const viewport = window.visualViewport;
         const limit = Math.max(area.top, viewport?.offsetTop || 0);
         // On narrow screens the popover would cover the entire draft. Clear it when space permits.
-        const top = choices && mobile.matches && box.top - limit >= panel.scrollHeight + 18 ? box.top : anchor.top;
+        const required = choices ? panel.firstElementChild.scrollHeight + 28 : 0;
+        const top = choices && mobile.matches && box.top - limit >= required ? box.top : anchor.top;
         const above = top - limit;
         const below = Math.min(area.bottom, viewport ? viewport.offsetTop + viewport.height : innerHeight) - anchor.bottom;
-        const down = below > above && (!choices || above < panel.scrollHeight + 18);
+        const down = below > above && (!choices || above < required);
         panel.classList.toggle('wb-below', down);
         panel.style.setProperty('--wb-room', Math.max(0, Math.floor(down ? below : above) - 16) + 'px');
         if (!choices) return;
@@ -5013,6 +5048,7 @@
         panel.style.bottom = down ? 'auto' : origin + form.clientHeight - top + 8 + 'px';
       }
       function refitMenus() {
+        choiceResize?.cancel();
         if (visible()) resizeInput();
         for (const id of Object.keys(popupButtons)) if (!el(id).hidden) fitPopup(el(id));
       }
@@ -5023,6 +5059,11 @@
         const open = el(id).hidden;
         closePopups();
         if (!open) return;
+        if (id === 'Choices') {
+          choiceResize?.cancel();
+          el(id).replaceChildren();
+          el(id).inert = false;
+        }
         el(id).hidden = false;
         el(popupButtons[id]).setAttribute('aria-expanded', 'true');
         if (id === 'Choices') syncComposer('slider');
@@ -5035,6 +5076,15 @@
         state.tab.choice = { model: state.model, effort: state.effort };
         syncComposer(page);
         updateControls();
+      }
+      function choiceText(label, text) {
+        if (label.textContent === text) return;
+        const animate = label.textContent && !el('Choices').hidden && !reducedMotion.matches;
+        label.textContent = text;
+        if (!animate) return;
+        for (const animation of label.getAnimations()) animation.cancel();
+        label.animate([{ opacity: .25, filter: 'blur(3px)' }, { opacity: 1, filter: 'blur(0)' }],
+          { duration: 150, easing: choiceEase });
       }
       function renderStrength(panel, selected, level) {
         panel.append(el('Strength').content.cloneNode(true));
@@ -5052,16 +5102,39 @@
         range.max = levels.length - 1;
         range.disabled = levels.length === 1;
         range.value = levels.indexOf(level);
+        function snap() {
+          delete stops.dataset.drag;
+          stops.style.setProperty('--at', 100 * range.valueAsNumber / Math.max(1, levels.length - 1) + '%');
+        }
         function draw() {
           const position = range.valueAsNumber;
           const text = workbenchEffortLabel(levels[position]);
-          title.querySelector('span').textContent = text;
+          choiceText(title.querySelector('span'), text);
           title.setAttribute('aria-label', text + '，查看全部推理强度');
           range.setAttribute('aria-valuetext', text);
-          stops.style.setProperty('--at', 100 * position / Math.max(1, levels.length - 1) + '%');
+          if (!stops.hasAttribute('data-drag')) snap();
           [...stops.children].forEach((dot, index) => dot.classList.toggle('filled', index <= position));
         }
         draw();
+        // The native range owns the discrete value. Only its visual thumb travels between stops.
+        let startX;
+        range.onpointerdown = event => {
+          if (!event.isPrimary || event.button !== 0 || range.disabled) return;
+          startX = event.clientX;
+          range.setPointerCapture(event.pointerId);
+        };
+        range.onpointermove = event => {
+          if (startX == null || !event.isPrimary || !event.buttons) return;
+          if (!stops.hasAttribute('data-drag') && Math.abs(event.clientX - startX) < 3) return;
+          const track = stops.getBoundingClientRect();
+          const fraction = Math.max(0, Math.min(1, (event.clientX - track.left) / track.width));
+          stops.dataset.drag = '';
+          stops.style.setProperty('--at', 100 * fraction + '%');
+        };
+        range.onlostpointercapture = range.onpointercancel = range.onpointerup = () => {
+          startX = null;
+          snap();
+        };
         range.oninput = () => {
           if (state.posting) return;
           state.effort = levels[range.valueAsNumber];
@@ -5071,8 +5144,17 @@
       }
       function renderChoices({ models, selected, level }, page) {
         const panel = el('Choices');
+        const previous = panel.firstElementChild;
+        const changing = previous && panel.dataset.page !== page && !reducedMotion.matches;
+        // Layout offsets exclude the entrance scale. Include any unfinished page translation.
+        const from = changing && {
+          height: panel.offsetHeight,
+          top: panel.offsetTop + (parseFloat(getComputedStyle(panel).translate.split(' ')[1]) || 0)
+        };
+        choiceResize?.cancel();
         if (panel.contains(document.activeElement)) el('Options').focus({ preventScroll: true });
-        panel.replaceChildren();
+        const content = node('div', '', 'wb-choice-page');
+        panel.replaceChildren(content);
         panel.dataset.page = page;
         function option(value, label, model) {
           const button = node('button', label, 'wb-choice-row');
@@ -5090,22 +5172,39 @@
             if (model && !model.efforts.length) closePopups(true);
             saveChoice('slider');
           });
-          panel.append(button);
+          content.append(button);
         }
-        if (page === 'slider') renderStrength(panel, selected, level);
+        if (page === 'slider') renderStrength(content, selected, level);
         else if (page === 'model') {
-          panel.append(node('div', '选择模型', 'wb-choice-title'));
+          content.append(node('div', '选择模型', 'wb-choice-title'));
           for (const model of models) option(model.id, model.name, model);
         } else {
-          panel.append(node('div', '选择推理强度', 'wb-choice-title'));
+          content.append(node('div', '选择推理强度', 'wb-choice-title'));
           for (const value of selected.efforts) option(value, workbenchEffortLabel(value));
         }
         if (state.status.demo && state.status.native_paid)
-          panel.append(node('small', '本机合成账号，发送会调用真实模型并消耗额度。'));
+          content.append(node('small', '本机合成账号，发送会调用真实模型并消耗额度。'));
         fitPopup(panel);
         const target = panel.querySelector('input:enabled,[aria-pressed=true]') || panel.querySelector('button');
         target.focus({ preventScroll: true });
         target.scrollIntoView({ block: 'nearest' });
+        if (!changing) return;
+        // Animate the shell from its current bounds. Never stretch the text or delay selection.
+        const height = panel.offsetHeight;
+        const dy = from.top - panel.offsetTop + (panel.classList.contains('wb-below') ? 0 : from.height - height);
+        choiceResize = panel.animate([
+          { height: from.height + 'px', translate: '0 ' + dy + 'px' },
+          { height: height + 'px', translate: '0 0' }
+        ], { duration: 230, easing: choiceEase });
+        previous.inert = true;
+        panel.append(previous);
+        const direction = page === 'slider' ? -1 : 1;
+        previous.animate([{ opacity: 0, translate: -10 * direction + 'px 0', filter: 'blur(3px)' }],
+          { duration: 85, easing: 'ease-out', fill: 'forwards' }).onfinish = () => previous.remove();
+        content.animate([
+          { opacity: 0, translate: 12 * direction + 'px 0', filter: 'blur(3px)' },
+          { opacity: 1, translate: '0 0', filter: 'blur(0)' }
+        ], { duration: 170, delay: 35, easing: choiceEase, fill: 'backwards' });
       }
       function syncComposer(requestedPage) {
         if (!state?.status || state.posting) return;
@@ -5118,8 +5217,17 @@
           : models.length ? '选择模型' : '暂无模型';
         const strength = !selected?.efforts.length ? '' : error ? '选择强度' : workbenchEffortLabel(level);
         if (el('ModelLabel').textContent !== label || el('EffortLabel').textContent !== strength) {
-          el('ModelLabel').textContent = label;
-          el('EffortLabel').textContent = strength;
+          const model = el('ModelLabel');
+          const trigger = el('Options');
+          const width = !el('Choices').hidden && !reducedMotion.matches && trigger.offsetWidth;
+          triggerResize?.cancel();
+          choiceText(model, label);
+          choiceText(el('EffortLabel'), strength);
+          if (width && width !== trigger.offsetWidth) {
+            const timing = { duration: 180, easing: choiceEase };
+            triggerResize = trigger.animate({ width: [width + 'px', trigger.offsetWidth + 'px'] }, timing);
+            model.animate({ flexShrink: [0, 0] }, timing);
+          }
           if (input.value) resizeInput();
         }
         const description = selected ? workbenchModelLabel(selected) : label;
@@ -5169,7 +5277,7 @@
         }
         if (event.target.dataset.choice && ['ArrowDown','ArrowUp','Home','End'].includes(event.key)) {
           event.preventDefault();
-          const buttons = [...el('Choices').querySelectorAll('button')];
+          const buttons = [...event.target.closest('.wb-choice-page').querySelectorAll('button')];
           const index = buttons.indexOf(event.target);
           const next = { Home: 0, End: buttons.length - 1, ArrowDown: index + 1, ArrowUp: index - 1 };
           buttons[(next[event.key] + buttons.length) % buttons.length].focus();
