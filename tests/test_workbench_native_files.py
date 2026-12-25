@@ -37,7 +37,7 @@ class NativeAttachments(unittest.TestCase):
         (self.root / "out" / "教学.txt").write_text("test")
         text, files = native.collect(self.root, '课程\n:codex-file-citation{path="in/original.pdf" purpose="source"}\n'
                                      ':codex-file-citation{path="out/教学.txt" purpose="output"}', [])
-        self.assertEqual(text, "课程\n来源（文件不可用）\n[教学.txt](教学.txt)")
+        self.assertEqual(text, "课程\n\n[教学.txt](教学.txt)")
         self.assertEqual([f.name for f in files], ["教学.txt"])
         self.assertEqual(native.collect(self.root, ':codex-file-citation{path="../escape.txt" purpose="output"}', [])[1], [])
 
@@ -76,11 +76,19 @@ class NativeAttachments(unittest.TestCase):
                          [p.read_bytes() for p in (word, tables, slides, pdf, image)])
         self.assertTrue(all(f.path.parent == self.dest for f in files))
 
+    def test_native_receipts_survive_unrelated_invalid_and_valid_links(self):
+        good = self.png(self.root / "images" / "生成图片-1.png")
+        (self.root / "out" / "note.txt").write_text("OK")
+        text, selected = native.collect(self.root, "[笔记](out/note.txt) [缺失](bad.txt)", [good],
+                                        before={}, destination=self.dest)
+        self.assertEqual([p.name for p in selected], ["note.txt",good.name])
+        self.assertIn("[笔记](note.txt)",text)
+
     def test_image_receipt_and_empty_answer(self):
         pic = self.png(self.root / "images" / "本轮.png")
         self.png(self.root / "images" / "中间图.png")
         text, files = self.submit("", [pic])
-        self.assertIn("1", text)
+        self.assertEqual(text, "")
         self.assertEqual([f.path.name for f in files], [pic.name])
         self.assertEqual(native.collect(self.root, "图片", [self.png(self.task / "别处.png")]), ("图片", []))
 
@@ -168,7 +176,7 @@ class NativeAttachments(unittest.TestCase):
             with self.subTest(target=target):
                 text, files = self.submit(f"有效正文 [成品]({target})", [image])
                 self.assertEqual(files, [])
-                self.assertEqual(text, "有效正文 成品（文件不可用）")
+                self.assertEqual(text, "有效正文 成品")
         self.assertEqual(list(self.dest.iterdir()), [])
 
     def test_links_and_directory_reparse_points(self):
@@ -198,6 +206,14 @@ class NativeAttachments(unittest.TestCase):
         body, files = native.collect(self.root, text, [], before=before)
         self.assertEqual(body, text)
         self.assertEqual(files, [self.root / "out/new.txt"])
+
+    def test_unavailable_item_during_validation_preserves_other_outputs(self):
+        (self.dest / "good.txt").write_bytes(b"ok")
+        item = dict(content="  原文  ",files=["gone.png","good.txt","broken.exe"],issues=[])
+        text, outputs = execution.collect(self.task,item,lambda: False)
+        self.assertEqual(text,"  原文  ")
+        self.assertEqual([f.path.name for f in outputs],["good.txt"])
+        self.assertEqual(item["issues"],["file","file"])
 
     def test_corrupt_office_never_reaches_upload(self):
         (self.root / "bad.pptx").write_bytes(b"fake deck")

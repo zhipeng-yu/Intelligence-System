@@ -663,3 +663,92 @@ test('multi-part answers, scoped citations, single-file rejection and immutable 
     assert.equal(db.sql.prepare('SELECT count(*) AS n FROM '+table).get().n,0);
   }
 });
+
+test('a crash after sending another answer preserves both receipts without duplicates', async t => {
+  const {db,call,send,claim,finish} = await setup(t);
+  const req = await send(), job = await claim();
+  const q = ask(job);
+  await call('worker/question',q);
+  await call(answerPath(req),answer(q,['甲','乙']));
+  await call('worker/question',{...q,questions:[],sent_at:100});
+  const signal = {kind:'steer',message:'追加',nonce:id()};
+  await call('signals/'+req.request_id,signal);
+  const ticket = {id:job.id,lease:job.lease};
+  await call('worker/signals',{...ticket,ack:[{nonce:signal.nonce,outcome:'accepted',sent_at:101}]});
+  const steps = [{agent:0,kind:'commentary',title:'文'.repeat(50000),state:'update'},
+    ...['甲','乙','  甲\n'].map((title,i)=>({agent:0,kind:'answer',title,
+      quote:q.questions[i%2].title,state:'completed',sentAt:i<2?100:102}))];
+  await call('worker/live-progress',{...ticket,revision:1,text:'字'.repeat(60001),stage:'正在回答',
+    activity:JSON.stringify({steps,plan:[],agents:[]})});
+  db.sql.exec('UPDATE workbench_jobs SET lease_until=0');
+  const last = (await call('threads/'+req.thread_id)).messages.at(-1);
+  assert.equal(last.system_status,true);
+  assert.deepEqual(last.activity.steps,steps);
+  assert.equal(db.sql.prepare('SELECT count(*) n FROM workbench_event_parts WHERE part<0').get().n,0);
+  await send(req.thread_id);
+  const next = await claim();
+  assert.deepEqual(next.messages[0].supplements.map(e=>e.text),['甲','乙','追加','  甲\n']);
+  await finish(next);
+});
+
+test('large event history, draft, receipt, signals and prior plans survive revisions and branches', async t => {
+  const {call, db, send, claim, finish, remove} = await setup(t);
+  const req = await send(), job = await claim();
+  const path = 'threads/'+req.thread_id, live = poll(req)+'&live=1';
+  const ticket = {id:job.id, lease:job.lease};
+  const text = '    https://example.org/lesson\r\n'+'文'.repeat(60001)+'😀';
+  const rows = Array.from({length:70}, (_,i) => ({agent:0,title:'核对 '+i+' Token',state:'completed'}));
+  const view = {steps:[...rows, {agent:0,title:'命令',state:'completed',kind:'commandExecution',
+    command:'python sample.py', output:'🎉'.repeat(310000)+'\nEND'},
+    {agent:0,kind:'webSearch',title:'网络搜索',detail:'https://example.org/lesson',state:'completed'},
+    {agent:0,kind:'planRevision',title:'',state:'update',rows}],
+    plan:rows, agents:rows.map((r,i)=>({...r,agent:i+1}))};
+  const signals = Array.from({length:21}, (_,i) => ({kind:'steer',message:'追加 '+i,nonce:id()}));
+  for (const s of signals) await call('signals/'+req.request_id,s);
+  const activity = JSON.stringify(view);
+  const liveBody = {...ticket, revision:2, stage:'正在回答', text, activity};
+  await call('worker/live-progress', liveBody);
+  await call('worker/live-progress', {...liveBody,revision:1,text:'stale'});
+  await call(live,null,{user:1,status:404});
+  const update = await call(live);
+  assert.equal(update.text,text);
+  assert.deepEqual(update.activity,view);
+  assert.deepEqual(update.signals.map(s=>s.message),signals.map(s=>s.message));
+  const usage = JSON.stringify({tokens:100,complete:true,images:0});
+  await call('worker/result',form({...ticket, status:'completed', content:text, activity, usage,
+    ack:JSON.stringify(signals.map(({nonce},i)=>({nonce,outcome:i===4?'missed':'accepted',sent_at:100+i})))}));
+  assert.equal(db.sql.prepare('SELECT COUNT(*) n FROM workbench_event_parts WHERE part<0').get().n,0);
+  const result = (await call(path)).messages.at(-1);
+  assert.deepEqual(result.activity,view);
+  assert.equal(result.content,text);
+  assert.equal(result.signals.length,21);
+  const second = await send(req.thread_id);
+  const next = await claim();
+  assert.deepEqual(next.messages[0].supplements.map(v=>v.text), signals.filter((_,i)=>i!==4).map(s=>s.message));
+  await finish(next);
+  const fork = await call('branches/'+second.request_id,{request_id:id(),content:'编辑',model:'gpt-6.2-sol',effort:'medium'},{status:202});
+  const forked = await claim();
+  assert.deepEqual(forked.messages[0].supplements,next.messages[0].supplements);
+  await finish(forked);
+  await remove(path);
+  const branch = (await call('threads/'+fork.thread_id)).messages[1];
+  assert.deepEqual(branch.activity,view);
+  assert.equal(branch.content,text);
+  await remove('threads/'+fork.thread_id);
+  assert.equal(db.sql.prepare('SELECT COUNT(*) n FROM workbench_event_parts').get().n,0);
+});
+
+test('file-only and structured question-only deliveries have no invented assistant prose', async t => {
+  const {call, send, claim} = await setup(t);
+  for (const onlyQuestion of [false,true]) {
+    const req=await send(), job=await claim();
+    const steps=onlyQuestion?[{kind:'question',state:'update',agent:0,title:'日期？',options:['周一','周二']}]:[];
+    await call('worker/result', form({id:job.id,lease:job.lease,status:'completed',content:'',
+      activity:JSON.stringify({steps,plan:[],agents:[]}),usage:JSON.stringify({tokens:10,complete:true,images:0})},
+      onlyQuestion ? undefined : 'OK'));
+    const last=(await call('threads/'+req.thread_id)).messages.at(-1);
+    assert.equal(last.content,'');
+    assert.deepEqual(last.activity.steps,steps);
+    assert.equal(last.files.length,onlyQuestion?0:1);
+  }
+});

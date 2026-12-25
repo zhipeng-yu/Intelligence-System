@@ -19,19 +19,20 @@ TOOLS = {"commandExecution": "执行命令", "fileChange": "更改文件", "webS
          "imageView": "查看图片", "imageGeneration": "生成图片", "contextCompaction": "压缩上下文",
          "mcpToolCall": "MCP", "dynamicToolCall": "工具", "collabAgentToolCall": "并行协作",
          "sleep": "等待", "plan": "制定计划"}
-SECRET = re.compile(r"(?i)https?://|[a-z]:[\\/]|\\\\|[a-z0-9_-]{24}|[\w.+-]+@|(?:password|api.?key|token|secret|bearer|cookie|authorization|密码|密钥|验证码|凭据)|\d{7}")
-
 # Only display the public command and terminal text. Keep credentials out of
 # the projection before any data crosses the worker boundary, including echoes.
 SENSITIVE = re.compile(
-    r"(?i)(?:(?:password|passwd|api[ _-]?key|token|secret|cookie|authorization|private.?key|"
-    r"worker[_-]key|signature|\bsig|\bkey|密码|密钥|验证码|凭据)[\"']?\s*[:=]|"
-    r"\bbearer\s+\S|https?://[^/\s]+@|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|ASIA|xox[baprs]-)[\w-]{6,}|"
-    r"\beyJ[\w-]+\.[\w-]+\.|(?:^|\s)(?:-u|--user|--password|--token|--api-key)\s+)")
+    r"(?i)(?:(?:password|passwd|api[ _-]?key|(?:access|refresh|auth|id|api)[_-]?token|secret|cookie|authorization|private.?key|"
+    r"worker[_-]key|signature|\bsig|密码|密钥|验证码|凭据)[\"']?\s*[:=]\s*\S|"
+    r"\btoken\s*=\s*(?!\d+\b)\S|\btoken[\"']\s*:\s*[\"']\S|"
+    r"\b(?:token|key)[\"']?\s*[:=]\s*[\"']?(?!\d+\b)(?:[a-z0-9_+./=-]{24,}|"
+    r"(?=[a-z0-9_+./=-]*[a-z])(?=[a-z0-9_+./=-]*[\d_+=-])[a-z0-9_+./=-]{8,})|"
+    r"[?&](?:token|key)=\S|\bbearer\s+\S|https?://[^/\s]+@|"
+    r"\b(?:sk-|gh[pousr]_|github_pat_|(?-i:AKIA|ASIA)|xox[baprs]-)[\w-]{6,}|"
+    r"\beyJ[\w-]+\.[\w-]+\.|(?:^|\s)(?:(?:-u|--user)\s+\S+:|(?:--password|--token|--api-key)[ =]))")
 KEY_BLOCK = re.compile(r"-----BEGIN [^-]*PRIVATE KEY-----.*?(?:-----END [^-]*PRIVATE KEY-----|\Z)", re.S)
 ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\Z))")
 REDACTED = "〔凭据已隐藏〕"
-SHORTENED = "…〔记录过长，部分内容省略〕"
 
 
 def public_terminal(value, root, secrets=(), partial=False):
@@ -49,7 +50,7 @@ def public_terminal(value, root, secrets=(), partial=False):
     if root:
         for prefix in (str(root), root.as_posix()):
             value = value.replace(prefix + "\\", "").replace(prefix + "/", "")
-    value = re.sub(r"(?i)[a-z]:[\\/]users[\\/][^\\/\r\n]+[\\/]", "~/", value)
+    value = re.sub(r"(?i)(?<![a-z0-9])[a-z]:[\\/]users[\\/][^\\/\r\n]+[\\/]", "~/", value)
     return "\n".join(REDACTED if SENSITIVE.search(line) else line for line in value.split("\n"))
 
 
@@ -57,12 +58,8 @@ def clock_ms():
     return time.time_ns() // 1_000_000
 
 
-def label(value, fallback, *, verbatim=False):
-    if not isinstance(value, str) or SECRET.search(value):
-        return fallback
-    if verbatim:
-        return value if value.strip() else fallback
-    return " ".join(value.split())[:110] or fallback
+def label(value, fallback):
+    return public_terminal(value, None) if isinstance(value, str) and value.strip() else fallback
 
 
 def tool(item):
@@ -107,6 +104,9 @@ class Activity:
         self.waiting = False
         self.last_delta = 0
         self.command_buffers = {}
+        self.has_questions = False
+        self.tool_buffers = {}
+        self.revision = 0
         self.thinking = set()
         self.input_images = {}
         self.secrets = tuple(v for v in (getattr(site, "key", None), (job or {}).get("lease"))
@@ -138,9 +138,9 @@ class Activity:
         else:
             streamed = self.command_buffers.pop(key, "")
             output = item.get("aggregatedOutput") or streamed
-            if streamed is None and not output:
-                row["output"] = previous.get("output", SHORTENED)
-            elif output or isinstance(item.get("aggregatedOutput"), str):
+            if streamed and output != streamed and len(streamed) > len(output):
+                output = streamed
+            if output or isinstance(item.get("aggregatedOutput"), str):
                 row["output"] = public_terminal(output, self.root, self.secrets)
         for field in ("exitCode", "durationMs"):
             if type(item.get(field)) is int:
@@ -156,16 +156,69 @@ class Activity:
             # Accumulate before redacting. Only publish complete lines while a
             # command is running, so a packet boundary cannot reveal a secret.
             buffer += delta
-            clipped = len(buffer) > 48000
-            self.command_buffers[key] = None if clipped else buffer
-            if not clipped and "\n" not in delta:
+            self.command_buffers[key] = buffer
+            if "\n" not in delta:
                 return
-            complete = buffer[:48000].rpartition("\n")[0].removesuffix("\r")
+            complete = buffer.rpartition("\n")[0].removesuffix("\r")
             row["output"] = public_terminal(complete, self.root, self.secrets)
-            if clipped:
-                row["output"] += SHORTENED
             self.last_delta = time.monotonic()
         self.notify()
+
+    def tool_update(self, method, data):
+        with self.lock:
+            self.revision += 1
+            key = 0, data["itemId"]
+            if method == "item/mcpToolCall/progress":
+                value = public_terminal(data.get("message"), self.root, self.secrets)
+                if value:
+                    self.steps["mcpProgress", self.revision] = dict(
+                        agent=0, title=value, kind="mcpToolCall", state="update", at=clock_ms())
+            elif key in self.steps:
+                buffer = self.tool_buffers.get(key, "") + data["delta"]
+                self.tool_buffers[key] = buffer
+                # As for command output, don't reveal a partial credential.
+                complete = buffer.rpartition("\n")[0]
+                if complete:
+                    self.steps[key]["detail"] = public_terminal(complete, self.root, self.secrets)
+                    self.last_delta = time.monotonic()
+        self.notify()
+
+    def question(self, item_id, index, title, options):
+        with self.lock:
+            self.has_questions = True
+            self.steps["question", item_id, index] = dict(
+                agent=0, kind="question", state="update", at=clock_ms(),
+                title=public_terminal(title, self.root, self.secrets),
+                options=[public_terminal(value, self.root, self.secrets) for value in options if isinstance(value, str)])
+        self.notify()
+
+    def details(self, item):
+        # Only public protocol fields. No raw envelopes, tool arguments,
+        # provider metadata, hidden reasoning or private child messages.
+        kind = item["type"]
+        lines = []
+        if kind == "webSearch":
+            action = item.get("action") or {}
+            lines = [item.get("query"), action.get("query"), *(action.get("queries") or []),
+                     action.get("url"), action.get("pattern")]
+            lines = list(dict.fromkeys(v for v in lines if isinstance(v, str) and v))
+            for result in item.get("results") or []:
+                if isinstance(result, dict):
+                    lines.extend(result.get(k) for k in ("title", "url", "snippet", "text"))
+                elif isinstance(result, str):
+                    lines.append(result)
+        elif kind == "plan":
+            lines.append(item.get("text"))
+        elif kind == "fileChange":
+            lines.extend(change.get("path") for change in item.get("changes") or [])
+        elif kind in ("dynamicToolCall", "mcpToolCall"):
+            result = item.get("result") or {}
+            for block in result.get("content") or item.get("contentItems") or []:
+                if isinstance(block, dict) and block.get("type") in ("text", "inputText"):
+                    lines.append(block.get("text"))
+            if isinstance(item.get("error"), dict):
+                lines.append(item["error"].get("message"))
+        return public_terminal("\n".join(v for v in lines if isinstance(v, str) and v), self.root, self.secrets)
 
     def answered(self, query, answers, at):
         with self.lock:
@@ -173,7 +226,7 @@ class Activity:
             for index, (question, answer) in enumerate(zip(query["questions"], answers)):
                 self.steps["answer", query["question_id"], index] = dict(
                     agent=0, kind="answer", state="completed", at=clock_ms(),
-                    title=answer, quote=question["title"])
+                    title=answer, quote=question["title"], sentAt=at)
         self.notify()
 
     def notify(self):
@@ -182,6 +235,7 @@ class Activity:
 
     def event(self, method, data, child=None):
         with self.lock:
+            self.revision += 1
             agent = 0
             if child:
                 agent = self.agents.setdefault(child, dict(agent=len(self.agents)+1, title="并行子任务",
@@ -208,12 +262,17 @@ class Activity:
             elif method == "turn/plan/updated":
                 # Each thread replaces only its own plan, even if two steps
                 # have the same wording. Never use a child message as a step.
-                self.plan = [p for p in self.plan if p["agent"] != agent]
-                self.plan.extend(dict(agent=agent, title=label(p["step"], "计划步骤", verbatim=True), state=p["status"])
-                                 for p in data["plan"][:48])
-                explanation = label(data.get("explanation"), "", verbatim=True)
-                if explanation and not child:
-                    self.steps["explanation"] = dict(agent=0, title=explanation, state="update", kind="commentary")
+                current = [dict(agent=agent, title=public_terminal(p["step"], self.root, self.secrets),
+                                state=p["status"]) for p in data["plan"]]
+                previous = [p for p in self.plan if p["agent"] == agent]
+                if previous and previous != current:
+                    self.steps["plan", self.revision] = dict(agent=agent, kind="planRevision",
+                        title="", state="update", rows=previous)
+                self.plan = [p for p in self.plan if p["agent"] != agent] + current
+                explanation = public_terminal(data.get("explanation"), self.root, self.secrets)
+                if explanation:
+                    self.steps["explanation", self.revision] = dict(agent=agent, title=explanation,
+                        state="update", kind="commentary", at=clock_ms())
             elif method in ("item/started", "item/completed"):
                 item = data["item"]
                 if item["type"] == "reasoning" and not child:
@@ -229,10 +288,20 @@ class Activity:
                 if item.get("exitCode") or item.get("success") is False:
                     status = "failed"
                 key = agent, item["id"]
-                row = dict(agent=agent, title=tool(item), state=status)
+                row = dict(agent=agent, title=public_terminal(tool(item), self.root, self.secrets), state=status)
                 if not child:
                     previous = self.steps.get(key, {})
                     row.update(kind=item["type"], at=previous.get("at", clock_ms()))
+                    details = self.details(item)
+                    if method == "item/completed":
+                        streamed = public_terminal(self.tool_buffers.pop(key, ""), self.root, self.secrets)
+                        if item["type"] == "fileChange" and streamed:
+                            details = "\n".join(filter(None, (details, streamed)))
+                        else:
+                            details = details or streamed
+                    details = details or previous.get("detail")
+                    if details:
+                        row["detail"] = details
                     if self.root and item["type"] == "commandExecution":
                         self.command_event(item, row, previous)
                     if item["type"] == "imageView":
@@ -242,8 +311,6 @@ class Activity:
                 self.steps[key] = row
             elif not child:
                 return
-            while len(self.steps) > 64:
-                del self.steps[next(iter(self.steps))]
         self.notify()
 
     def delivery(self, title, state):
@@ -253,38 +320,15 @@ class Activity:
 
     def snapshot(self, final=False):
         with self.lock:
-            result = dict(steps=[dict(row) for row in list(self.steps.values())[-64:]], plan=sorted(self.plan, key=lambda p: p["agent"])[:48],
-                          agents=list(self.agents.values())[-64:])
+            result = dict(steps=[dict(row) for row in self.steps.values()],
+                          plan=sorted(self.plan, key=lambda p: p["agent"]),
+                          agents=[dict(row) for row in self.agents.values()])
             if self.thinking and not final:
                 result["thinking"] = True
             if final:
                 for key in result:
                     result[key] = [dict(s, state="unreported") if s["state"] == "inProgress" else s for s in result[key]]
-        # The existing activity field is measured in UTF-16 units. Reduce
-        # terminal detail first, retaining public messages and truthful labels.
-        for limit in (None, 32000, 16000, 8192, 4096, 1024, 160, 0):
-            if limit is not None:
-                for row in result["steps"]:
-                    for field in ("output", "command"):
-                        if len(row.get(field, "")) > limit:
-                            row[field] = row[field][:limit] + SHORTENED
-            encoded = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
-            if len(encoded.encode("utf-16-le")) <= 96000:
-                return encoded
-        for key in ("steps", "plan"):
-            result[key] = [dict(s) for s in result[key]]
-            for row in result[key]:
-                for field in ("title", "quote"):
-                    if len(row.get(field, "")) > 110:
-                        row[field] = row[field][:110] + SHORTENED
-        encoded = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
-        while len(encoded.encode("utf-16-le")) > 96000:
-            for key in ("steps", "plan", "agents"):
-                if result[key]:
-                    result[key].pop(0)
-                    break
-            encoded = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
-        return encoded
+        return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
 
     def receipts(self):
         with self.lock:

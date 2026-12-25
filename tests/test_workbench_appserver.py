@@ -179,6 +179,14 @@ class Protocol(unittest.TestCase):
         self.wait_for_relay()
         self.assertEqual(self.response()["result"]["answers"]["size"]["answers"], ["A5"])
 
+    def test_mixed_question_never_forwards_secret_fields_or_discards_the_public_part(self):
+        self.rpc.poll_question = Mock(return_value={"answers":["A4"]})
+        self.request["params"]["questions"].append(dict(id="private", isSecret=True, question="Private"))
+        self.rpc.respond(self.request)
+        self.wait_for_relay()
+        self.assertEqual(self.response()["result"]["answers"], {"size":{"answers":["A4"]}})
+        self.assertNotIn("Private", str(self.rpc.poll_question.call_args_list))
+
     def test_no_secret_foreign_or_host_request_forwarded(self):
         self.rpc.poll_question = Mock()
         params = self.request["params"]
@@ -259,7 +267,8 @@ class Protocol(unittest.TestCase):
         self.assertEqual(view["plan"], [dict(agent=0, title="合并", state="unreported"),
                                          dict(agent=1, title="核对", state="completed")])
         self.assertEqual(view["agents"], [dict(agent=1, title="并行子任务 · 50 Token", state="completed")])
-        self.assertEqual(view["steps"], [dict(agent=1, title="执行命令 · Python · 退出码 0", state="completed")])
+        self.assertEqual(view["steps"][0], dict(agent=1, title="执行命令 · Python · 退出码 0", state="completed"))
+        self.assertEqual(view["steps"][1]["rows"], [dict(agent=1,title="核对",state="pending")])
 
     def test_cumulative_cost_missing_moderated_and_quota(self):
         tokens = ("thread/tokenUsage/updated", dict(tokenUsage=dict(total=dict(totalTokens=155))))
@@ -303,6 +312,41 @@ class Protocol(unittest.TestCase):
         usage.budget(1515)
         self.assertFalse(self.rpc.healthy())
         self.assertEqual(str(self.rpc.failure), QUOTA)
+
+    def test_failed_or_corrupt_sibling_does_not_cancel_another_image(self):
+        b64 = base64.b64encode(png()).decode("ascii")
+        image = dict(type="imageGeneration", status="completed", id="a", result=b64)
+        events = [("thread/tokenUsage/updated", dict(tokenUsage=dict(total=dict(totalTokens=155)))),
+                  ("item/completed", dict(item=image)),
+                  ("item/completed", dict(item=dict(image, id="b", status="failed"))),
+                  ("item/completed", dict(item=dict(image, id="c", result="bad")))]
+        self.assertEqual(self.simulate(events)[1], [(None, png())])
+        self.assertEqual(self.rpc.delivery_issues, ["image"])
+
+    def test_stream_urls_markdown_long_text_and_structured_question(self):
+        from automation.workbench_activity import Activity
+        progress = Mock()
+        progress.activity = Activity(None, Mock(progress=None))
+        parts = ["    前文。http", "s://example.org/lesson 后文", "[链接](https://example.org/1)", "文"*60001+"🙂\n"]
+        msg = dict(id="msg", type="agentMessage", phase="final_answer")
+        result = self.simulate([
+            ("item/started",dict(item=msg)),
+            *(("item/agentMessage/delta",dict(itemId="msg",delta=p)) for p in parts),
+            ("item/completed",dict(item=dict(msg,text="".join(parts),questions=[dict(title="时间？",options=["上午","下午"])]))),
+            ("thread/tokenUsage/updated",dict(tokenUsage=dict(total=dict(totalTokens=33))))],progress=progress)
+        self.assertEqual([entry.args[0] for entry in progress.call_args_list],
+                         ["".join(parts[:i+1]) for i in range(len(parts))])
+        self.assertEqual(result[0], "".join(parts))
+        q = json.loads(progress.activity.snapshot())["steps"][0]
+        self.assertEqual((q["kind"],q["title"],q["options"]), ("question","时间？",["上午","下午"]))
+
+    def test_stdio_reads_whole_frames_without_lifetime_byte_budget(self):
+        self.host.stdout = io.BytesIO(b'{"method":"one"}\n{"method":"two"}\n{"unfinished":')
+        self.rpc.remaining = 2
+        self.assertEqual(self.rpc.read()["method"],"one")
+        self.assertEqual(self.rpc.read()["method"],"two")
+        with self.assertRaises(ValueError):
+            self.rpc.read()
 
     def test_image_indirection_and_failed_revision(self):
         image = dict(type="imageGeneration", status="completed", id="a", fileId="file_1")

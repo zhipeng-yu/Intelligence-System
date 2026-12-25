@@ -37,9 +37,20 @@ class Responses(BaseHTTPRequestHandler):
         response_id = "resp_" + uuid.uuid4().hex
         emit("created", response={"id": response_id})
         item = self.server.reply(req)
+        if "--events" in sys.argv:
+            for index in range(70):
+                text = f"进度 {index}，解释 Token 计费规则，核对 10000000 点。key: 中文释义。" + "说明" * 360
+                note = dict(answer(text), phase="commentary")
+                emit("output_item.added", item=note)
+                emit("output_text.delta", item_id=note["id"], delta=text)
+                emit("output_item.done", item=note)
+            item = answer("    前文。https://example.org/lesson 后文仍应显示。"
+                          "[参考](https://example.org/article) " + "文" * 60001 + "🙂END")
         emit("output_item.added", item=item)
         if item["type"] == "message":
             emit("output_text.delta", item_id=item["id"], delta=item["content"][0]["text"])
+        if "--events" in sys.argv:
+            time.sleep(4)  # inspect live DOM before the authoritative completion
         emit("output_item.done", item=item)
         emit("completed", response={"id": response_id, "usage": {"input_tokens": 120, "output_tokens": 30,
              "total_tokens": 150, "input_tokens_details": {"cached_tokens": 20},
@@ -198,6 +209,8 @@ if __name__ == "__main__":
     stop = threading.Event()
     threading.Thread(target=watch_input, args=(stop,), daemon=True).start()
     reply = question if "--question" in sys.argv else sample
+    if "--events" in sys.argv:
+        reply = lambda _: answer("")
     if "--live" in sys.argv:
         from tests.workbench_bench.host_delivery import live
         reply = live

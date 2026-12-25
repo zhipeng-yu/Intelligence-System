@@ -3,7 +3,7 @@ import { upload } from './_uploads.js';
 import { hasPreview, officeWorker } from './_office.js';
 import { rates } from './_pricing.js';
 import { pointBudget, recordUsage } from './_quota.js';
-import { activity, confirm, signals } from './_live.js';
+import { activity, confirm, signals, packActivity } from './_live.js';
 import { recordAnswers, validAnswerReceipt, workerQuestion } from './_questions.js';
 import {
   attachments, bad, cleanup, download, expire, history, missing, missingProgressTable, offline, one, readBody,
@@ -221,22 +221,23 @@ async function progress(db, body) {
   const summary = live ? activity(body.activity) : null;
   if ((body.frame !== undefined && (!live || !validText(body.frame, 140000) || !/^[A-Za-z0-9+/]+=*$/.test(body.frame))) ||
       Object.keys(body).length !== 5 + Number(body.usage !== undefined) + Number(live) + Number(body.frame !== undefined) || !Number.isSafeInteger(revision) || revision < 1 ||
-      !stages.has(stage) || !validText(text, 60000)) return bad('处理进度无效。');
+      !stages.has(stage) || !validText(text, live ? Infinity : 60000)) return bad('处理进度无效。');
   // Authorize and replace in one statement. A delayed upload cannot overwrite
   // a newer snapshot, extend the lease or resurrect a completed job.
   try {
     const now = Date.now();
+    const packed = packActivity(db, id, summary, text);
     const update = statement(db, `INSERT INTO workbench_progress(job_id,revision,stage,text${live ? ',frame' : ''})
       SELECT id,?4,?5,?6${live ? ',?7' : ''} FROM workbench_jobs WHERE ${current}
       ON CONFLICT(job_id) DO UPDATE SET revision=excluded.revision,stage=excluded.stage,text=excluded.text
         ${live ? ',frame=excluded.frame' : ''}
-      WHERE excluded.revision>workbench_progress.revision`, id, hash, now, revision, stage, text,
+      WHERE excluded.revision>workbench_progress.revision`, id, hash, now, revision, stage, packed.text,
       ...(live ? [body.frame ?? null] : []));
     const ops = [update];
     if (live) {
       ops.push(statement(db, `UPDATE workbench_jobs SET activity=?5 WHERE ${current}
         AND EXISTS(SELECT 1 FROM workbench_progress WHERE job_id=?1 AND revision=?4) AND changes()>0`,
-        id, hash, now, revision, summary));
+        id, hash, now, revision, packed.raw), ...packed.writes);
     }
     if (body.usage !== undefined) ops.push(recordUsage(db, id, hash, now, current, body.usage, false));
     const saved = ops.length === 1 ? await update.run() : (await db.batch(ops))[0];
@@ -289,7 +290,7 @@ async function result(env, form) {
   if (!row || row.lease_until <= Date.now()) return lost();
   const status = form.get('status');
   const content = form.get('content');
-  if (!['completed', 'failed'].includes(status) || typeof content !== 'string' || content.includes('\0') || !content.trim()) {
+  if (!['completed', 'failed'].includes(status) || typeof content !== 'string' || content.includes('\0') || (status === 'failed' && !content.trim())) {
     return bad('结果格式不正确。');
   }
   if (status === 'failed' && (form.has('files') || form.has('upload_ids'))) return bad('失败任务不能携带文件。');
@@ -313,6 +314,9 @@ async function result(env, form) {
   } catch { return bad('操作回执无效。'); }
   const rejected = [];
   const files = await attachments(form, env, row.user_id, id, partial ? rejected : null);
+  if (!content.trim() && !files.length && !JSON.parse(summary || '{}').steps?.some(s => s.kind === 'question')) {
+    return bad('结果缺少正文、附件或追问。');
+  }
   if (rejected.length && summary) {
     const view = JSON.parse(summary);
     view.steps.push({ agent: 0, kind: 'delivery', state: 'failed', title: `${rejected.length} 件成品未通过网站文件校验` });
@@ -322,15 +326,16 @@ async function result(env, form) {
   // UPDATE cannot attach its own files to the winner's answer.
   const marker = crypto.randomUUID();
   // SQLite length() counts Unicode scalars, as does a Unicode-mode regex.
-  const chunks = content.match(/[^]{1,60000}/gu);
+  const chunks = content.match(/[^]{1,60000}/gu) || [''];
+  const packed = packActivity(db, id, summary);
   const saved = await storeFiles(env, files, id, 'assistant', () => {
     const now = Date.now();
     const finish = statement(db, `UPDATE workbench_jobs SET status=?4,reply=?5,updated_ms=?3,result_id=?6,lease_until=NULL
-      ${live ? ',activity=?7' : ''} WHERE ${current}`, id, hash, now, status, chunks[0], marker, ...(live ? [summary] : []));
+      ${live ? ',activity=?7' : ''} WHERE ${current}`, id, hash, now, status, chunks[0], marker, ...(live ? [packed.raw] : []));
     const ops = usage ? [recordUsage(db, id, hash, now, current, usage, true)] : [];
     if (ack.length) ops.push(confirm(db, id, hash, now, current, ack));
     if (answers.length) ops.push(recordAnswers(db, id, hash, now, current, answers));
-    ops.push(finish);
+    ops.push(finish, ...packed.writes);
     if (Object.keys(sources).length) {
       ops.push(statement(db, `INSERT INTO workbench_sources(job_id,path,object_key)
         SELECT j.id,a.key,f.object_key FROM workbench_jobs j CROSS JOIN json_each(?3) a
@@ -364,7 +369,7 @@ export async function worker(context, parts) {
   }
   if (request.method === 'GET' && parts.length === 2 && type === 'files' && uuid(id)) return workerFile(env, request, id);
   if (request.method !== 'POST' || parts.length !== 1) return missing();
-  if (type === 'result') return result(env, await readBody(request, true));
+  if (type === 'result') return result(env, await readBody(request, true, Infinity));
   if (type === 'signals') {
     const body = await readBody(request, false, 65536);
     return signals(env.DB, await identity(body.id, body.lease), current, body.ack);
@@ -374,7 +379,7 @@ export async function worker(context, parts) {
     const body = await readBody(request, false, 960000 + 8192);
     return workerQuestion(env.DB, body, await identity(body.id, body.lease), current);
   }
-  if (type === 'live-progress') return progress(env.DB, await readBody(request, false, 800000));
+  if (type === 'live-progress') return progress(env.DB, await readBody(request, false, Infinity));
   if (type === 'progress') return progress(env.DB, await readBody(request, false, 360000 + 1024));
   if (type === 'heartbeat') return heartbeat(env, await readBody(request, false, 320 * 1024), demo);
   if (type === 'native-check') return nativeCheck(env.DB, await readBody(request, false, 16 * 1024));

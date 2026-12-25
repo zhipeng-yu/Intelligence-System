@@ -243,7 +243,8 @@ class Output(NamedTuple):
 def collect(root, reply, cancelled):
     """Only explicit, validated flat files from the completed output directory."""
     content, names = reply.get("content"), reply.get("files")
-    if (not isinstance(content, str) or not content.strip() or "\0" in content
+    if (not isinstance(content, str) or "\0" in content
+            or not content.strip() and not names and "issues" not in reply
             or not isinstance(names, list) or len(names) > MAX_FILES):
         raise TaskError(OUTPUT_ERROR)
     out = root / "out"
@@ -254,18 +255,23 @@ def collect(root, reply, cancelled):
     paths = []
     seen = set()
     for name in names:
-        ext = extension(name, OUTPUT_ERROR)
-        path = out / name
         if cancelled():
             raise Cancelled
-        if not path.exists() or name.casefold() in seen:
-            raise TaskError(OUTPUT_ERROR)
+        try:
+            ext = extension(name, OUTPUT_ERROR)
+            path = out / name
+            attr = path.lstat()
+            if (name.casefold() in seen or not stat.S_ISREG(attr.st_mode) or attr.st_nlink != 1
+                    or path.resolve() != path
+                    or getattr(attr, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                    or not 0 < attr.st_size <= LIMIT - size):
+                raise TaskError(OUTPUT_ERROR)
+        except (OSError, TaskError):
+            if "issues" not in reply:
+                raise TaskError(OUTPUT_ERROR) from None
+            reply["issues"].append("file")
+            continue
         seen.add(name.casefold())
-        attr = path.lstat()
-        if (not stat.S_ISREG(attr.st_mode) or attr.st_nlink != 1 or path.resolve() != path
-                or getattr(attr, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
-                or not 0 < attr.st_size <= LIMIT - size):
-            raise TaskError(OUTPUT_ERROR)
         size += attr.st_size
         files.append(Output(path, FORMATS[ext], attr.st_size))
         paths.append("out/" + name)

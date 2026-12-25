@@ -48,7 +48,7 @@ pathlib.Path('done').touch()
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result.stdout
 
-    def wait_for_worker(self, count, mode="--desktop"):
+    def wait_for_worker(self, count, mode="--native-current-login"):
         log = self.root / "invocations"
         for _ in range(200):
             lines = log.read_text().splitlines() if log.exists() else []
@@ -89,7 +89,7 @@ pathlib.Path('done').touch()
         self.invoke("-Uninstall")
         self.assertTrue((self.root / "done").is_file())
 
-    def test_native_start_and_stop_share_the_desktop_supervisor(self):
+    def test_native_start_and_stop_share_the_default_supervisor(self):
         self.addCleanup(self.invoke, "-Stop")
         self.invoke("-NativeCurrentLogin")
         self.wait_for_worker(1, "--native-current-login")
@@ -100,14 +100,14 @@ pathlib.Path('done').touch()
         self.assertTrue((self.root / "done").is_file())
         self.wait_for_worker(1, "--native-current-login")
 
-    def test_install_switches_only_the_shortcut_and_uninstall_accepts_native(self):
+    def test_install_always_writes_only_the_native_shortcut(self):
         self.invoke("-Install")
-        self.assertRegex(self.invoke("-Status"), rb"True\s+False\s+Desktop")
+        self.assertRegex(self.invoke("-Status"), rb"True\s+False\s+NativeCurrentLogin")
         self.invoke("-Install", "-NativeCurrentLogin")
         self.invoke("-Install", "-NativeCurrentLogin")
         self.assertRegex(self.invoke("-Status"), rb"True\s+False\s+NativeCurrentLogin")
         self.invoke("-Install")
-        self.assertRegex(self.invoke("-Status"), rb"True\s+False\s+Desktop")
+        self.assertRegex(self.invoke("-Status"), rb"True\s+False\s+NativeCurrentLogin")
         self.invoke("-Install", "-NativeCurrentLogin")
         self.assertFalse((self.root / "invocations").exists())
         self.invoke("-Uninstall")

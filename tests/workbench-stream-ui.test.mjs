@@ -316,9 +316,9 @@ test('instant completions retain whole graphemes, active links and final Markdow
   const { complete, frames } = page();
   const body = complete('👩‍🏫e\u0301[参考](https://example.org/doc)\n\n`示例`', 'completed', 'sent');
   const link = body.childNodes[0].childNodes[1];
-  assert.equal(link.textContent, '参考（example.org）');
+  assert.equal(link.textContent, '参考');
   assert.ok(!link.inert);
-  assert.equal(body.textContent, '👩‍🏫e\u0301参考（example.org）示例');
+  assert.equal(body.textContent, '👩‍🏫e\u0301参考示例');
   assert.equal(frames.length, 0);
 });
 

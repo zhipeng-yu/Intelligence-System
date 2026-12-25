@@ -889,6 +889,8 @@
     .wb-step { min-width: 0; margin-top: 0; line-height: 1.6; font-size: 13px; }
     .wb-step:not(details) { display: flex; align-items: baseline; gap: 12px; padding-block: 5px; white-space: pre-wrap; }
     .wb-step [data-state] { flex: none; min-width: 3em; }
+    .wb-unavailable { text-decoration: underline dotted; cursor: help; }
+    .wb-step pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: .4em 0; }
     .wb-step [data-state=inProgress] { color: var(--wb-accent); font-weight: 600; }
     .wb-command summary { font-size: 14px; }
     .wb-command summary code { font: inherit; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -4589,7 +4591,7 @@
           if (update.status !== 'processing' || !Number.isSafeInteger(update.revision) ||
               update.revision < revision) throw new Error();
           const changed = update.revision > revision;
-          if (changed && (typeof update.text !== 'string' || update.text.length > 60000)) throw new Error();
+          if (changed && typeof update.text !== 'string') throw new Error();
           if (update.question && !update.question.questions && asked !== update.question.id) throw new Error();
           if (update.question?.id !== asked) {
             question?.(update.question);
@@ -4736,19 +4738,27 @@
     function workbenchTab(userId, changed = () => {}) {
       const prefix = 'wb-tab:' + encodeURIComponent(userId) + ':';
       let database;
-      async function files(action) {
-        database ??= new Promise((resolve, reject) => {
+      function openDraftStore() {
+        return database ??= new Promise((resolve, reject) => {
           const open = indexedDB.open('ledu-workbench-drafts', 1);
           open.onupgradeneeded = () => open.result.createObjectStore('files');
           open.onsuccess = () => resolve(open.result);
           open.onerror = () => reject(open.error);
         });
-        const db = await database;
+      }
+      // Open at sign-in so an immediate reload after the first selection
+      // doesn't race creation of the object store. No draft data is read here.
+      if ('indexedDB' in globalThis) openDraftStore().catch(() => {});
+      async function files(action) {
+        const db = await openDraftStore();
         return new Promise((resolve, reject) => {
           const tx = db.transaction('files', 'readwrite');
           const result = action(tx.objectStore('files'));
           tx.oncomplete = () => resolve(result?.result);
           tx.onabort = () => reject(tx.error);
+          // Each action queues all requests synchronously. Start committing
+          // now instead of depending on a callback after page navigation.
+          tx.commit?.();
         });
       }
       function discard(id) {
@@ -4801,7 +4811,7 @@
           const dirty = draft?.files.length && !draft.restoring && (draft.files.length !== draft.saved?.length ||
             draft.files.some((file, i) => file !== draft.saved[i]));
           let fileKey = draft?.restoring || draft?.files.length ? old : undefined;
-          if (dirty && globalThis.indexedDB) fileKey = crypto.randomUUID();
+          if (dirty && 'indexedDB' in globalThis) fileKey = crypto.randomUUID();
           const ok = save(name, draft && (draft.text || missingFiles || draft.requestId)
             ? { text: draft.text, requestId: draft.requestId, missingFiles, fileKey } : null);
           if (old !== fileKey) discard(old);
@@ -7078,8 +7088,8 @@
           /\[[^\]\n]{1,300}\]\(https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))+\)|https?:\/\/[^\s<>()，。；！？、]+/
         ].map(pattern => pattern.source).join('|') + ')', 'gi');
         function inline(element, line) {
-          // Text nodes only. Explicit HTTP(S) links show their destination
-          // host, never embed third-party resources or carry the site referrer.
+          // Preserve the label. Show the destination on hover, never embed
+          // third-party resources or carry the site referrer.
           line.split(tokens).forEach((part, index) => {
             if (!(index % 2)) element.append(part);
             else if (part.startsWith(':')) {
@@ -7107,7 +7117,14 @@
                 // Never resolve a model path or ID as a browser URL.
                 const label = part.slice(picture ? 2 : 1, end);
                 const file = attachment(target, picture);
-                if (!file) return element.append(files ? label + '（文件不可用）' : label);
+                if (!file) {
+                  const unavailable = node('span', label);
+                  if (files) {
+                    unavailable.title = '文件不可用';
+                    unavailable.className = 'wb-unavailable';
+                  }
+                  return element.append(unavailable);
+                }
                 const anchor = node('a', label);
                 anchor.href = fileUrl(file.id);
                 anchor.download = file.name;
@@ -7127,7 +7144,8 @@
               try {
                 const url = new URL(target);
                 if (url.username || url.password || !['https:', 'http:'].includes(url.protocol)) throw new Error();
-                const anchor = node('a', markdown ? part.slice(1, end) + '（' + url.hostname + '）' : part);
+                const anchor = node('a', markdown ? part.slice(1, end) : part);
+                anchor.title = url.hostname;
                 anchor.href = url.href;
                 anchor.target = '_blank';
                 anchor.rel = 'noopener noreferrer nofollow';
@@ -7669,6 +7687,7 @@
           const count = rows.length, running = rows.some(r => stateOf(r) === 'inProgress');
           const failed = rows.filter(r => r.state === 'failed').length;
           const done = rows.filter(r => r.state === 'completed').length;
+          if (kind === 'planRevision') return '此前计划 · ' + count + ' 项';
           if (kind === 'plan') return '计划 ' + done + '/' + count;
           if (kind === 'commandExecution') {
             const label = running ? '正在运行命令' : done + failed === count ? '已运行 ' + count + ' 条命令' : count + ' 条命令';
@@ -7778,7 +7797,9 @@
               const status = node('span', states[value] || value);
               status.dataset.state = value;
               const line = node('div', '', 'wb-step');
-              line.append(status, node('span', titleOf(row)));
+              const detail = node('span', titleOf(row));
+              if (row.detail) detail.append(node('pre', row.detail));
+              line.append(status, detail);
               if (oldLine) oldLine.replaceWith(line);
               else log.append(line);
             }
@@ -7795,7 +7816,9 @@
           if (activity.agents.length) items.push({ kind:'agents', rows:activity.agents });
           for (const row of activity.steps) {
             const kind = kindOf(row);
-            if (kind === 'signal') {
+            if (kind === 'planRevision') items.push({kind, rows:row.rows});
+            else if (kind === 'question') items.push({kind, row});
+            else if (kind === 'signal') {
               const signal = pending.get(row.nonce);
               if (signal) items.push({kind:'signal', row:{...signal, at:row.at}});
               pending.delete(row.nonce);
@@ -7819,6 +7842,10 @@
                   element.partial = { body:element, text:'', offset:0, fixed:0 };
                 }
                 workbenchPartial(element.partial, row.title, formattedReply);
+              } else if (kind === 'question') {
+                element = node('section', '', 'wb-question');
+                element.append(node('small','Codex 追问'), node('strong',row.title));
+                for (const option of row.options || []) element.append(node('span',option));
               } else if (kind === 'signal' || kind === 'answer') element = signalEntry(row);
               else element = groupEntry(kind, rows, element);
             }
@@ -8063,6 +8090,10 @@
               if (events) events.paint(packet, false);
               entry.append(events || executionView(packet));
             }
+            if (message.system_status) {
+              entry.setAttribute('aria-label','工作台状态');
+              entry.append(node('small','工作台状态'));
+            }
             const body = message.content && formatContent(message.content, message.files, used, { linked, sources: message.sources });
             for (const file of message.files.filter(f => f.mime.startsWith('image/') && !used.has(f.id)).slice(0, 4)) {
               used.add(file.id);
@@ -8129,7 +8160,7 @@
             actions.append(edit);
             entry.append(actions);
           }
-          if (!teacher && !(index === messages.length - 1 && thread.status === 'failed')) {
+          if (!teacher && !message.system_status && !(index === messages.length - 1 && thread.status === 'failed')) {
             entry.append(replyActions(message, messages[index-1]));
           }
           if (!teacher && index === messages.length - 1 && thread.status === 'failed') {

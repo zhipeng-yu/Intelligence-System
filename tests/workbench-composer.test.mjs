@@ -45,6 +45,37 @@ test('session drafts survive refresh by teacher, project and chat without storin
   assert.equal(second.load('x','').text, '另一账号');
 });
 
+test('the first attachment is queued for commit before leaving the page', async () => {
+  const calls = [], open = {}, store = storage();
+  const env = {sessionStorage:store, crypto, indexedDB:{open() { calls.push('open'); return open; }}};
+  runInNewContext(source,env);
+  const tab = env.workbenchTab('a');
+  assert.deepEqual(calls,['open']);
+  open.result = {transaction() {
+    return {
+      objectStore() { return { put(files) { calls.push(files[0].name); } }; },
+      commit() { calls.push('commit'); this.oncomplete(); }
+    };
+  }};
+  open.onsuccess();
+  tab.write('x','',{text:'保留', files:[{name:'draft.txt'}]});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,['open','draft.txt','commit']);
+  assert.doesNotMatch(JSON.stringify(store),/draft\.txt/);
+});
+
+test('a denied IndexedDB getter leaves sign-in and in-memory attachments available', async () => {
+  const env = {sessionStorage:storage(),crypto};
+  Object.defineProperty(env,'indexedDB',{get() { throw new Error('storage blocked'); }});
+  runInNewContext(source,env);
+  const tab = env.workbenchTab('a'), draft = {text:'保留',files:[{name:'draft.txt'}]};
+  tab.write('x','',draft);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(draft.unsaved,true);
+  assert.equal(draft.files[0].name,'draft.txt');
+  assert.equal(tab.load('x','').text,'保留');
+});
+
 test('unavailable tab storage does not prevent composing or choosing models', () => {
   const tab = tabs(undefined)('demo');
   tab.write('','',{ text:'demo', files:[] });

@@ -3,9 +3,8 @@
 Starts the production Ledu workbench supervisor for this Windows user.
 .DESCRIPTION
 Run .\automation\start-workbench.ps1 with no options to start now, or
-with -Install to add a shortcut for future sign-ins. Use -NativeCurrentLogin
-when starting or installing to run Codex locally as the signed-in Windows
-user, with that user's applications, network and Codex tools.
+with -Install to add a shortcut for future sign-ins. Both always use
+NativeCurrentLogin. The explicit -NativeCurrentLogin switch remains valid.
 An install changes future sign-ins only. -Status reports the installed mode
 and supervisor presence. The website's heartbeat determines availability.
 -Stop requests shutdown until the next start or sign-in. -Uninstall also
@@ -26,7 +25,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $shell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $desktopLaunch = '-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "' + $PSCommandPath + '" -Run'
 $nativeLaunch = $desktopLaunch + ' -NativeCurrentLogin'
-$launch = if ($NativeCurrentLogin) { $nativeLaunch } else { $desktopLaunch }
+$launch = $nativeLaunch
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $hash = [Security.Cryptography.SHA256]::Create()
 try {
@@ -125,7 +124,7 @@ try {
     $info = [Diagnostics.ProcessStartInfo]::new()
     $info.FileName = $python
     $info.WorkingDirectory = $root
-    $workerMode = if ($NativeCurrentLogin) { '--native-current-login' } else { '--desktop' }
+    $workerMode = '--native-current-login'
     $info.Arguments = "-E -s -B -X utf8 -m automation.workbench_worker $workerMode --base-url https://ledu-school-archive.pages.dev --exit-on-stdin-close"
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true

@@ -90,7 +90,7 @@ def _format(raw):
 
 def decode(value: str) -> bytes:
     """Accept inline bytes from result or url, never remote or file URLs."""
-    if not isinstance(value, str) or not value or len(value) > 90 * 1024 * 1024:
+    if not isinstance(value, str) or not value:
         raise TaskError(OUTPUT_ERROR)
     header = re.match(r"data:image/(png|jpeg|webp);base64,", value, re.I | re.ASCII)
     try:
@@ -131,7 +131,7 @@ def _rewrite(text, paths):
     return _LINK.sub(replace, text)
 
 
-def store_images(root: Path, text: str, images: list[tuple[str | None, bytes]]) -> tuple[str, list[Path]]:
+def store_images(root: Path, text: str, images: list[tuple[str | None, bytes]], *, issues=None) -> tuple[str, list[Path]]:
     """Writers have exited. Allocate private filenames independent of savedPath."""
     if not images:
         return text, []
@@ -148,29 +148,37 @@ def store_images(root: Path, text: str, images: list[tuple[str | None, bytes]]) 
         aliases, originals, generated = {}, {}, []
         index = 1
         for saved, raw in images:
-            kind = _format(raw)
-            while f"生成图片-{index}" in taken:
+            try:
+                kind = _format(raw)
+                while f"生成图片-{index}" in taken:
+                    index += 1
+                target = folder / f"生成图片-{index}.{kind}"
                 index += 1
-            target = folder / f"生成图片-{index}.{kind}"
-            index += 1
-            with target.open("xb") as output:
-                output.write(raw)
-            generated.append(target)
-            if saved:
-                key = _key(saved)
-                if key is None or key in aliases:
-                    raise ValueError
-                relative = target.relative_to(root).as_posix()
-                aliases[key] = relative
-                # Plain-text references outside link destinations may also
-                # contain the exact path. Do not expose a private thread path.
-                ordinary = saved.removeprefix("\\\\?\\")
-                for alias in {saved, saved.replace("\\", "/"), ordinary, ordinary.replace("\\", "/")}:
-                    originals[alias] = relative
+                with target.open("xb") as output:
+                    output.write(raw)
+                generated.append(target)
+                if saved:
+                    key = _key(saved)
+                    if key is None or key in aliases:
+                        raise ValueError
+                    relative = target.relative_to(root).as_posix()
+                    aliases[key] = relative
+                    # Plain-text references outside link destinations may also
+                    # contain the exact path. Do not expose a private thread path.
+                    ordinary = saved.removeprefix("\\\\?\\")
+                    for alias in {saved, saved.replace("\\", "/"), ordinary, ordinary.replace("\\", "/")}:
+                        originals[alias] = relative
+            except (ValueError, OSError, TaskError, TypeError, AttributeError):
+                if issues is None:
+                    raise
+                issues.append("image")
         if aliases:
             text = _rewrite(text, aliases)
             for alias in sorted(originals, key=len, reverse=True):
                 text = text.replace(alias, originals[alias])
         return text, generated
     except (ValueError, OSError, TypeError, AttributeError):
-        raise TaskError(OUTPUT_ERROR) from None
+        if issues is None:
+            raise TaskError(OUTPUT_ERROR) from None
+        issues.append("image")
+        return text, []

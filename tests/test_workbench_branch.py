@@ -63,6 +63,26 @@ class NativeBranch(unittest.TestCase):
         for chat in (first, edited, source):
             self.host.forget(chat.root, chat.binding(), lambda: False)
 
+    def test_existing_branch_cold_recovery_uses_only_its_own_confirmed_transcript(self):
+        source = self.source
+        source.submit("Q-OTHER")
+        edited = Chat(self.host)
+        edited.rows = source.rows[:2]
+        send(edited, "Q-EDIT", branch=point(source, 1))
+        original = edited.binding()
+        edited.rows[2]["supplements"] = [dict(kind="answer",question="Which?",text="  VALUE37\n"),
+                                         dict(kind="steer",text="ADD91")]
+        self.host.idle.close()
+        self.host.rpc(edited.root, lambda: False, lambda rpc: rpc.call("thread/delete",threadId=original["codex"]))
+        send(edited, "Q-CONTINUE", branch_chat=True)
+        saved = edited.binding()
+        self.assertNotEqual(saved["codex"], original["codex"])
+        index = (self.host.workspaces / edited.scope / saved["workspace"] / "in/000000.txt").read_bytes().decode()
+        self.assertIn("  VALUE37\n",index)
+        self.assertLess(index.index("VALUE37"),index.index("ADD91"))
+        self.assertNotIn("Q-OTHER",index)
+        self.assertEqual(self.calls[-1], ["Q-CONTINUE"])
+
     def test_missing_native_history_never_reconstructed_for_a_branch(self):
         source = self.source
         source.submit("Q-TWO")

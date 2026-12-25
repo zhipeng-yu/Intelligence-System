@@ -30,10 +30,10 @@ def excerpt(value, limit=65):
 
 def picture(path, ext, preview):
     # WebP decoders buffer the entire compressed stream before checking pixels.
-    if ext == "webp" and path.stat().st_size > 100 * 1024 * 1024:
+    if preview and ext == "webp" and path.stat().st_size > 100 * 1024 * 1024:
         raise ValueError
     with Image.open(path, formats=[IMAGES[ext]]) as source:
-        if source.width * source.height > 32_000_000:
+        if preview and source.width * source.height > 32_000_000:
             raise ValueError
         label = f"图片 {source.width} × {source.height} 像素"
         if not preview:

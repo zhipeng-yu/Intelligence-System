@@ -147,7 +147,7 @@ class Transport(unittest.TestCase):
 
 
 class ProgressTests(unittest.TestCase):
-    def test_public_updates_keep_multiline_text_and_plan_explanation_within_transport_size(self):
+    def test_public_updates_keep_all_multiline_text_and_plan_explanation(self):
         view = Activity(None, worker.Lease(task(), threading.Event()))
         comment = "第一行\n  第二行。 " * 40
         view.event("commentary", dict(id="a", text=comment))
@@ -159,8 +159,9 @@ class ProgressTests(unittest.TestCase):
         for i in range(70):
             view.event("commentary", dict(id=str(i), text=comment * 4))
         raw = view.snapshot(final=True)
-        self.assertLessEqual(len(raw.encode("utf-16-le")), 96000)
-        self.assertEqual(len(json.loads(raw)["steps"]), 64)
+        steps = json.loads(raw)["steps"]
+        self.assertEqual(len(steps), 72)
+        self.assertEqual([step["title"] for step in steps[2:]], [comment * 4] * 70)
 
     def test_quiet_live_tool_retries_latest_snapshot_and_cumulative_usage_without_new_events(self):
         lease = worker.Lease(task(), threading.Event())
@@ -234,7 +235,7 @@ class ProgressTests(unittest.TestCase):
             view.check()
         self.assertEqual(view.receipts(), [{"nonce":stop["nonce"], "outcome":"accepted"}])
 
-    def test_full_snapshots_are_ordered_coalesced_and_unicode_bounded(self):
+    def test_full_snapshots_are_ordered_coalesced_and_preserve_unicode(self):
         job = task()
         lease = worker.Lease(job, threading.Event())
         sent = []
@@ -260,7 +261,7 @@ class ProgressTests(unittest.TestCase):
         for revision, (action, payload, _) in enumerate(sent, 1):
             self.assertEqual(action, "progress")
             self.assertEqual(payload, {**lease.ticket, "revision": revision, "stage": ("正在回答", "正在核对")[revision-1],
-                                       "text": ("第一段", "末" * 59999)[revision-1]})
+                                       "text": ("第一段", "末" * 59999 + "😀")[revision-1]})
 
     def test_progress_failure_does_not_interrupt_a_final_result(self):
         for failure in (worker.Unavailable(), worker.Rejected(409)):

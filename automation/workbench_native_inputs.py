@@ -116,7 +116,8 @@ def inputs(task, root, job, messages, history, resumed, cancelled, *, source_fil
             if number == len(rows):
                 current = lines
             elif not resumed or lines:
-                index.extend([f"第 {number} 条　{role}", *lines])
+                author = "工作台状态" if role == "assistant" and row.get("system_status") else role
+                index.extend([f"第 {number} 条　{author}", *lines])
                 if not resumed:
                     index.append(row["content"])
                     for part in row.get("supplements", []):

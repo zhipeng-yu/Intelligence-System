@@ -2,28 +2,30 @@
 
 ## 正式环境
 
-2026-12-25 [正式站](https://ledu-school-archive.pages.dev/) Pages `dae68bba`，网页、Functions、处理器 `3d64df8`，D1 已应用 `0033`，共 30 项。[验收记录](artifacts/workbench-host/report.md)含历次版本。前版 Pages `4deb7654`、处理器 `d3d198f`。**回退保留新增表和列，旧 Functions 只能读长回答首段，须保留续段读取能力。**
+2026-12-25 [正式站](https://ledu-school-archive.pages.dev/) Pages `dae68bba`，网页、Functions、处理器 `3d64df8`，D1 至 `0033`（30 项）。[历次验收及前版](artifacts/workbench-host/report.md)。
+
+**[0034 仅本地验收](artifacts/workbench-host/native-audit-20261225.md)**。授权且三项清零后，先核对并迁移 `0034`，再更新 Functions、网页和处理器。回退保留表、列及长回答和事件分段读取。
 
 ## 运行
 
-遵守[硬性规则](AGENTS.md)。需 Windows 登录会话、Conda base、pywin32、PyMuPDF、Pillow、defusedxml 和已登录的官方 Codex。网页核验归属，处理器凭独立密钥按租约领取 D1 任务，成品存 R2。勿在桌面续写工作台线程或记录凭据、手机号。
+遵守[硬性规则](AGENTS.md)。需 Windows 登录会话、Conda base、pywin32、PyMuPDF、Pillow、defusedxml 和已登录的官方 Codex。成品存 R2。勿在桌面续写工作台线程或记录凭据、手机号。
 
 ```powershell
 Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\3d64df8"
 .\automation\start-workbench.ps1 -Status
 ```
 
-- 启动用 `-NativeCurrentLogin`，自启用 `-Install -NativeCurrentLogin`，停机用 `-Stop`。无参数是旧 Desktop，`--native` 是旧 LPAC。升级 Codex 先验空线程、固定回包、Work 指引和网页交付上下文。
-- 心跳 5 秒，失联 20 秒停收。租约 90 秒，每 20 秒续租，75 秒未确认自行停止。静默约 60 秒探测，再约 60 秒无响应则中断。追问占一个名额。App Server 卸载线程后可空闲复用 180 秒。
-- 追加、停止走 `turn/steer`、`turn/interrupt`。回执不明查原聊天，勿重派。网站确认停止且原生中断记录匹配时续用原线程，分支按官方轮次定位。按账号和聊天保存工作目录，每轮更新 `in`，停止后续聊和冷恢复可读 `in/000000.txt`。
-- `activity` 展示公开事件、命令和输出，隐藏凭据，不传内部推理。浏览器快照用 `browser-preview.png`。模型与强度取自 `status.catalog`，失效须重选。
-- 原版式预览由心跳唤醒独立队列，需本机 Word、Excel、PowerPoint。按版本缓存打印页，失败可切内容模式。分支共享不可变文件，最后一个引用删除才清理原件。
+- 启动用 `-NativeCurrentLogin`，自启用 `-Install -NativeCurrentLogin`，停机用 `-Stop`。现网须显式指定模式。新版无参数或仅 `-Install` 也用同一模式，异常不回退。升级 Codex 先验空线程、固定回包、Work 指引和交付上下文。
+- 心跳 5 秒，失联 20 秒停收。租约 90 秒，每 20 秒续租，75 秒未确认即停。静默 60 秒探测，再等 60 秒无响应则中断。追问占一席。卸载线程后 App Server 空闲复用 180 秒。
+- 追加用 `turn/steer`，停止用 `turn/interrupt`。回执不明查原聊天，勿重派。停止与原生中断匹配才续用原线程。分支按官方轮次定位。账号、聊天各有工作目录，每轮更新 `in`，停止及冷恢复可读 `in/000000.txt`。
+- `activity` 记录公开事件、命令及输出，凭据脱敏，不传内部推理。浏览器快照用 `browser-preview.png`。模型与强度取自 `status.catalog`，失效须重选。
+- 心跳唤醒原版式预览队列，需本机 Word、Excel、PowerPoint。按版本缓存打印页，失败切内容模式。分支共享不可变原件，删完引用才清理。
 
 ## 切换
 
-1. 确认排队、运行、`workbench_token_holds` 均为零。Pages 从核准提交提取 `.assetsignore` 列出的静态文件及路由，带 Functions，保留绑定。PDF.js 6.5.438 两个脚本和许可来自 npm `pdfjs-dist`。
-2. 仅更新网页无需停处理器。换处理器时趁心跳刚更新，用一条条件更新确认三项清零并置 `workbench_service.ready=0`。复核暂停和三项清零，随即停机，心跳可能恢复接单。
-3. 停机后、启动前复核三项。若有新任务先恢复原服务核对，勿自动重派。旧目录 `-Uninstall`，从新目录安装并启动。核对唯一正式进程、自启、连续心跳、在线、非演示、8 路和 9 模型。保留旧版、数据和工作目录。
+1. 确认排队、运行、待结算（`workbench_token_holds`）均为零。Pages 从核准提交提取 `.assetsignore` 列出的静态文件及路由，带 Functions，保留绑定。PDF.js 6.5.438 两个脚本和许可来自 npm `pdfjs-dist`。
+2. 仅更新网页无需停机。换处理器时趁心跳刚更新，条件确认三项清零并置 `workbench_service.ready=0`。复核暂停和三项清零，随即停机，心跳可能恢复接单。
+3. 停机后、启动前复核三项。有新任务先恢复原服务核对，勿自动重派。旧目录 `-Uninstall`，新目录安装并启动。核对唯一正式进程、自启、连续心跳、在线、非演示、8 路和 9 模型。保留旧版、数据和工作目录。
 
 ## 积分
 

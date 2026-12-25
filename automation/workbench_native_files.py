@@ -114,7 +114,7 @@ def _rewrite(text, replace, cite, prose, quoted):
 
 def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: False,
             destination: Path | None = None, baseline=None, before=None,
-            source_files=None, sources=None, issues=None) -> tuple[str, list[Path]]:
+            source_files=None, sources=None, issues=None, questions=False) -> tuple[str, list[Path]]:
     """Use a fresh private cwd, optionally populated by workspace.restore().
 
     With destination=task/out the worker's usual workbench_execution.collect
@@ -164,7 +164,7 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
             issues.append("link")
             # Keep the model's label, never substitute another file or expose
             # an invalid local path as a browser target.
-            return (match[2] or "附件") + "（文件不可用）"
+            return match[2] or ""
 
     def cite(match):
         target, purpose = match.groups()
@@ -175,13 +175,14 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
                 if sources is not None and key in (source_files or {}):
                     sources[key] = source_files[key]
                     return f':codex-file-citation{{path="{key}" purpose="source"}}'
-                return "来源（文件不可用）"
+                issues.append("source")
+                return ""
             if any(c in target for c in "<>"):
                 raise ValueError
             return replace(_LINK.fullmatch("[](<" + target + ">)"))
         except (OSError, ValueError, TaskError):
             issues.append("citation")
-            return "来源（文件不可用）" if purpose == "source" else "附件（文件不可用）"
+            return ""
 
     def link(match):
         marker, label, target = match.groups()
@@ -234,7 +235,8 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
                         select(path)
                     except (ValueError, TaskError, OSError):
                         issues.append("file")
-        # Signed image results are distinct from incidental workspace files.
+        # On the local route images contains only this turn's signed receipts.
+        # An unrelated document link or broken sibling must not suppress them.
         if before is not None or not selected and not issues:
             for image in images:
                 try:
@@ -244,10 +246,8 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
                     select(image)
                 except (OSError, ValueError, TaskError):
                     issues.append("image")
-        if not content.strip() and not selected:
+        if not content.strip() and not selected and not questions and not issues:
             raise ValueError
-        if not content.strip():
-            content = f"已生成 {len(selected)} 个文件。"
         if not selected:
             return content, []
         if destination is None:

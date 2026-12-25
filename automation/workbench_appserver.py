@@ -44,6 +44,7 @@ class Rpc:
         self.pending = deque()
         self.active = False
         self.questions = []
+        self.delivery_issues = []
         self.poll_question = None
         self.turn = None
         self.finished = threading.Event()
@@ -108,9 +109,8 @@ class Rpc:
     def ask(self, event):
         params = event["params"]
         group = (params["threadId"], params["turnId"])
-        questions = params["questions"]
-        if (group != self.turn or not questions or any(q.get("isSecret") for q in questions)
-                or self.poll_question is None):
+        questions = [q for q in params["questions"] if not q.get("isSecret")]
+        if group != self.turn or not questions or self.poll_question is None:
             self.send({"id": event["id"], "result": {"answers": {}}})
             return
         blocking = params["isBlocking"]
@@ -123,8 +123,6 @@ class Rpc:
 
         def relay():
             answers = {}
-            unavailable = None
-
             def exhausted():
                 if self.usage and self.usage.exhausted():
                     self.failure = TaskError(QUOTA)
@@ -141,14 +139,8 @@ class Rpc:
                     if response is None:
                         # A brief website outage must not discard a pending
                         # question. Reuse its id, never restart the turn.
-                        now = time.monotonic()
-                        if unavailable is None:
-                            unavailable = now
-                        elif now - unavailable >= 30:
-                            raise OSError
                         self.finished.wait(0.8)
                         continue
-                    unavailable = None
                     values = response.get("answers")
                     if values is not None:
                         if (len(values) != len(questions)
@@ -187,7 +179,8 @@ class Rpc:
         threading.Thread(target=relay, daemon=True).start()
 
     def read(self):
-        # Read a complete JSONL event even when it includes many original images.
+        # stdio is newline-delimited JSON. A byte budget here could split a
+        # valid event or end a healthy turn after many small tool updates.
         line = self.child.stdout.readline()
         if not line.endswith(b"\n"):
             raise ValueError
@@ -217,6 +210,10 @@ class Rpc:
         method, params = event["method"], event["params"]
         if method == "item/tool/requestUserInput":
             return self.ask(event)
+        # The signed server handles normal local tools under never. A separate
+        # approval or OAuth challenge isn't consent to change host permissions.
+        elif method == "mcpServer/elicitation/request":
+            result = {"action": "cancel"}
         elif method in ("item/commandExecution/requestApproval", "item/fileChange/requestApproval"):
             result = {"decision": "decline"}
         elif method == "item/permissions/requestApproval":
@@ -230,10 +227,13 @@ class Rpc:
             return
         self.send({"id": event["id"], "result": result})
 
-    def question(self, title, options):
-        text = "\n".join([title, *("- " + choice for choice in options or [])])
-        if title.strip() and text not in self.questions:
-            self.questions.append(text)
+    def question(self, item_id, index, question):
+        title = question.get("title")
+        if not isinstance(title, str) or not title.strip() or question.get("isSecret"):
+            return
+        self.questions.append(question)
+        if self.activity:
+            self.activity.question(item_id, index, title, question.get("options") or [])
 
     def call(self, method, **params):
         self.number += 1
@@ -255,6 +255,7 @@ class Rpc:
             # another thread's usage or completion, even before turn/start returns.
             if self.active and event.get("method") in (
                     "item/started", "item/agentMessage/delta", "item/commandExecution/outputDelta",
+                    "item/plan/delta", "item/fileChange/outputDelta", "item/mcpToolCall/progress",
                     "item/completed", "turn/started",
                     "turn/completed", "turn/plan/updated", "thread/tokenUsage/updated", "thread/settings/updated"):
                 self.pending.append(event)
@@ -425,7 +426,7 @@ class Rpc:
         live[tid] = turn_id
         if self.activity:
             self.activity.bind(self, env["cwd"])
-        images = []
+        images = {}
         timings = {}
 
         while True:
@@ -500,14 +501,17 @@ class Rpc:
                     raise TaskError(QUOTA)
             elif method == "item/commandExecution/outputDelta" and main and self.activity:
                 self.activity.output_delta(data)
+            elif main and self.activity and method in ("item/plan/delta", "item/fileChange/outputDelta",
+                                                       "item/mcpToolCall/progress"):
+                self.activity.tool_update(method, data)
             elif method == "item/agentMessage/delta":
                 if main and self.activity and data["itemId"] in updates:
                     key = data["itemId"]
                     updates[key] += data["delta"]
                     text = public_text(updates[key], Path(env["cwd"]), partial=True)
                     self.activity.event("commentary", dict(id=key, text=text, partial=True))
-                if main and public and data["itemId"] == public and len(draft) < 60000:
-                    draft += data["delta"][:60000-len(draft)]
+                if main and public and data["itemId"] == public:
+                    draft += data["delta"]
                     if progress:
                         progress(public_text(draft, Path(env["cwd"]), partial=True), "正在回答")
             elif method in ("item/started", "item/completed"):
@@ -536,13 +540,18 @@ class Rpc:
                             updates.pop(key, None)
                             self.activity.event("commentary", dict(id=key, text=public_text(item["text"], Path(env["cwd"]))))
                     if not opening:
-                        for q in item.get("questions") or []:
-                            self.question(q["title"], q.get("options"))
-                    public = key if opening and item.get("phase") == "final_answer" else None
+                        for index, q in enumerate(item.get("questions") or []):
+                            self.question(key, index, q)
+                    public = key if opening and item.get("phase") in ("final_answer", None) else None
+                    if public:
+                        draft = final or ""
                     if not opening and item.get("phase") in ("final_answer", None):
-                        if final is not None:
-                            raise ValueError
-                        final = item["text"]
+                        # A structured question can be emitted in its own empty
+                        # message. It must not replace an earlier answer.
+                        if final is None:
+                            final = item["text"]
+                        elif item["text"]:
+                            final += item["text"]
                         self.final_received = True
                 elif kind in STAGES:
                     # A parallel command can overlap the parent's answer or
@@ -563,29 +572,37 @@ class Rpc:
                         if kind == "imageGeneration":
                             if item.get("status") != "completed" or item.get("failure"):
                                 if main:
-                                    images.clear()
+                                    images.pop(key, None)
                             else:
                                 if main:
-                                    images.append(item)
+                                    images[key] = item
                                 usage.image()
 
         self.reusable = not agents and not self.questions
         result = []
-        for item in images:
-            b64 = item.get("result")
-            if not b64:
-                image = self.call("thread/images/read", threadId=tid, turnId=turn_id, itemId=item["id"], index=0)
-                b64 = image.get("result") or image.get("url")
-            result.append((item.get("savedPath"), decode(b64)))
-        parts = [final] if final else []
-        parts.extend(q for q in self.questions if q.splitlines()[0] not in (final or ""))
-        return "\n\n".join(parts), result, totals[tid]
+        for item in images.values():
+            try:
+                b64 = item.get("result")
+                if not b64:
+                    image = self.call("thread/images/read", threadId=tid, turnId=turn_id, itemId=item["id"], index=0)
+                    b64 = image.get("result") or image.get("url")
+                result.append((item.get("savedPath"), decode(b64)))
+            except (ValueError, TaskError, KeyError, TypeError):
+                self.delivery_issues.append("image")
+        return final or "", result, totals[tid]
 
 
 def public_text(text, root, partial=False):
     for prefix in (str(root), root.as_posix()):
         text = text.replace(prefix + "\\", "").replace(prefix + "/", "")
-    # Avoid exposing a half-streamed absolute path or local Markdown target.
+    # Drive letters must start a path, not end a URI scheme. Only withhold
+    # an unfinished local prefix at the tail, never subsequent public text.
     if partial:
-        text = re.split(r"(?i)(?:[a-z]:[\\/]|file:///|sandbox:)", text, maxsplit=1)[0]
-    return re.sub(r"(?i)[a-z]:[\\/]users[\\/][^\\/\r\n]+[\\/]", "~/", text)
+        text = re.sub(r"(?i)(?<![a-z0-9])(?:[a-z]:[\\/]users[\\/][^\\/\r\n]*|(?:file:///|sandbox:)[^\s)]*)\Z", "", text)
+        for prefix in (str(root), root.as_posix()):
+            if len(prefix) > 3:
+                for n in range(min(len(text), len(prefix)), 3, -1):
+                    if text.endswith(prefix[:n]):
+                        text = text[:-n]
+                        break
+    return re.sub(r"(?i)(?<![a-z0-9])[a-z]:[\\/]users[\\/][^\\/\r\n]+[\\/]", "~/", text)

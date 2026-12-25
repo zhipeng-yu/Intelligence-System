@@ -19,7 +19,8 @@ test('workbench citations show the source domain and do not send a referrer', ()
     '\n[笔记](notes.pdf)' +
     '\n' + String.fromCharCode(96) + 'https://example.com/code' + String.fromCharCode(96));
   assert.deepEqual(links.map(l => l.href), ['https://example.org/ref','https://example.org/source']);
-  assert.equal(links[0].text,'参考（example.org）');
+  assert.equal(links[0].text,'参考');
+  assert.equal(links[0].title,'example.org');
   assert.ok(links.every(l => l.target === '_blank' && l.rel.includes('noreferrer')));
   assert.equal(result.childNodes[0].localName,'p');
 });

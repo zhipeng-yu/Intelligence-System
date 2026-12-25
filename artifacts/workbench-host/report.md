@@ -1,3 +1,9 @@
+# 硬性规则复核 · 2026-12-25 · 本地 0034
+
+[逐项原因、修复、证据与复测方法](native-audit-20261225.md) · [实测输出](native-audit-20261225/results.txt) · [桌面](native-audit-20261225/1440.png) · [手机视口](native-audit-20261225/390.png)
+
+基于下方已发布的 `0033` 验收。本轮工作台 Python 357 项、全项目 Node 236 项通过。官方 App Server 回环固定回包，八路 Windows 工具、续租、停止、续聊、分支、长文、九图和网页交付通过。本地 D1 验证至 `0034`，未发布本轮改动或切换正式处理器，未调用真实模型。
+
 # 停止续聊、交付说明、原图与长回答 · 2026-12-25
 
 [正式站](https://ledu-school-archive.pages.dev/) Pages `dae68bba-6188-4a24-b313-dcea8a96df4d`，网页、Functions、处理器 `3d64df8`。对照当天原生专项检查（处理器 `d3d198f`）。复测使用独立工作树、合成账号、本地 Functions、SQLite、模拟文件桶、官方 App Server、回环固定回包、真实 Windows 工具和 Chrome。

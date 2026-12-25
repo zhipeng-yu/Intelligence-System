@@ -41,7 +41,8 @@ test('private Markdown downloads bind to the current reply, including bold label
   assert.deepEqual(render(text, [file, revision]).links, []);
   const removed = render(text, []);
   assert.deepEqual(removed.links, []);
-  assert.match(removed.text, /文件不可用/);
+  assert.match(removed.text, /下载/);
+  assert.doesNotMatch(removed.text, /文件不可用/);
 });
 
 test('native image receipts use verified previews or inline downloads without contacting other origins', () => {
@@ -66,5 +67,5 @@ test('paths, IDs and code do not become downloads, and public citations keep the
   const { links, images } = render(text, [file]);
   assert.deepEqual(images, []);
   assert.ok(links.every(a => !a.download && a.href.startsWith('https://example.org/') && a.rel.includes('noreferrer')));
-  assert.equal(links.at(-1).textContent, '来源（example.org）');
+  assert.equal(links.at(-1).textContent, '来源');
 });

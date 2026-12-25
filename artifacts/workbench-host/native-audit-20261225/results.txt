@@ -1,0 +1,158 @@
+--- Python workbench ---
+----------------------------------------------------------------------
+Ran 357 tests in 292.060s
+
+OK
+
+--- Python offline network fixtures, Chrome ---
+----------------------------------------------------------------------
+Ran 22 tests in 13.419s
+
+OK
+
+--- Node ---
+ℹ tests 236
+ℹ suites 0
+ℹ pass 236
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12757.3035
+
+--- App Server protocol ---
+Client requests [] MCP form server declined
+App Server emitted PNG (4535, 2240)
+32.4 MP direct input hash equals source False
+App Server emitted PNG (4535, 2240)
+32.4 MP inline hash equals source False
+App Server emitted PNG (4535, 2240)
+32.4 MP processor and direct localImage match
+RPC frames 53 max MiB 97 total MiB 513
+
+--- Windows continuity ---
+First request ms [358, 94, 81, 87, 80, 69] resume median 81
+turn 1 warm False verified
+turn 2 warm True verified
+turn 3 warm False verified
+
+--- Lease, fixed Responses, HTTPS ---
+{"utc":"2026-12-25T02:29:10.627Z","phase":"submitted","fixedResponses":true,"steps":2,"https":true}
+{"utc":"2026-12-25T02:29:11.392Z","phase":"waiting","blocking":false}
+{"utc":"2026-12-25T02:29:11.397Z","phase":"running","elapsed":712,"leaseLeft":89480,"renewals":2,"tokens":0,"commands":0}
+{"utc":"2026-12-25T02:30:11.435Z","phase":"running","elapsed":60746,"leaseLeft":89473,"renewals":5,"tokens":0,"commands":0}
+{"utc":"2026-12-25T02:31:11.545Z","phase":"running","elapsed":120863,"leaseLeft":89380,"renewals":8,"tokens":0,"commands":0}
+{"utc":"2026-12-25T02:31:16.873Z","phase":"answered","waitedMs":125481,"renewals":8}
+{"utc":"2026-12-25T02:32:05.589Z","phase":"completed","renewals":12,"lastTokens":0}
+{"utc":"2026-12-25T02:32:05.592Z","phase":"download","name":"curl0","bytes":18504,"sha256":"714d11bfcbc001f98cd8a92291a19e3f670c2236ad02771092e0eea826acd13a"}
+{"utc":"2026-12-25T02:32:05.593Z","phase":"download","name":"python1","bytes":18504,"sha256":"714d11bfcbc001f98cd8a92291a19e3f670c2236ad02771092e0eea826acd13a"}
+{"utc":"2026-12-25T02:32:05.594Z","phase":"download","name":"curl2","bytes":18504,"sha256":"714d11bfcbc001f98cd8a92291a19e3f670c2236ad02771092e0eea826acd13a"}
+{"utc":"2026-12-25T02:32:05.595Z","phase":"download","name":"python3","bytes":18504,"sha256":"714d11bfcbc001f98cd8a92291a19e3f670c2236ad02771092e0eea826acd13a"}
+{"utc":"2026-12-25T02:32:05.596Z","phase":"verified","fixedResponses":true,"duration":174204,"monotonicMs":174974,"owners":1,"renewals":12,"maxGap":20015,"questionMs":125481,"commands":6,"commandMs":45760,"waits":1,"tokens":1350,"downloadedRows":2,"crossUser":404}
+
+--- UI, cross-device and file previews ---
+=== reply
+1440px: Markdown, MathML, selection, clipboard payloads and overflow OK
+390px: Markdown, MathML, selection, clipboard payloads and overflow OK
+=== navigation
+✔ navigation at 1440 (14253.166ms)
+✔ navigation at 390 (15504.6239ms)
+✔ same account in Chrome and mobile Edge, plus an independent teacher (33828.2542ms)
+ℹ desktop deviation from same reply midpoint after stale save 0.5 px
+ℹ completion visible on both devices in 3903 ms
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 63591.0594
+=== file_preview
+1440 Office content + fixed pages, slideshow, PDF, ZIP, isolated HTML, gallery, restore, quote, batch, reuse, account isolation passed
+1230 Office content + fixed pages, slideshow, PDF, ZIP, isolated HTML, gallery, restore, quote, batch, reuse, account isolation passed
+390 Office content + fixed pages, slideshow, PDF, ZIP, isolated HTML, gallery, restore, quote, batch, reuse, account isolation passed
+=== conversation
+1440 image strip, interleaved correction, quote, command, streaming and final receipt OK
+390 image strip, interleaved correction, quote, command, streaming and final receipt OK
+844 image strip, interleaved correction, quote, command, streaming and final receipt OK
+320 image strip, interleaved correction, quote, command, streaming and final receipt OK
+=== composer
+1440 model list, anchor, slider, keyboard, escape OK
+1440 theme, model, IME, restored file bytes, removal, send/retry, reload, logout cleanup OK
+320 model list, anchor, slider, keyboard, escape OK
+844 model list, anchor, slider, keyboard, escape OK
+390 model list, anchor, slider, keyboard, escape OK
+390 theme, model, IME, restored file bytes, removal, send/retry, reload, logout cleanup OK
+
+--- Repeat composer and native acceptance ---
+=== composer
+1440 model list, anchor, slider, keyboard, escape OK
+1440 theme, model, IME, restored file bytes, removal, send/retry, reload, logout cleanup OK
+320 model list, anchor, slider, keyboard, escape OK
+844 model list, anchor, slider, keyboard, escape OK
+390 model list, anchor, slider, keyboard, escape OK
+390 theme, model, IME, restored file bytes, removal, send/retry, reload, logout cleanup OK
+=== composer
+1440 model list, anchor, slider, keyboard, escape OK
+1440 theme, model, IME, restored file bytes, removal, send/retry, reload, logout cleanup OK
+320 model list, anchor, slider, keyboard, escape OK
+844 model list, anchor, slider, keyboard, escape OK
+390 model list, anchor, slider, keyboard, escape OK
+390 theme, model, IME, restored file bytes, removal, send/retry, reload, logout cleanup OK
+=== parity
+Native context + tool-read index, answer and steer exactly once, new usage 300
+Source, indentation, TXT + SVG + named file; absent, malformed and draft excluded
+LONG exact DOM after reload, UTF-16 length 60001
+EMOJI exact DOM after reload, UTF-16 length 60001
+9 PNGs >32 MiB, all 9 native input_image hashes identical, order preserved
+=== public_events
+live 70 full updates + both URLs + 60050 UTF-16 units
+final 70 full updates + both URLs + 60050 UTF-16 units
+reload 70 full updates + both URLs + 60050 UTF-16 units
+=== branch
+1440 original 3 turns, edit, follow-up, regeneration, source preserved, 3600 points OK
+390 original 3 turns, edit, follow-up, regeneration, source preserved, 3600 points OK
+=== host_delivery
+8 concurrent App Servers, PS/CMD/Node/Python, 2400 points settled
+1440 900 2 uploads, 8 downloads, contents, no page errors
+390 844 2 uploads, 8 downloads, contents, no page errors
+1440 both corrections received ms 532
+1440 interrupt to final receipt ms 650
+1440 steer twice, interrupt, frame, reload, usage 750 [ '300 Token · 300 点', '150 Token · 150 点', '300 Token · 300 点' ]
+390 both corrections received ms 1809
+390 interrupt to final receipt ms 1216
+390 steer twice, interrupt, frame, reload, usage 1650 [ '450 Token · 450 点', '150 Token · 150 点', '300 Token · 300 点' ]
+
+--- Local D1, migrations / foreign_key_check / quick_check ---
+[
+  {
+    "results": [
+      {
+        "migrations": 31
+      }
+    ],
+    "success": true,
+    "meta": {
+      "duration": 0
+    }
+  },
+  {
+    "results": [],
+    "success": true,
+    "meta": {
+      "duration": 0
+    }
+  },
+  {
+    "results": [
+      {
+        "quick_check": "ok"
+      }
+    ],
+    "success": true,
+    "meta": {
+      "duration": 1
+    }
+  }
+]

@@ -337,7 +337,7 @@ class Native:
                 try:
                     return self._execute(path, task, messages, *args)
                 except MissingThread:
-                    if job.get("branch") or job.get("branch_chat"):
+                    if job.get("branch"):
                         raise TaskError("未找到官方分支会话，无法继续。原聊天和网站记录已保留。") from None
                     # Only a confirmed missing rollout, before turn/start.
                     # Re-fetch the authoritative history under the same lease.
@@ -392,8 +392,8 @@ class Native:
         root = Path(tempfile.mkdtemp(dir=task, prefix="work-"))
         previous = json.loads(path.read_bytes()) if path.exists() else None
         branch = self.branch_source(job["branch"], check) if job.get("branch") else None
-        if job.get("branch_chat") and not previous:
-            raise TaskError("找不到官方分支会话，无法继续。请从原聊天重新创建分支。")
+        # Creating a fork needs a verified official cut. An existing branch
+        # already has its own account-scoped D1 transcript, like any other chat.
         if previous:
             if previous["thread_id"] != job["thread_id"] or previous["scope"] != job["native_scope"]:
                 raise ValueError
@@ -406,8 +406,6 @@ class Native:
                     or (previous["total"] <= 0 and not interrupted)
                     or check({k: previous[k] for k in ("scope", "thread_id", "job_id", "files")}, **flags)["keep"]
                     != [previous["job_id"]]):
-                if job.get("branch_chat"):
-                    raise TaskError("官方分支与网站记录或附件不一致，无法继续。请从原聊天重新创建分支。")
                 # Independently verify the workspace against this owner's files.
                 if self.local and previous.get("workspace") and previous["total"] == 0:
                     entry = {k: previous[k] for k in ("scope", "thread_id", "job_id", "files")}
@@ -495,16 +493,20 @@ class Native:
                 initial = previous["total"] if previous else 0
                 if previous and previous.get("interrupted") or branch and branch[0]["position"]:
                     initial = None
-                return rpc.run(tid, env, data, model, effort, initial,
-                               usage, progress, self.recorder(job), state["agents"], checkpoint,
-                               **({"context": work_context(self.cli)} if self.local else {}))
+                result = rpc.run(tid, env, data, model, effort, initial,
+                                 usage, progress, self.recorder(job), state["agents"], checkpoint,
+                                 **({"context": work_context(self.cli)} if self.local else {}))
+                issues.extend(rpc.delivery_issues)
+                return result
 
         with self.environment(root) as (child, connection):
             text, images, total = self.turn_rpc(task, cancelled, run, state)
         # The lease owns the workspace until all selected files are copied.
-        text, generated = store_images(root, text, images)
+        text, generated = store_images(root, text, images, issues=issues)
         text, paths = collect(root, text, generated, cancelled=cancelled, destination=task / "out",
                               baseline=baseline, before=before, issues=issues,
+                              questions=bool(progress and getattr(progress, "activity", None) and
+                                             progress.activity.has_questions),
                               source_files=source_files, sources=sources)
         if not self.local:
             save_workspace(root, saved, cancelled)

@@ -700,8 +700,7 @@ class Progress:
                 self.changed.clear()
                 snapshot = self.snapshot
             text, stage = snapshot or ("", "正在处理")
-            data = text[:60000].replace("\x00", "�").encode("utf-16-le", "replace")
-            text = data[:120000].decode("utf-16-le", "ignore")
+            text = text.replace("\x00", "�")
             usage = self.lease.usage.snapshot()
             activity = self.activity.snapshot() if self.activity else None
             frame = self.activity.frame if self.activity else None
@@ -1056,7 +1055,7 @@ def process(site, executor, root, job, lease):
             if lease.activity:
                 lease.activity.check()
                 if reply.get("files"):
-                    lease.progress("", "正在检查成品")
+                    lease.progress(reply.get("content", ""), "正在检查成品")
                     lease.activity.delivery(f"核验 {len(reply['files'])} 个成品", "inProgress")
             lease.sources = reply.get("sources", {})
             lease.issues = reply.get("issues")
@@ -1286,8 +1285,8 @@ def main():
     parser.add_argument("--base-url", required=True, help="乐读站点地址")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--demo", action="store_true", help="只在本地回环地址处理合成测试材料")
-    mode.add_argument("--desktop", action="store_true", help="仅连接乐读正式站，使用本机 Codex 临时对话")
-    mode.add_argument("--native", action="store_true", help="乐读正式站专用，原生 Codex 隔离执行")
+    mode.add_argument("--desktop", action="store_true", help=argparse.SUPPRESS)
+    mode.add_argument("--native", action="store_true", help=argparse.SUPPRESS)
     mode.add_argument("--native-current-login", action="store_true", help="乐读正式站使用当前 Windows 用户和已登录的本机 Codex")
     mode.add_argument("--native-preview", action="store_true", help="仅本机合成站，使用原生 Codex，消耗真实额度")
     parser.add_argument("--once", action="store_true", help="最多处理一项任务后退出")
@@ -1298,34 +1297,31 @@ def main():
         threading.Thread(target=watch_input, args=(stop,), daemon=True).start()
     try:
         key = os.environ.pop("WORKBENCH_WORKER_KEY", "")
-        production_native = args.native or args.native_current_login
+        from .workbench_desktop import ORIGIN
+        if args.native or args.desktop:
+            print("旧执行入口已停用，请使用 --native-current-login。", file=sys.stderr)
+            return 2
+        production_native = args.native_current_login or (
+            not args.demo and not args.native_preview and args.base_url.rstrip("/") == ORIGIN)
         if production_native or args.native_preview:
             from .workbench_native_session import Native
-            from .workbench_desktop import ORIGIN, desktop_key
+            from .workbench_desktop import desktop_key
             if os.name != "nt" or production_native and args.base_url.rstrip("/") != ORIGIN:
                 return 2
             if production_native:
                 key = desktop_key()
-            if args.native_current_login:
                 from .workbench_current_login import CurrentLogin
                 executor = CurrentLogin()
             else:
                 executor = Native()
             if args.native_preview:
                 executor.home = executor.home.parent / "preview" / "codex"
-        elif args.desktop:
-            from .workbench_desktop import Desktop, ORIGIN, desktop_key
-            if args.base_url.rstrip("/") != ORIGIN or os.name != "nt":
-                return 2
-            executor = Desktop()
-            key = desktop_key()
-            enable_diagnostics(Path(os.environ["LOCALAPPDATA"]) / "LeduWorkbench")
         else:
             executor = Demo() if args.demo else Codex(IsolatedHost(args.base_url.rstrip("/")))
         if not args.demo and not executor.available():
             print("本机 Codex 工作环境尚未就绪，工作台保持离线。", file=sys.stderr)
             return 2
-        site = Site(args.base_url, key, executor.demo or args.native_preview, desktop=args.desktop or production_native)
+        site = Site(args.base_url, key, executor.demo or args.native_preview, desktop=production_native)
         if args.native_preview:
             executor.storage = executor.home.parent / str(site.port)
         return run(site, executor, stop, once=args.once)

@@ -49,22 +49,84 @@ export async function signals(db, [id, hash], current, ack) {
   return row ? json({ ok: true, command: row.command && JSON.parse(row.command) }) : bad('任务已失效。',409);
 }
 
-export const recentSignals = `(SELECT json_group_array(json_object('kind',kind,'message',message,'outcome',outcome,'nonce',nonce))
-  FROM (SELECT kind,message,outcome,nonce FROM workbench_signals WHERE job_id=workbench_jobs.id ORDER BY rowid DESC LIMIT 10))`;
+// Fetch by authorized job IDs instead of aggregating all signals into one
+// SQLite cell. A page boundary is a transfer detail, never a history cutoff.
+export async function readSignals(db, rows) {
+  if (!rows.length) return;
+  const lists = new Map(rows.map(row => [row.id, row.signals = []]));
+  let cursor = 0;
+  for (;;) {
+    const {results} = await statement(db, `SELECT rowid AS pos,job_id,kind,message,outcome,nonce
+      FROM workbench_signals WHERE job_id IN (SELECT value FROM json_each(?1)) AND rowid>?2
+      ORDER BY rowid LIMIT 16`, JSON.stringify([...lists.keys()]), cursor).all();
+    for (const {pos, job_id, ...signal} of results) {
+      lists.get(job_id).push(signal);
+      cursor = pos;
+    }
+    if (results.length < 16) return;
+  }
+}
+
+// Keep common updates in one row. Oversized responses are split on Unicode
+// scalar boundaries. All parts commit in the same batch as the guarded swap.
+export function packActivity(db, id, raw, text = '') {
+  if (!raw || raw.length <= 48000 && text.length <= 60000) return {raw, text, writes:[]};
+  const events = raw.match(/[^]{1,60000}/gu);
+  const draft = text.length > 60000 ? text.match(/[^]{1,60000}/gu) : [];
+  const snapshot = crypto.randomUUID();
+  const marker = JSON.stringify({snapshot, parts:events.length, draft:draft.length});
+  const writes = [];
+  for (const series of [events, draft]) {
+    const start = series === events ? 0 : -draft.length;
+    for (let i = 0; i < series.length; i += 4) {
+      writes.push(statement(db, `INSERT INTO workbench_event_parts(job_id,snapshot,part,content)
+        SELECT j.id,?3,?4+a.key,a.value FROM workbench_jobs j CROSS JOIN json_each(?5) a
+        WHERE j.id=?1 AND j.activity=?2`, id, marker, snapshot, start+i, JSON.stringify(series.slice(i,i+4))));
+    }
+  }
+  return {raw:marker, text:draft.length ? '' : text, writes};
+}
+
+export async function unpackActivity(db, row, live = false) {
+  if (!row.activity?.startsWith('{"snapshot":')) return;
+  const {snapshot, parts, draft} = JSON.parse(row.activity);
+  const events = [], text = [];
+  let cursor = live ? -draft : 0;
+  while (cursor < parts) {
+    const {results} = await statement(db, `SELECT part,content FROM workbench_event_parts
+      WHERE job_id=?1 AND snapshot=?2 AND part>=?3 ORDER BY part LIMIT 4`, row.id, snapshot, cursor).all();
+    // A concurrent replacement can retire a snapshot. Never acknowledge
+    // an incomplete revision or join parts of different revisions.
+    if (!results.length) throw bad('进度已更新，请重试。', 503);
+    for (const entry of results) {
+      if (entry.part !== cursor++) throw bad('进度已更新，请重试。', 503);
+      (entry.part < 0 ? text : events).push(entry.content);
+    }
+  }
+  if (text.length) row.text = text.join('');
+  row.activity = events.join('');
+}
 
 const eventKinds = new Set(['commentary', 'answer', 'signal', 'commandExecution', 'imageView', 'imageGeneration',
   'fileChange', 'webSearch', 'contextCompaction', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall',
-  'sleep', 'plan', 'delivery']);
+  'sleep', 'plan', 'planRevision', 'question', 'delivery']);
 
 function publicRow(row) {
   const { title, state, agent, kind } = row;
   const result = {title, state, agent};
-  if (agent || !eventKinds.has(kind)) return result;
+  if (!eventKinds.has(kind) || agent && !['planRevision','commentary'].includes(kind)) return result;
+  if (kind === 'question' && Array.isArray(row.options)) result.options = row.options.filter(v => validText(v, Infinity));
+  if (kind === 'planRevision') {
+    if (!Array.isArray(row.rows) || !row.rows.length || !row.rows.every(p => validText(p.title, Infinity) &&
+        validText(p.state,24) && p.agent === agent)) throw bad('计划记录无效。');
+    result.rows = row.rows.map(({title,state,agent}) => ({title,state,agent}));
+  }
+  if (!agent && validText(row.detail, Infinity)) result.detail = row.detail;
   result.kind = kind;
   if (Number.isSafeInteger(row.at) && row.at > 0) result.at = row.at;
   if (kind === 'commandExecution') {
     for (const field of ['command', 'output']) {
-      if (validText(row[field], 48000)) result[field] = row[field];
+      if (validText(row[field], Infinity)) result[field] = row[field];
     }
     for (const field of ['exitCode', 'durationMs']) {
       if (Number.isSafeInteger(row[field])) result[field] = row[field];
@@ -72,16 +134,19 @@ function publicRow(row) {
   }
   if (kind === 'imageView' && uuid(row.fileId)) result.fileId = row.fileId;
   if (kind === 'signal' && uuid(row.nonce)) result.nonce = row.nonce;
-  if (kind === 'answer' && validText(row.quote, 1000)) result.quote = row.quote;
+  if (kind === 'answer' && validText(row.quote, 1000)) {
+    result.quote = row.quote;
+    if (Number.isSafeInteger(row.sentAt) && row.sentAt > 0) result.sentAt = row.sentAt;
+  }
   return result;
 }
 
 export function activity(raw) {
-  if (!validText(raw, 48000)) throw bad('事件格式无效。');
+  if (!validText(raw, Infinity)) throw bad('事件格式无效。');
   try {
     const view = JSON.parse(raw);
     if (['steps','plan','agents'].every(k => Array.isArray(view[k]) && view[k].every(row =>
-      validText(row?.title, 48000) && validText(row.state, 24) && Number.isSafeInteger(row.agent) && row.agent >= 0))) {
+      validText(row?.title, Infinity) && validText(row.state, 24) && Number.isSafeInteger(row.agent) && row.agent >= 0))) {
       const simple = ({title,state,agent}) => ({title,state,agent});
       return JSON.stringify({ steps:view.steps.map(publicRow), plan:view.plan.map(simple),
         agents:view.agents.map(simple), ...(view.thinking === true && {thinking:true}) });

@@ -79,6 +79,19 @@ class CurrentAccountTests(unittest.TestCase):
             with executor.environment(root) as connection:
                 self.assertEqual(connection, (None, None))
 
+    @unittest.skipUnless(os.name == "nt", "Windows mode")
+    def test_default_production_entry_never_uses_legacy_executors(self):
+        from automation.workbench_desktop import ORIGIN
+        with patch("automation.workbench_desktop.desktop_key", return_value="synthetic"), \
+                patch("automation.workbench_current_login.CurrentLogin") as executor, \
+                patch.object(worker, "run", return_value=0) as run, patch.object(worker, "Site"):
+            for mode in ([], ["--native-current-login"], ["--native"], ["--desktop"]):
+                with patch.object(sys, "argv", ["worker", "--base-url", ORIGIN, *mode]):
+                    self.assertEqual(worker.main(), 2 if mode in (["--native"], ["--desktop"]) else 0)
+            self.assertEqual(run.call_count, 2)
+            self.assertEqual(executor.call_count, 2)
+            self.assertIs(run.call_args.args[1], executor.return_value)
+
     def test_only_exact_production_origin(self):
         for origin in ("http://127.0.0.1:8795", "https://ledu-school-archive.pages.dev.example.org"):
             with patch.object(sys, "argv", ["worker", "--native-current-login", "--base-url", origin]), \
@@ -196,6 +209,42 @@ for line in sys.stdin:
             executor.forget(b.root, b.binding(), lambda: False)
 
 class PublicActivityTests(unittest.TestCase):
+    def test_all_plan_agents_and_public_tool_details_without_reasoning_or_credentials(self):
+        from automation.workbench_activity import Activity, REDACTED
+        view = Activity(Mock(key="actual-synthetic-key"), Mock(progress=None))
+        view.bind(None, Path.cwd())
+        steps = ["Token: 10000000 点", "key: 中文释义", "https://example.org/lesson", "解释 Token 计费规则"]
+        steps += [f"核对公式 {i}" for i in range(64)]
+        view.event("turn/plan/updated", dict(plan=[dict(step=v,status="pending") for v in steps],
+                                              explanation="参考 https://example.org/lesson"))
+        for i in range(70):
+            view.event("usage", i+1, str(i))
+        item = dict(id="m",type="mcpToolCall",server="sample",tool="test")
+        view.event("item/started",dict(item=item))
+        view.tool_update("item/mcpToolCall/progress",dict(itemId="m",message="查询 10000000"))
+        view.event("item/completed",dict(item=dict(item,arguments={"secret":"NO"},
+                   result={"content":[dict(type="text", text="OK\nAuthorization: Bearer demo\nactual-synthetic-key")],
+                           "_meta":{"private":"NO"}})))
+        view.event("item/started",dict(item=dict(id="p",type="plan")))
+        view.tool_update("item/plan/delta",dict(itemId="p",delta="计划\n公式"))
+        view.event("item/completed",dict(item=dict(id="p",type="plan",text="计划\n公式")))
+        result = json.loads(view.snapshot())
+        self.assertEqual([r["title"] for r in result["plan"]],steps)
+        self.assertEqual(len(result["agents"]),70)
+        self.assertEqual(result["steps"][1]["detail"], "OK\n"+REDACTED+"\n"+REDACTED)
+        self.assertEqual(result["steps"][2]["title"],"查询 10000000")
+        self.assertEqual(result["steps"][3]["detail"],"计划\n公式")
+        self.assertNotRegex(view.snapshot(),"actual-synthetic|Bearer|private|arguments|NO")
+
+    def test_public_vocabulary_and_command_flags_are_distinct_from_credential_fields(self):
+        from automation.workbench_activity import public_terminal, REDACTED
+        for line in ("python -u compute.py", "Token: accounting", "key: internationalization",
+                     "Token = 10000000", "https://example.org/20261225/key", "key: 中文释义"):
+            self.assertEqual(public_terminal(line, None), line)
+        for line in ("curl -u person:synthetic", '{"token":"synthetic"}', "token=abc",
+                     "key: mixed-Case12345", "https://example.org/?token=abc", "Authorization: Bearer abc"):
+            self.assertEqual(public_terminal(line, None), REDACTED)
+
     def test_terminal_projection_waits_for_lines_and_keeps_source_order(self):
         from automation.workbench_activity import Activity, REDACTED
         key, ticket = "fixture-credential-0001", "Q" * 43
@@ -218,8 +267,8 @@ class PublicActivityTests(unittest.TestCase):
                          ("python run.py", "failed", 2, 1300))
         self.assertEqual(second["title"], "见 https://example.org/doc")
 
-    def test_truncated_stream_does_not_publish_a_cut_credential_or_claim_empty_output(self):
-        from automation.workbench_activity import Activity, SHORTENED
+    def test_large_stream_does_not_publish_a_cut_credential_or_claim_empty_output(self):
+        from automation.workbench_activity import Activity, REDACTED
         view = Activity(None, Mock(progress=None))
         view.bind(None, Path.cwd())
         cmd = dict(id="c", type="commandExecution", command="python run.py")
@@ -227,7 +276,7 @@ class PublicActivityTests(unittest.TestCase):
         view.output_delta(dict(itemId="c", delta="ok\r\n" + "x" * 47980 + "Authorization: Bearer sample"))
         view.output_delta(dict(itemId="c", delta="late\n"))
         view.event("item/completed", dict(item=dict(cmd, exitCode=0, aggregatedOutput="")))
-        self.assertEqual(json.loads(view.snapshot())["steps"][0]["output"], "ok" + SHORTENED)
+        self.assertEqual(json.loads(view.snapshot())["steps"][0]["output"], "ok\n" + REDACTED + "\n")
 
     def test_only_an_authorized_attachment_has_an_image_link_and_reasoning_is_never_text(self):
         from automation.workbench_activity import Activity
@@ -246,16 +295,15 @@ class PublicActivityTests(unittest.TestCase):
         self.assertNotIn("thinking", result)
         self.assertEqual([s.get("fileId") for s in result["steps"]], [file["id"], None, None])
 
-    def test_activity_budget_keeps_message_and_explicit_truncation(self):
-        from automation.workbench_activity import Activity, SHORTENED
+    def test_activity_preserves_long_output_and_message(self):
+        from automation.workbench_activity import Activity, REDACTED
         view = Activity(None, Mock(progress=None))
         view.bind(None, Path.cwd())
         view.event("commentary", dict(id="a", text="详细说明" * 400))
         view.event("item/completed", dict(item=dict(id="b", type="commandExecution",
                    command="python run.py", aggregatedOutput="🎉" * 30000)))
         raw = view.snapshot(final=True)
-        self.assertLessEqual(len(raw.encode("utf-16-le")), 96000)
-        self.assertIn(SHORTENED, raw)
+        self.assertEqual(json.loads(raw)["steps"][1]["output"], "🎉" * 30000)
         self.assertEqual(json.loads(raw)["steps"][0]["title"], "详细说明" * 400)
 
     def test_plan_replaces_previous_status_and_does_not_include_private_fields(self):
@@ -263,11 +311,12 @@ class PublicActivityTests(unittest.TestCase):
         view = Activity(None, Mock(progress=None))
         for status in ("pending", "inProgress", "completed"):
             view.event("turn/plan/updated", dict(plan=[
-                dict(step="核对各班人数", status=status), dict(step="secret synthetic", status="pending")]))
+                dict(step="核对各班人数", status=status), dict(step="解释 Token 计费规则", status="pending")]))
         view.event("item/completed", dict(item=dict(id="r",type="reasoning", text="private")))
         view.event("item/completed", dict(item=dict(id="c",type="commandExecution",status="completed",
                    command="python -c private",aggregatedOutput="secret",exitCode=0)))
-        view.event("item/completed", dict(item=dict(id="s",type="webSearch",query="secret")))
+        view.event("item/completed", dict(item=dict(id="s",type="webSearch",query="key: 中文释义",
+            action={"url":"https://example.org/lesson"}, results=[{"title":"公开结果","snippet":"10000000 点","private":"secret"}])))
         view.event("item/completed", dict(item=dict(id="m",type="mcpToolCall",server="playwright",
                    tool="browser_click",arguments={"name":"secret"})))
         view.event("commentary", dict(id="a",text="已完成计算"))
@@ -275,5 +324,7 @@ class PublicActivityTests(unittest.TestCase):
         self.assertNotRegex(raw, "private|secret|reasoning|arguments|aggregatedOutput")
         self.assertIn("浏览器",raw)
         self.assertIn("网络搜索",raw)
+        for term in ("key: 中文释义", "解释 Token 计费规则", "https://example.org/lesson", "公开结果", "10000000 点"):
+            self.assertIn(term, raw)
         self.assertIn("已完成计算",raw)
         self.assertEqual([step["state"] for step in json.loads(raw)["plan"]],["completed","pending"])
