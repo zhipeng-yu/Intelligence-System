@@ -2,20 +2,20 @@
 
 ## 正式环境
 
-2026-12-25 [正式站](https://ledu-school-archive.pages.dev/) Pages `dae68bba`，网页、Functions、处理器 `3d64df8`，D1 至 `0033`（30 项）。[历次验收及前版](artifacts/workbench-host/report.md)。
+2026-12-25 [正式站](https://ledu-school-archive.pages.dev/) Pages `e449d142`，网页、Functions、处理器 `46f000f`，D1 至 `0034`（31 项）。[历次验收及前版](artifacts/workbench-host/report.md)。
 
-**[0034 仅本地验收](artifacts/workbench-host/native-audit-20261225.md)**。授权且三项清零后，先核对并迁移 `0034`，再更新 Functions、网页和处理器。回退保留表、列及长回答和事件分段读取。
+[本轮验收](artifacts/workbench-host/native-audit-20261225.md)。前版 `3d64df8` 保留。回退须保留 `0033`、`0034` 表和列及长回答、事件分段读取能力。
 
 ## 运行
 
 遵守[硬性规则](AGENTS.md)。需 Windows 登录会话、Conda base、pywin32、PyMuPDF、Pillow、defusedxml 和已登录的官方 Codex。成品存 R2。勿在桌面续写工作台线程或记录凭据、手机号。
 
 ```powershell
-Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\3d64df8"
+Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\46f000f"
 .\automation\start-workbench.ps1 -Status
 ```
 
-- 启动用 `-NativeCurrentLogin`，自启用 `-Install -NativeCurrentLogin`，停机用 `-Stop`。现网须显式指定模式。新版无参数或仅 `-Install` 也用同一模式，异常不回退。升级 Codex 先验空线程、固定回包、Work 指引和交付上下文。
+- 无参数启动，`-Install` 设置登录自启，均为 `NativeCurrentLogin`，可显式加 `-NativeCurrentLogin`，异常不回退。停机用 `-Stop`。升级 Codex 先验空线程、固定回包、Work 指引和交付上下文。
 - 心跳 5 秒，失联 20 秒停收。租约 90 秒，每 20 秒续租，75 秒未确认即停。静默 60 秒探测，再等 60 秒无响应则中断。追问占一席。卸载线程后 App Server 空闲复用 180 秒。
 - 追加用 `turn/steer`，停止用 `turn/interrupt`。回执不明查原聊天，勿重派。停止与原生中断匹配才续用原线程。分支按官方轮次定位。账号、聊天各有工作目录，每轮更新 `in`，停止及冷恢复可读 `in/000000.txt`。
 - `activity` 记录公开事件、命令及输出，凭据脱敏，不传内部推理。浏览器快照用 `browser-preview.png`。模型与强度取自 `status.catalog`，失效须重选。
