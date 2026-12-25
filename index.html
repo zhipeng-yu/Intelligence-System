@@ -4428,7 +4428,7 @@
       const body = new FormData();
       body.set('request_id', draft.requestId);
       body.set('thread_id', threadId);
-      body.set('content', draft.text.trim());
+      body.set('content', draft.text);
       if (!threadId && transfer?.projectId) body.set('project_id', transfer.projectId);
       body.set('model', transfer?.model || 'default');
       body.set('effort', transfer?.effort || 'default');
@@ -6287,7 +6287,7 @@
         const body = node('section'), versions = node('select'), restore = node('button','恢复此版本');
         const size = node('small', ext.toUpperCase() + ' · ' + formatSize(file.size));
         const open = next => previewFile(next,libraryFiles);
-        const picture = f => /\.(png|jpe?g|webp)$/i.test(f.name);
+        const picture = f => /\.(png|jpe?g|webp|svg)$/i.test(f.name);
         let files, versionRead = 0;
         function markCurrent(id) {
           restore.disabled = id === file.id;
@@ -6442,7 +6442,7 @@
         const pending = index !== -1;
         const card = node('div', '', 'wb-file');
         const ext = file.name.toLowerCase().split('.').pop();
-        const image = ['jpg','jpeg','png','webp'].includes(ext);
+        const image = ['jpg','jpeg','png','webp','svg'].includes(ext);
         const info = node('button', '', 'wb-file-info');
         info.title = file.name;
         info.type = 'button';
@@ -7066,12 +7066,12 @@
         }
         return box;
       }
-      function formatContent(text, files, used = new Set(), { linked = new Set(), committed } = {}) {
+      function formatContent(text, files, used = new Set(), { linked = new Set(), committed, sources } = {}) {
         const body = node('div', '', 'wb-prose');
         // A pipe inside code, math or an escape is not a table separator.
         const atom = /``.+?``|`[^`\n]+`|\\\(.+?\\\)|\\\[.+?\\\]|\$\$.+?\$\$|(?<!\$)\$(?![\s$])(?:\\.|[^$\\\n])+?(?<![\s，。；！？、])\$(?![$\d])|\\[\\`*_~|$\[\]]/;
         const tokens = new RegExp('(' + [
-          atom, /<br\s*\/?>/,
+          atom, /::?codex-file-citation\{path="in\/\d{6,}\.[a-z0-9]+" purpose="source"\}/, /<br\s*\/?>/,
           /\*\*\*[^*\n]+\*\*\*|\*\*(?=\S).+?(?<!\s)\*\*|(?<![a-z0-9_])__(?=\S).+?(?<!\s)__(?![a-z0-9_])/,
           /~~(?=\S).+?(?<!\s)~~|\*(?![\s*])[^*\n]+?(?<!\s)\*|(?<![a-z0-9_])_(?![\s_])[^_\n]+?(?<!\s)_(?![a-z0-9_])/,
           /!?\[[^\]\n]{1,300}\]\([^/\\():\n]{1,255}\.[a-z0-9]{1,10}\)/,
@@ -7082,6 +7082,14 @@
           // host, never embed third-party resources or carry the site referrer.
           line.split(tokens).forEach((part, index) => {
             if (!(index % 2)) element.append(part);
+            else if (part.startsWith(':')) {
+              const file = sources?.[part.split('"')[1]];
+              if (!file) return element.append(files ? '来源（文件不可用）' : '来源');
+              const anchor = node('a', '来源 · ' + file.name);
+              anchor.href = fileUrl(file.id);
+              anchor.download = file.name;
+              element.append(anchor);
+            }
             else if (part.startsWith('<')) element.append(node('br'));
             else if (part.startsWith('**') || part.startsWith('__')) element.append(inline(node('strong'), part.slice(2, -2)));
             else if (part.startsWith('~~')) element.append(inline(node('del'), part.slice(2, -2)));
@@ -7133,7 +7141,7 @@
         for (const file of files || []) attachments.set(file.name, attachments.has(file.name) ? null : file);
         function attachment(name, picture) {
           const file = attachments.get(name);
-          return file && (!picture || /^image\/(?:png|jpeg|webp)$/.test(file.mime)) ? file : null;
+          return file && (!picture || /^image\/(?:png|jpeg|webp|svg\+xml)$/.test(file.mime)) ? file : null;
         }
         const lines = text.replace(/\r\n?/g, '\n').split('\n');
         const separators = new RegExp(atom.source + '|\\|', 'g');
@@ -7217,7 +7225,7 @@
             block = null;
             continue;
           }
-          const picture = line.match(/^\s*!\[([^\]\n]{1,300})\]\(([^/\\():\n]{1,251}\.(?:png|jpe?g|webp))\)\s*$/i);
+          const picture = line.match(/^\s*!\[([^\]\n]{1,300})\]\(([^/\\():\n]{1,251}\.(?:png|jpe?g|webp|svg))\)\s*$/i);
           if (picture) {
             // Resolve by name only within this verified assistant message.
             // A streamed placeholder cannot contact storage before delivery.
@@ -7542,8 +7550,9 @@
         form.onsubmit = async event => {
           event.preventDefault();
           if (!current() || send.disabled || reply.questionId !== data.id) return;
-          const answers = fields.map(field => field.value.trim());
-          if (answers.includes('')) { fields[answers.indexOf('')].focus(); return; }
+          const answers = fields.map(field => field.value);
+          const empty = answers.findIndex(value => !value.trim());
+          if (empty >= 0) { fields[empty].focus(); return; }
           send.disabled = true;
           try {
             await request('questions/' + reply.requestId, jsonRequest('POST', { question_id: data.id, answers }));
@@ -7864,7 +7873,7 @@
         }
         if (signal.outcome === 'missed') {
           notice(signal.kind === 'stop' ? '本轮已结束，停止请求未送达。' : '本轮已结束，请作为下一条消息发送。');
-        } else if (signal.kind === 'steer' && input.value.trim() === sent.message) {
+        } else if (signal.kind === 'steer' && input.value === sent.message) {
           input.value = '';
           updateDraft();
         } else if (el('Notice').textContent === '未确认送达，请查看记录或重试。') notice();
@@ -7873,8 +7882,8 @@
       async function sendSignal(kind) {
         const reply = liveReply;
         if (!reply || reply.busy || reply.stopping || state.checking || state.deleting) return;
-        const d = draft(), message = kind === 'stop' ? '' : input.value.trim();
-        if (kind === 'steer' && (!message || d.files.length)) return;
+        const d = draft(), message = kind === 'stop' ? '' : input.value;
+        if (kind === 'steer' && (!message.trim() || d.files.length)) return;
         if (d[kind]?.requestId !== reply.requestId || d[kind].message !== message) {
           d[kind] = { requestId: reply.requestId, message, nonce: crypto.randomUUID() };
         }
@@ -8054,7 +8063,7 @@
               if (events) events.paint(packet, false);
               entry.append(events || executionView(packet));
             }
-            const body = message.content && formatContent(message.content, message.files, used, { linked });
+            const body = message.content && formatContent(message.content, message.files, used, { linked, sources: message.sources });
             for (const file of message.files.filter(f => f.mime.startsWith('image/') && !used.has(f.id)).slice(0, 4)) {
               used.add(file.id);
               entry.append(outputImage(file));
@@ -8391,7 +8400,7 @@
               if (state !== owner) return;
               el('Transfer').hidden = true;
               owner.tab.write(owner.id, owner.projectId, draft());
-              showOutgoing(draft().text.trim() || draft().files.map(file => file.name).join('、'));
+              showOutgoing(draft().text || draft().files.map(file => file.name).join('、'));
             }
           });
           if (owner !== state) return;

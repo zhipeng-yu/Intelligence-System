@@ -9,6 +9,7 @@ const types = {
   jpg: ['image/jpeg', 'image/jpg', 'image/pjpeg'],
   png: ['image/png', 'image/x-png'],
   webp: ['image/webp'],
+  svg: ['image/svg+xml'],
   mp4: ['video/mp4', 'video/x-m4v'],
   mov: ['video/quicktime', 'video/mp4'],
   webm: ['video/webm', 'audio/webm'],
@@ -46,7 +47,7 @@ const officeMain = {
   xlsx: ['xl/workbook.xml', 'spreadsheetml.sheet.main+xml'],
   pptx: ['ppt/presentation.xml', 'presentationml.presentation.main+xml']
 };
-const isText = ext => types[ext][0].startsWith('text/') || ext === 'json' || ext === 'xml';
+const isText = ext => types[ext][0].startsWith('text/') || ext === 'json' || ext === 'xml' || ext === 'svg';
 function acceptsMime(ext, type) {
   if (!type || type === 'application/octet-stream' || types[ext].includes(type)) return true;
   if (Object.hasOwn(officeMain, ext)) return types.zip.includes(type);

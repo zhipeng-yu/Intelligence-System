@@ -204,6 +204,9 @@ if __name__ == "__main__":
     if "--batch" in sys.argv or "--delivery" in sys.argv:
         from tests.workbench_bench.host_delivery import batch, delivery
         reply = batch() if "--batch" in sys.argv else delivery
+    if "--parity" in sys.argv:
+        from tests.workbench_bench.parity import parity
+        reply = parity
     if "--branch" in sys.argv:
         from tests.workbench_bench.branch import branch
         reply = branch

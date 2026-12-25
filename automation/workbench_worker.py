@@ -472,10 +472,10 @@ class Site:
                 _receive(response, *transfer, recover=self._recover_tunnel if recover else None)
                 reusable = True
                 return
-            # Up to 12 pairs of messages, each with 500 Unicode file names.
-            limit = (24 if action in ("claim", "history") else 1) * 1024 * 1024
-            data = response.read(limit + 1)
-            if len(data) > limit or (isinstance(response.length, int) and response.length):
+            # History can contain multi-part final answers and all confirmed inputs.
+            limit = None if action in ("claim", "history") else 1024 * 1024
+            data = response.read() if limit is None else response.read(limit + 1)
+            if (limit and len(data) > limit) or (isinstance(response.length, int) and response.length):
                 raise Unavailable
             reply = json.loads(data)
             if not isinstance(reply, dict) or (action not in ("claim", "uploads") and reply.get("ok") is not True):
@@ -595,12 +595,21 @@ class Lease:
         self.sequence = next(_SEQUENCE)
         self.lost = threading.Event()
         self.batch_failed = threading.Event()
+        self.sources = {}
+        self.issues = None
 
     def result_fields(self):
         # Publish the same projected activity and usage on delivery retries.
         fields = {**self.ticket, "usage": json.dumps(self.usage.snapshot(), separators=(",", ":"))}
+        if self.sources:
+            fields["sources"] = json.dumps(self.sources, separators=(",", ":"))
+        if self.issues is not None:
+            fields["partial"] = "1"
+            if self.activity and self.issues:
+                self.activity.delivery(f"{len(self.issues)} 项文件或链接未能交付", "failed")
         if self.activity:
-            fields.update(activity=self.activity.snapshot(final=True), ack=json.dumps(self.activity.receipts()))
+            fields.update(activity=self.activity.snapshot(final=True), ack=json.dumps(self.activity.receipts()),
+                          answer_ack=json.dumps(self.activity.answer_receipts()))
         return fields
 
     def event(self, phase, *, attempt=0, percent=0, status=0):
@@ -906,7 +915,7 @@ def stage(site, lease, output, ids):
 
 
 def result_body(site, lease, content, files):
-    if len(files) <= 5 and sum(f.size for f in files) <= SMALL_BYTES:
+    if len(files) <= 5 and sum(f.size for f in files) + len(content.encode()) <= SMALL_BYTES:
         return multipart(lease.result_fields(), "completed", content, files)
     ids = []
     try:
@@ -914,10 +923,22 @@ def result_body(site, lease, content, files):
             if getattr(lease, "activity", None):
                 lease.activity.check()
                 lease.activity.delivery(f"上传成品 · {pos}/{len(files)}", "inProgress")
-            stage(site, lease, output, ids)
+            previous = len(ids)
+            try:
+                stage(site, lease, output, ids)
+            except Rejected as error:
+                # Only a definite rejection of this file. A lost lease or
+                # uncertain write must never trigger a different submission.
+                if getattr(lease, "issues", None) is None or error.status not in (400, 413, 415, 422):
+                    raise
+                lease.issues.append("upload")
+                if len(ids) > previous:
+                    uid = ids.pop()
+                    with contextlib.suppress(Rejected, Unavailable):
+                        site.request("uploads/" + uid, None, lease.headers, method="DELETE")
         if getattr(lease, "activity", None):
             lease.activity.check()
-            lease.activity.delivery(f"已上传 {len(files)} 个成品", "completed")
+            lease.activity.delivery(f"已上传 {len(ids)} 个成品", "completed")
         return multipart(lease.result_fields(), "completed", content, [], ids)
     except BaseException:
         # Do not delete after an uncertain final result: it may have committed.
@@ -1037,6 +1058,8 @@ def process(site, executor, root, job, lease):
                 if reply.get("files"):
                     lease.progress("", "正在检查成品")
                     lease.activity.delivery(f"核验 {len(reply['files'])} 个成品", "inProgress")
+            lease.sources = reply.get("sources", {})
+            lease.issues = reply.get("issues")
             content, files = collect(task, reply, lease.cancelled)
             if lease.activity and files:
                 lease.activity.delivery(f"已核验 {len(files)} 个成品", "completed")
@@ -1073,7 +1096,9 @@ def process(site, executor, root, job, lease):
         # before cleanup, but keep the slot and private scope until it ends.
         lease.event("return")
         try:
-            _deliver(site, lease, "result", body, headers)
+            receipt = _deliver(site, lease, "result", body, headers)
+            if completed and lease.issues is not None and type(receipt.get("delivered")) is int:
+                executor.delivered(job, receipt["delivered"])
         except Rejected as error:
             if not completed:
                 raise  # Never replace a failed receipt with another failure.

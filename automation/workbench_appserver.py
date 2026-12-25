@@ -41,7 +41,6 @@ class Rpc:
         self.number = sequence
         self.reusable = False
         self.activity = None
-        self.remaining = 512 * 1024 * 1024
         self.pending = deque()
         self.active = False
         self.questions = []
@@ -54,6 +53,8 @@ class Rpc:
         self.environment_id = ENVIRONMENT
         self.usage = None
         self.final_received = False
+        self.interrupted = False
+        self.sent_at = 0
         self.failure = None
         if sequence:
             return
@@ -93,12 +94,16 @@ class Rpc:
             threading.Thread(target=check, daemon=True).start()
         return silence < PROBE_AFTER + PROBE_GRACE
 
-    def send(self, message):
+    def send(self, message, *, on_sent=None):
         if self.cancelled():
             raise Cancelled
         with self.writing:
             self.child.stdin.write(json.dumps(message, ensure_ascii=False).encode() + b"\n")
             self.child.stdin.flush()
+            if on_sent:
+                # Same order as the serialized writes, even across relay threads.
+                self.sent_at = max(self.sent_at + 1, time.time_ns() // 1000)
+                on_sent(self.sent_at)
 
     def ask(self, event):
         params = event["params"]
@@ -156,27 +161,34 @@ class Rpc:
                 if blocking:
                     self.failure = TaskError("未能收到补充信息，请在下一条消息里补充。")
                     return
-            finally:
-                if not self.finished.is_set() and not self.cancelled():
-                    try:
-                        self.poll_question(dict(query, questions=[]))
-                    except Exception:
-                        pass
+            close = dict(query, questions=[])
+
+            def record(at):
+                close["sent_at"] = at
+                self.activity.answered(query, values, at)
+
             if not self.finished.is_set() and not self.cancelled() and not exhausted():
                 try:
-                    self.send({"id": event["id"], "result": {"answers": answers}})
+                    message = {"id": event["id"], "result": {"answers": answers}}
                     if answers and self.activity:
-                        self.activity.answered(query, values)
+                        self.send(message, on_sent=record)
+                    else:
+                        self.send(message)
                 except (OSError, ValueError, Cancelled):
                     self.failure = TaskError("未能发送补充信息，请在下一条消息里补充。")
+            if not self.finished.is_set() and not self.cancelled():
+                try:
+                    self.poll_question(close)
+                except Exception:
+                    pass  # Final receipt also carries sent question IDs.
 
         # Blocking is enforced by the official server. Keep reading usage,
         # disconnection events and probe replies while it waits for a teacher.
         threading.Thread(target=relay, daemon=True).start()
 
     def read(self):
-        line = self.child.stdout.readline(min(self.remaining, 96 * 1024 * 1024))
-        self.remaining -= len(line)
+        # Read a complete JSONL event even when it includes many original images.
+        line = self.child.stdout.readline()
         if not line.endswith(b"\n"):
             raise ValueError
         event = json.loads(line)
@@ -366,7 +378,8 @@ class Rpc:
             if deleting and not turns and not previous.get("turn"):
                 return
             if (len(turns) != 1 or not previous.get("turn") or turns[0]["id"] != identifier(previous["turn"])
-                    or turns[0]["status"] != "completed" and not (deleting and previous["total"] == 0)):
+                    or turns[0]["status"] != ("interrupted" if previous.get("interrupted") else "completed")
+                    and not (deleting and previous["total"] == 0)):
                 raise TaskError("原生会话在工作台外发生了变更，请新建聊天继续。")
 
     def run(self, tid, env, inputs, model, effort, baseline, usage, progress, observe,
@@ -447,7 +460,9 @@ class Rpc:
                 if done["id"] != turn_id:
                     continue
                 self.active = False
-                if self.activity and done["status"] == "interrupted":
+                if self.activity and done["status"] == "interrupted" and self.activity.stop_at:
+                    self.interrupted = True
+                    checkpoint()
                     self.activity.check()
                 if done.get("error") or done["status"] != "completed":
                     if (done.get("error") or {}).get("codexErrorInfo") in ("unauthorized", "usageLimitExceeded"):
@@ -467,7 +482,7 @@ class Rpc:
             if method == "thread/tokenUsage/updated":
                 count = data["tokenUsage"]["total"]["totalTokens"]
                 if main and baseline is None:
-                    # A fork inherits the prefix's cumulative total. Its first
+                    # Forks and confirmed stops inherit a cumulative total. The first
                     # new official event identifies this request's own delta.
                     last = data["tokenUsage"]["last"]["totalTokens"]
                     if type(last) is not int or not 0 < last <= count:
@@ -525,7 +540,7 @@ class Rpc:
                             self.question(q["title"], q.get("options"))
                     public = key if opening and item.get("phase") == "final_answer" else None
                     if not opening and item.get("phase") in ("final_answer", None):
-                        if final is not None or len(item["text"]) > 60000:
+                        if final is not None:
                             raise ValueError
                         final = item["text"]
                         self.final_received = True

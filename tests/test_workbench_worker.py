@@ -446,7 +446,7 @@ class WorkbenchTransport(unittest.TestCase):
         with patch.object(site, "connection") as create:
             create.return_value.getresponse.return_value = response
             self.assertIsNone(site.post("claim", {})["job"])
-            self.assertGreater(response.read.call_args.args[0], len(response.read.return_value))
+            response.read.assert_called_once_with()
 
         created, sent, revoked = [], [], []
         fail = False
@@ -639,7 +639,10 @@ print(json.dumps({'content':'ok', 'files':['test.txt']}))
             path = self.root / ("item." + ext)
             path.write_bytes(picture("blue", fmt))
             self.assertIn("123 × 78", files.inspect_file(path)[0])
-        for ext in execution.FORMATS.keys() - files.IMAGES.keys() - files.OFFICE.keys() - files.MEDIA - {"pdf", "zip"}:
+        vector = self.root / "input.svg"
+        vector.write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+        self.assertEqual(files.inspect_file(vector), ("SVG", None))
+        for ext in execution.FORMATS.keys() - files.IMAGES.keys() - files.OFFICE.keys() - files.MEDIA - {"pdf", "zip", "svg"}:
             path = self.root / ("input." + ext)
             path.write_text('{"marker": 37}' if ext == "json" else "marker = 37", encoding="utf8")
             self.assertIn("marker", files.inspect_file(path)[0])

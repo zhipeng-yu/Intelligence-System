@@ -43,8 +43,18 @@ def work_prose(cli):
         return None
 
 
+WEB_DELIVERY = (
+    "网页交付说明：如有成品，请在本轮工作目录保存一份，在最终答复中用 "
+    "[下载文件名](相对路径) 逐一链接。工作目录和已安装的依赖可跨轮复用，in 为网站附件区。"
+    "视频可优先使用兼容网页播放的 H.264 MP4。若需展示浏览器操作，可把适合向本聊天公开且不含凭据的页面截图更新到 browser-preview.png。"
+)
+
+
 def work_context(cli):
     # Stable App Server context keys also cover pre-upgrade threads and forks.
     # A developerInstructions override on thread/resume misses existing history.
     prose = work_prose(cli)
-    return {"codex.work.prose": {"kind": "application", "value": prose}} if prose else {}
+    context = {"ledu.web.delivery": {"kind": "application", "value": WEB_DELIVERY}}
+    if prose:
+        context["codex.work.prose"] = {"kind": "application", "value": prose}
+    return context

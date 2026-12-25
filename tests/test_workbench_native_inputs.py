@@ -1,5 +1,4 @@
 """Synthetic current uploads, archived versions and native image references."""
-import base64
 from collections import Counter
 import io
 from pathlib import Path
@@ -103,7 +102,7 @@ class NativeInputs(unittest.TestCase):
         self.assertIn("in/000002.txt\t原文.txt", index)
         self.assertIn(native.INDEX, result[1]["text"])
 
-    def test_current_images_keep_alpha_orientation_and_pixels_without_metadata(self):
+    def test_current_images_preserve_original_pixels_orientation_and_metadata(self):
         jpg = io.BytesIO()
         exif = Image.Exif()
         exif[274] = 6
@@ -112,30 +111,34 @@ class NativeInputs(unittest.TestCase):
         latest = [row("assistant", "旧图", self.file("旧版.png", transparent())),
                   row("user", "改绘", self.file("参考.png", transparent()), self.file("方向.jpg", jpg.getvalue()))]
         result = self.send(latest, resumed=True)
-        self.assertEqual([item["type"] for item in result], ["text", "text", "image", "image"])
-        for item, size in zip(result[2:], [(2100, 70), (50, 100)]):
-            prefix, encoded = item["url"].split(",", 1)
-            self.assertEqual(prefix, "data:image/png;base64")
-            raw = base64.b64decode(encoded, validate=True)
-            self.assertNotIn(b"synthetic-metadata", raw)
-            with Image.open(io.BytesIO(raw)) as image:
-                self.assertEqual(image.size, size)
-                if size[0] == 2100:
-                    self.assertEqual(image.getpixel((0, 0)), (100, 120, 150, 0))
-                    self.assertEqual(image.getpixel((1, 0)), (32, 48, 64, 117))
+        self.assertEqual([item["type"] for item in result], ["text", "text", "localImage", "localImage"])
+        for item, expected in zip(result[2:], [transparent(), jpg.getvalue()]):
+            self.assertEqual(item["detail"], "original")
+            self.assertEqual((self.root / item["path"]).read_bytes(), expected)
 
-    def test_all_originals_survive_the_image_reference_budget(self):
+    def test_all_nine_originals_are_direct_inputs(self):
         files = [self.file(f"{i}.png", transparent()) for i in range(9)]
         result = self.send([row("user", "", *files)])
-        self.assertEqual(sum(item["type"] == "image" for item in result), 8)
+        self.assertEqual(sum(item["type"] == "localImage" for item in result), 9)
         self.assertEqual(len(list((self.root / "in").glob("*.png"))), 9)
         self.assertIn("in/000009.png", result[1]["text"])
 
     def test_invalid_historical_attachment_blocks_reference_generation(self):
         old = self.file("旧版.pdf", b"not a PDF")
-        with patch.object(native, "_references") as refs, self.assertRaises(execution.TaskError):
+        with self.assertRaises(execution.TaskError):
             self.send([row("user", "改图", self.file("本轮.png", transparent()))], [[row("user", "旧", old)]])
-        refs.assert_not_called()
+
+    def test_cold_index_includes_exact_supplements_between_turns(self):
+        first = row("user", "ORIG01")
+        first["supplements"] = [
+            {"kind": "answer", "question": "哪天", "text": "  VALUE37\n  周二"},
+            {"kind": "steer", "text": "ADD91"},
+        ]
+        self.send([row("user", "继续")], [[first, row("assistant", "完成"), row("user", "TWO02")]])
+        index = (self.root / native.INDEX).read_text(encoding="utf-8")
+        markers = ["ORIG01", "哪天", "  VALUE37\n  周二", "ADD91", "完成", "TWO02"]
+        self.assertTrue(all(index.count(marker) == 1 for marker in markers))
+        self.assertEqual(sorted(markers, key=index.index), markers)
 
     def test_bad_count_rejected_before_loading_old_versions(self):
         old = self.file("历史.txt", b"old")

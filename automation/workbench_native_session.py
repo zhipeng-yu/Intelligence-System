@@ -20,7 +20,7 @@ from .workbench_execution import (
     contain_windows_process, helper, resolve_options,
 )
 from .workbench_models import discover, exchange
-from .workbench_native_files import collect
+from .workbench_native_files import candidates, collect
 from .workbench_native_inputs import inputs
 from .workbench_native_images import image_access, remove_images, store_images
 from .workbench_work_mode import work_context
@@ -351,6 +351,16 @@ class Native:
                 raise Cancelled from None
             raise TaskError(UNRESPONSIVE if isinstance(error, TimeoutError) else MODEL_ERROR) from None
 
+    def delivered(self, job, count):
+        # Reconcile rejected individual attachments with the committed D1
+        # receipt. Never update a binding already advanced by another job.
+        with self.exclusive(job["native_scope"]) as path:
+            if path.exists():
+                state = json.loads(path.read_bytes())
+                actual = job["native_files"] + count
+                if state["job_id"] == job["id"] and state["files"] != actual:
+                    save(path, dict(state, files=actual))
+
     def turn_rpc(self, task, cancelled, run, state):
         return self.rpc(task, cancelled, run)
 
@@ -387,17 +397,18 @@ class Native:
         if previous:
             if previous["thread_id"] != job["thread_id"] or previous["scope"] != job["native_scope"]:
                 raise ValueError
-            # Never resume a failed, interrupted, deleted or unacknowledged
-            # turn. The server's preceding assistant receipt is authoritative.
+            # Resume a stop only with matching website and signed server receipts.
+            # Timeouts, killed processes and unacknowledged turns remain tombstones.
+            interrupted = self.local and previous.get("interrupted") is True
+            flags = {"stopped": True} if interrupted else {}
             if (len(job["messages"]) < 2 or job["messages"][-2]["id"] != previous["job_id"] + "-assistant"
                     or previous["files"] != job["native_files"] - len(job["messages"][-1]["files"])
-                    or previous["total"] <= 0
-                    or check({k: previous[k] for k in ("scope", "thread_id", "job_id", "files")})["keep"]
+                    or (previous["total"] <= 0 and not interrupted)
+                    or check({k: previous[k] for k in ("scope", "thread_id", "job_id", "files")}, **flags)["keep"]
                     != [previous["job_id"]]):
                 if job.get("branch_chat"):
                     raise TaskError("官方分支与网站记录或附件不一致，无法继续。请从原聊天重新创建分支。")
-                # An interrupted thread must not be resumed. Independently
-                # verify its workspace against this owner's immutable files.
+                # Independently verify the workspace against this owner's files.
                 if self.local and previous.get("workspace") and previous["total"] == 0:
                     entry = {k: previous[k] for k in ("scope", "thread_id", "job_id", "files")}
                     if check(entry, workspace=True)["keep"] == [entry["job_id"]]:
@@ -406,17 +417,15 @@ class Native:
                 path.unlink()
                 previous = None
 
-        data = inputs(task, root, job, messages, history, bool(previous or branch), cancelled)
+        # Also provide a complete on-disk transcript after a stop. Never replay
+        # old prompts as new turns, even if the rollout was lost.
+        resumed = bool(branch or previous and not previous.get("interrupted"))
+        source_files, sources, issues = {}, {}, []
+        data = inputs(task, root, job, messages, history, resumed, cancelled, source_files=source_files)
         if self.local:
             if job.get("project_instructions"):
                 data.append({"type": "text", "text_elements": [], "text":
                              "\n\n本轮所属项目的说明（教师提供）\n" + job["project_instructions"]})
-            # The web client receives attachments through the lease, whereas
-            # desktop links can point anywhere on the machine.
-            data.append({"type": "text", "text_elements": [], "text":
-                         "\n\n网页交付说明：如有成品，请在本轮工作目录保存一份，在最终答复中用 "
-                         "[下载文件名](相对路径) 逐一链接。工作目录和已安装的依赖可跨轮复用，in 为网站附件区。"
-                         "视频可优先使用兼容网页播放的 H.264 MP4。若需展示浏览器操作，可把适合向本聊天公开且不含凭据的页面截图更新到 browser-preview.png。"})
         state = dict(scope=job["native_scope"], thread_id=identifier(job["thread_id"]),
                      job_id=identifier(job["id"]), files=job["native_files"], total=0)
         if branch:
@@ -454,6 +463,10 @@ class Native:
                 baseline = {f.relative_to(root) for f in images.iterdir()}
         else:
             baseline = restore(prior, root, cancelled) if prior else set()
+        before = candidates(root) if self.local else None
+        for item in data:
+            if item["type"] == "localImage":
+                item["path"] = str(root / item["path"])
         state["agents"] = dict(previous.get("agents", {})) if previous else {}
         if progress:
             progress("", "正在处理")
@@ -473,11 +486,15 @@ class Native:
             def checkpoint():
                 if self.source and rpc.turn:
                     state["turn"] = identifier(rpc.turn[1])
+                    if rpc.interrupted:
+                        state["interrupted"] = True
                 save(path, state)
 
             checkpoint()
             with self.image_scope(tid, child):
-                initial = previous["total"] if previous else None if branch and branch[0]["position"] else 0
+                initial = previous["total"] if previous else 0
+                if previous and previous.get("interrupted") or branch and branch[0]["position"]:
+                    initial = None
                 return rpc.run(tid, env, data, model, effort, initial,
                                usage, progress, self.recorder(job), state["agents"], checkpoint,
                                **({"context": work_context(self.cli)} if self.local else {}))
@@ -487,10 +504,14 @@ class Native:
         # The lease owns the workspace until all selected files are copied.
         text, generated = store_images(root, text, images)
         text, paths = collect(root, text, generated, cancelled=cancelled, destination=task / "out",
-                              baseline=baseline)
+                              baseline=baseline, before=before, issues=issues,
+                              source_files=source_files, sources=sources)
         if not self.local:
             save_workspace(root, saved, cancelled)
         verify()
         save(path, dict(state, total=total, files=state["files"] + len(paths)))
         prune(directory, keep=saved)
-        return {"content": public_text(text, root), "files": [p.name for p in paths]}
+        reply = {"content": public_text(text, root), "files": [p.name for p in paths]}
+        if self.local:
+            reply.update(sources=sources, issues=issues)
+        return reply

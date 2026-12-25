@@ -37,10 +37,9 @@ class NativeAttachments(unittest.TestCase):
         (self.root / "out" / "教学.txt").write_text("test")
         text, files = native.collect(self.root, '课程\n:codex-file-citation{path="in/original.pdf" purpose="source"}\n'
                                      ':codex-file-citation{path="out/教学.txt" purpose="output"}', [])
-        self.assertEqual(text, "课程\n[教学.txt](教学.txt)")
+        self.assertEqual(text, "课程\n来源（文件不可用）\n[教学.txt](教学.txt)")
         self.assertEqual([f.name for f in files], ["教学.txt"])
-        with self.assertRaises(execution.TaskError):
-            native.collect(self.root, ':codex-file-citation{path="../escape.txt" purpose="output"}', [])
+        self.assertEqual(native.collect(self.root, ':codex-file-citation{path="../escape.txt" purpose="output"}', [])[1], [])
 
     def test_native_office_pdf_and_picture_links_through_worker(self):
         import docx
@@ -83,15 +82,13 @@ class NativeAttachments(unittest.TestCase):
         text, files = self.submit("", [pic])
         self.assertIn("1", text)
         self.assertEqual([f.path.name for f in files], [pic.name])
-        with self.assertRaises(execution.TaskError):
-            native.collect(self.root, "图片", [self.png(self.task / "别处.png")])
+        self.assertEqual(native.collect(self.root, "图片", [self.png(self.task / "别处.png")]), ("图片", []))
 
     def test_sandbox_filenames_bind_to_output_or_exact_image_receipt(self):
         pic = self.png(self.root / "images" / "海报.png")
         (self.root / "out" / "讲稿.md").write_bytes(b"content")
         links = '![图](海报.png)\n[下载](sandbox:/mnt/data/讲稿.md "可编辑")'
-        with self.assertRaises(execution.TaskError):
-            self.submit(links)
+        self.assertEqual([p.name for p in native.collect(self.root, links, [])[1]], ["讲稿.md"])
         text, files = self.submit(links, [pic])
         self.assertEqual(text, '![图](海报.png)\n[下载](讲稿.md)')
         self.assertEqual([f.path.name for f in files], ["海报.png", "讲稿.md"])
@@ -100,8 +97,7 @@ class NativeAttachments(unittest.TestCase):
         (self.root / "out" / "作业.txt").write_bytes(b"complete")
         (self.task / "elsewhere.txt").write_bytes(b"private")
         for path in (r"Workspace:\..\elsewhere.txt", "workspace:/%2e%2e/elsewhere.txt"):
-            with self.assertRaises(execution.TaskError):
-                self.submit(f"[越界]({path})")
+            self.assertEqual(self.submit(f"[越界]({path})")[1], [])
         text, files = self.submit(r"[作业](Workspace:\out\作业.txt) [再次下载](workspace:/out/作业.txt)")
         self.assertEqual(text, "[作业](作业.txt) [再次下载](作业.txt)")
         self.assertEqual([f.path.name for f in files], ["作业.txt"])
@@ -169,8 +165,10 @@ class NativeAttachments(unittest.TestCase):
                        "in/user.txt", r"IN\user.txt", "out/../in/user.txt", ".local.txt",
                        "sandbox:/mnt/data/%2e%2e%2fother.txt", "//invalid/share/test.txt",
                        r"\\?\C:\invalid.txt", "con.txt", "out/other.txt:a.txt", "file.exe"):
-            with self.subTest(target=target), self.assertRaisesRegex(execution.TaskError, execution.OUTPUT_ERROR):
-                self.submit(f"[成品]({target})", [image])
+            with self.subTest(target=target):
+                text, files = self.submit(f"有效正文 [成品]({target})", [image])
+                self.assertEqual(files, [])
+                self.assertEqual(text, "有效正文 成品（文件不可用）")
         self.assertEqual(list(self.dest.iterdir()), [])
 
     def test_links_and_directory_reparse_points(self):
@@ -187,9 +185,19 @@ class NativeAttachments(unittest.TestCase):
         else:
             junction.symlink_to(other, target_is_directory=True)
         for target in ("hard.txt", "redirect/source.txt"):
-            with self.subTest(target=target), self.assertRaises(execution.TaskError):
-                self.submit(f"[链接]({target})")
+            with self.subTest(target=target):
+                self.assertEqual(self.submit(f"[链接]({target})")[1], [])
         self.assertEqual(list(self.dest.iterdir()), [])
+
+    def test_named_fresh_output_skips_old_files_examples_and_scratch(self):
+        (self.root / "old.txt").write_bytes(b"old")
+        before = native.candidates(self.root)
+        for filename in ("out/new.txt", "scratch.txt", "ignored.txt", "demo.txt"):
+            (self.root / filename).write_bytes(b"new")
+        text = "old.txt 沿用。下载 `new.txt`。示例 `cat demo.txt`\n```\nignored.txt\n```"
+        body, files = native.collect(self.root, text, [], before=before)
+        self.assertEqual(body, text)
+        self.assertEqual(files, [self.root / "out/new.txt"])
 
     def test_corrupt_office_never_reaches_upload(self):
         (self.root / "bad.pptx").write_bytes(b"fake deck")
@@ -201,15 +209,16 @@ class NativeAttachments(unittest.TestCase):
     def test_duplicate_names_budgets_and_cancel(self):
         for name in ("x.txt", "y.txt", "out/x.txt"):
             (self.root / name).write_bytes(b"hello")
-        with self.assertRaises(execution.TaskError):
-            self.submit("[甲](x.txt)[乙](out/x.txt)")
-        with patch.object(native, "LIMIT", 9), self.assertRaises(execution.TaskError):
-            self.submit("[甲](x.txt)[乙](y.txt)")
-        with patch.object(native, "MAX_FILES", 1), self.assertRaises(execution.TaskError):
-            self.submit("[甲](x.txt)[乙](y.txt)")
+        text, files = self.submit("[甲](x.txt)[乙](out/x.txt)")
+        self.assertEqual([f.path.name for f in files], ["x.txt", "x（2）.txt"])
+        self.assertIn("[乙](x（2）.txt)", text)
+        for field, value in (("LIMIT", 9), ("MAX_FILES", 1)):
+            with patch.object(native, field, value):
+                _, files = native.collect(self.root, "[甲](x.txt)[乙](y.txt)", [])
+                self.assertEqual([p.name for p in files], ["x.txt"])
         with self.assertRaises(execution.Cancelled):
             native.collect(self.root, "[甲](x.txt)", [], cancelled=lambda: True)
-        self.assertEqual(list(self.dest.iterdir()), [])
+        self.assertEqual(len(list(self.dest.iterdir())), 2)
 
 
 if __name__ == "__main__":

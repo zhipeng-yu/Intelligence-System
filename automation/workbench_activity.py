@@ -100,6 +100,7 @@ class Activity:
         self.steps, self.plan, self.agents = {}, [], {}
         self.rpc = self.root = self.stamp = self.frame = None
         self.sent, self.ack = set(), {}
+        self.steer_times, self.answer_times = {}, {}
         self.stop_at = self.stop_nonce = None
         self.closed = threading.Event()
         self.wake = threading.Event()
@@ -166,8 +167,9 @@ class Activity:
             self.last_delta = time.monotonic()
         self.notify()
 
-    def answered(self, query, answers):
+    def answered(self, query, answers, at):
         with self.lock:
+            self.answer_times[query["question_id"]] = at
             for index, (question, answer) in enumerate(zip(query["questions"], answers)):
                 self.steps["answer", query["question_id"], index] = dict(
                     agent=0, kind="answer", state="completed", at=clock_ms(),
@@ -286,7 +288,12 @@ class Activity:
 
     def receipts(self):
         with self.lock:
-            return [dict(nonce=k, outcome=v) for k, v in self.ack.items()]
+            return [dict(nonce=k, outcome=v, **({"sent_at": self.steer_times[k]}
+                    if v == "accepted" and k in self.steer_times else {})) for k, v in self.ack.items()]
+
+    def answer_receipts(self):
+        with self.lock:
+            return [dict(question_id=k, sent_at=v) for k, v in self.answer_times.items()]
 
     def bind(self, rpc, cwd):
         self.root = Path(cwd)
@@ -343,7 +350,11 @@ class Activity:
         with self.lock:
             self.steps["signal", nonce] = dict(agent=0, title="", state="update", kind="signal",
                                                nonce=nonce, at=clock_ms())
-        rpc.send(dict(id="live-" + nonce, method=method, params=params))
+        def record(at):
+            with self.lock:
+                self.steer_times[nonce] = at
+
+        rpc.send(dict(id="live-" + nonce, method=method, params=params), on_sent=None if stop else record)
         self.notify()
 
     def received(self, event):

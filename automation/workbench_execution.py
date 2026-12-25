@@ -27,7 +27,7 @@ FORMATS = {
     **dict.fromkeys(["js", "mjs", "cjs"], "text/javascript"),
     **dict.fromkeys(["html", "htm"], "text/html"),
     "csv": "text/csv", "tsv": "text/tab-separated-values", "json": "application/json",
-    "css": "text/css", "xml": "application/xml", "zip": "application/zip",
+    "svg": "image/svg+xml", "css": "text/css", "xml": "application/xml", "zip": "application/zip",
     "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp",
     "mp4": "video/mp4", "mov": "video/quicktime", "webm": "video/webm",
     "m4a": "audio/mp4", "mp3": "audio/mpeg", "wav": "audio/wav", "ogg": "audio/ogg", "flac": "audio/flac",
@@ -227,7 +227,7 @@ def helper(root, payload, cancelled, error=INPUT_ERROR):
     # Python isolated mode ignores user site, PYTHONPATH and the task directory.
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     output = communicate(root, [sys.executable, "-I", "-B", str(READER)], clean_environment(root),
-                         data, cancelled, 300 if payload["action"] == "inspect" else 60, error)
+                         data, cancelled, 300 if payload["action"].startswith("inspect") else 60, error)
     try:
         return json.loads(output)
     except ValueError:
@@ -244,7 +244,6 @@ def collect(root, reply, cancelled):
     """Only explicit, validated flat files from the completed output directory."""
     content, names = reply.get("content"), reply.get("files")
     if (not isinstance(content, str) or not content.strip() or "\0" in content
-            or len(content.encode("utf-16-le")) > 120_000
             or not isinstance(names, list) or len(names) > MAX_FILES):
         raise TaskError(OUTPUT_ERROR)
     out = root / "out"
@@ -271,8 +270,25 @@ def collect(root, reply, cancelled):
         files.append(Output(path, FORMATS[ext], attr.st_size))
         paths.append("out/" + name)
     if paths:
-        helper(root, {"action": "inspect", "paths": paths}, cancelled, OUTPUT_ERROR)
-    return content.strip(), files
+        if "issues" in reply:
+            invalid = inspect_outputs(root, paths, cancelled)
+            reply["issues"].extend("validation" for _ in invalid)
+            files = [file for file, path in zip(files, paths) if path not in invalid]
+        else:
+            helper(root, {"action": "inspect", "paths": paths}, cancelled, OUTPUT_ERROR)
+    return content, files
+
+
+def inspect_outputs(root, paths, cancelled):
+    # One isolated invocation in the common case. If a decoder crashes,
+    # isolate its input without dropping its siblings or rerunning Codex.
+    try:
+        return set(helper(root, {"action": "inspect_outputs", "paths": paths}, cancelled, OUTPUT_ERROR)["invalid"])
+    except TaskError:
+        if len(paths) == 1:
+            return set(paths)
+        mid = len(paths) // 2
+        return inspect_outputs(root, paths[:mid], cancelled) | inspect_outputs(root, paths[mid:], cancelled)
 
 
 class Demo:

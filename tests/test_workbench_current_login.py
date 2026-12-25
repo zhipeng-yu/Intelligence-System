@@ -23,7 +23,7 @@ class CurrentAccountTests(unittest.TestCase):
             cli = Path(folder) / "codex.exe"
             cli.with_name("app.asar").write_bytes(b"unknown")
             with self.assertLogs(level="WARNING"):
-                self.assertEqual(work_context(cli), {})
+                self.assertEqual(list(work_context(cli)), ["ledu.web.delivery"])
 
     @unittest.skipUnless(os.name == "nt", "Signed Windows runtime")
     def test_work_prose_on_new_and_existing_chats_survives_cold_resume(self):
@@ -41,8 +41,8 @@ class CurrentAccountTests(unittest.TestCase):
                 old.submit("old")
             receipt = old.binding()
             for chat in (new, old):
-                for text in ("A", "B", "C"):
-                    if text == "C":
+                for text in ("A", "B", "C", "D"):
+                    if text == "D":
                         host.idle.close()
                     result = chat.submit(text)
                     self.assertEqual(result["content"], "**原样**\n\n[来源](https://example.org)")
@@ -55,7 +55,8 @@ class CurrentAccountTests(unittest.TestCase):
                              for p in m.get("content", []) if isinstance(p, dict)]
                     self.assertTrue(("user", text) in items)
                     self.assertEqual([(r, s.count(prose)) for r, s in items if prose in s], [("developer", 1)])
-                    self.assertTrue(any(r == "user" and "网页交付说明" in s for r, s in items))
+                    self.assertEqual([(r, s.count("网页交付说明")) for r, s in items if "网页交付说明" in s],
+                                     [("developer", 1)])
                     self.assertEqual(chat.usage.snapshot()["tokens"], 150)
             self.assertEqual(old.binding()["codex"], receipt["codex"])
 

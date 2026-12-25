@@ -154,6 +154,11 @@ def inspect_file(path, preview=True):
     ext = path.suffix.lower()[1:]
     if ext in IMAGES:
         return picture(path, ext, preview)
+    if ext == "svg":
+        root = ElementTree.parse(path).getroot()
+        if root.tag not in ("svg", "{http://www.w3.org/2000/svg}svg"):
+            raise ValueError
+        return "SVG", None
     if ext == "pdf":
         return document(path, preview)
     if ext in MEDIA:
@@ -276,11 +281,17 @@ if __name__ == "__main__":
             if not features.check("webp") or not pdf.Font("cjk").has_glyph(ord("读")):
                 raise ValueError
             result = {"ok": True}
-        elif payload["action"] == "inspect":
+        elif payload["action"] in ("inspect", "inspect_outputs"):
+            invalid = []
             for filename in payload["paths"]:
-                inspect_file(Path(filename), preview=False)
+                try:
+                    inspect_file(Path(filename), preview=False)
+                except Exception:
+                    if payload["action"] == "inspect":
+                        raise
+                    invalid.append(filename)
                 pdf.TOOLS.store_shrink(90)
-            result = {"ok": True}
+            result = {"invalid": invalid} if payload["action"] == "inspect_outputs" else {"ok": True}
         else:
             result = demo(payload)
         sys.stdout.buffer.write(json.dumps(result).encode("utf-8"))

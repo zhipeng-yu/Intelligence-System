@@ -587,3 +587,79 @@ test('project instructions and file versions stay with the teacher and follow a 
   await send(req.thread_id);
   assert.equal((await claim()).project_instructions,undefined);
 });
+
+test('receipt order survives long activity, missing close, stopped turn, branch copy and deletion', async t => {
+  const {db,call,send,claim,finish,remove} = await setup(t);
+  const req = await send(), job = await claim(), ticket = {id:job.id,lease:job.lease};
+  const q = ask(job), late = ask(job), unsent = ask(job);
+  for (const row of [q,late,unsent]) {
+    await call('worker/question',row);
+    await call(answerPath(req), answer(row, [row===unsent?'UNSENT':'  原话\n保留', '答二']));
+  }
+  await call('worker/question',{...q,questions:[],sent_at:102});
+  const ack=[];
+  for(let n=0;n<13;n++) {
+    const nonce=id();
+    await call('signals/'+req.request_id,{nonce,kind:'steer',message:'追加'+n});
+    ack.push({nonce,outcome:n===12?'missed':'accepted',sent_at:101+n*2});
+  }
+  const stop=id();
+  await call('signals/'+req.request_id,{nonce:stop,kind:'stop'});
+  ack.push({nonce:stop,outcome:'accepted'});
+  const receipt = form({...ticket,status:'failed',content:'停止',ack:JSON.stringify(ack),
+    answer_ack:JSON.stringify([{question_id:q.question_id,sent_at:102},{question_id:late.question_id,sent_at:108}]),
+    usage:JSON.stringify({tokens:17,complete:true,images:0})});
+  await call('worker/result',receipt);
+  await call('worker/result',receipt);
+  assert.deepEqual((await call('worker/native-check',{entries:[entry(job)],stopped:true})).keep,[job.id]);
+  assert.equal(db.sql.prepare('SELECT count(*) AS n FROM workbench_questions').get().n,0);
+  const second=await send(req.thread_id);
+  const follow=await claim(), history=follow.messages[0].supplements;
+  assert.deepEqual(history.map(e=>e.text),['追加0','  原话\n保留','答二','追加1','追加2','追加3','  原话\n保留','答二',
+    '追加4','追加5','追加6','追加7','追加8','追加9','追加10','追加11']);
+  assert.equal(history[1].question,'选择版式');
+  await finish(follow);
+  const copied=await call('branches/'+second.request_id,{request_id:id()},{status:202});
+  const fork=await claim();
+  assert.deepEqual(fork.messages[0].supplements,history);
+  await finish(fork);
+  for (const row of [req,copied]) await remove('threads/'+row.thread_id);
+  assert.equal(db.sql.prepare('SELECT count(*) AS n FROM workbench_answer_receipts').get().n,0);
+});
+
+test('multi-part answers, scoped citations, single-file rejection and immutable branch history',async t=>{
+  const {db,call,send,claim,remove,finish}=await setup(t);
+  const req=await send('', 'source'), job=await claim();
+  const file=job.messages[0].files[0];
+  const path='in/000001.txt';
+  const content='    '+'文'.repeat(59994)+'左🙂右'+'字'.repeat(246000)+'末尾\r\n:codex-file-citation{path="in/000001.txt" purpose="source"}\r\n  ';
+  const data=form({id:job.id,lease:job.lease,status:'completed',content,partial:'1',
+    sources:JSON.stringify({[path]:file.id,'in/000002.txt':id()}),
+    usage:JSON.stringify({tokens:17,complete:true,images:0})},'output');
+  data.append('files',new File(['bad'],'broken.mp4',{type:'video/mp4'}));
+  for(let retry=0;retry<2;retry++) assert.equal((await call('worker/result',data)).delivered,1);
+  const detail=async r=>(await call('threads/'+r.thread_id)).messages;
+  const [input,output]=await detail(req);
+  assert.ok(output.content===content);
+  assert.deepEqual(output.sources,{[path]:input.files[0]});
+  assert.equal(output.files.length,1);
+  for(const term of ['左🙂右','末尾']) assert.equal((await call('threads?search='+encodeURIComponent(term))).threads.length,1);
+  await call('threads/'+req.thread_id,null,{user:1,status:404});
+  const second=await send(req.thread_id);
+  const next=await claim();
+  assert.ok(next.messages[1].content===content);
+  await finish(next);
+  const fork=await call('branches/'+second.request_id,{request_id:id()},{status:202});
+  await finish(await claim());
+  await remove('threads/'+req.thread_id);
+  const [copy,reply]=await detail(fork);
+  assert.ok(reply.content===content);
+  assert.notEqual(copy.files[0].id,file.id);
+  assert.equal(reply.sources[path].id,copy.files[0].id);
+  await remove('files/'+copy.files[0].id);
+  assert.equal((await detail(fork))[1].sources,undefined);
+  await remove('threads/'+fork.thread_id);
+  for (const table of ['workbench_reply_parts','workbench_sources']) {
+    assert.equal(db.sql.prepare('SELECT count(*) AS n FROM '+table).get().n,0);
+  }
+});

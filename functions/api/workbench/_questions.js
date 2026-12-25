@@ -1,5 +1,5 @@
 import { json } from '../../_shared.js';
-import { bad, missing, one, readBody, uuid, validText } from './_store.js';
+import { bad, missing, one, readBody, statement, uuid, validText } from './_store.js';
 
 export const missingQuestionsTable = error => /no such table:\s*(?:main\.)?workbench_questions\b/i.test(String(error));
 const text = (s, max) => validText(s, max) && s.trim().length > 0;
@@ -9,10 +9,22 @@ const question = q => q && text(q.title, 1000) && Array.isArray(q.options)
   && q.options.length <= 10 && q.options.every(option) && Object.keys(q).length === 2;
 const conflict = () => bad('问题已关闭或内容已变更。', 409);
 
+export const validAnswerReceipt = row => uuid(row?.question_id)
+  && Number.isSafeInteger(row.sent_at) && row.sent_at > 0;
+
+export function recordAnswers(db, id, hash, now, current, receipts) {
+  return statement(db, `INSERT OR IGNORE INTO workbench_answer_receipts(job_id,question_id,sent_at,questions,answers)
+    SELECT q.job_id,q.question_id,json_extract(a.value,'$.sent_at'),q.questions,q.answers
+    FROM workbench_questions q JOIN json_each(?4) a ON q.question_id=json_extract(a.value,'$.question_id')
+    WHERE q.job_id=?1 AND q.answers IS NOT NULL AND EXISTS(SELECT 1 FROM workbench_jobs WHERE ${current})`,
+    id, hash, now, JSON.stringify(receipts));
+}
+
 export async function workerQuestion(db, body, [id, hash], current) {
-  const { question_id, questions, blocking } = body;
-  if (Object.keys(body).length !== 5 || !uuid(question_id) || typeof blocking !== 'boolean'
-      || !Array.isArray(questions) || questions.length > 10 || !questions.every(question)) {
+  const { question_id, questions, blocking, sent_at } = body;
+  if (Object.keys(body).length !== 5 + Number(sent_at !== undefined) || !uuid(question_id) || typeof blocking !== 'boolean'
+      || !Array.isArray(questions) || questions.length > 10 || !questions.every(question)
+      || (sent_at !== undefined && (questions.length || !validAnswerReceipt(body)))) {
     return bad('追问内容无效。');
   }
   // Canonical field order makes equivalent retries match across JSON clients.
@@ -30,12 +42,17 @@ export async function workerQuestion(db, body, [id, hash], current) {
     }
     // If publication raced another worker retry, keep exactly the first
     // prompt and answer. Closed IDs stay closed for the rest of this lease.
-    const row = await one(db, `INSERT INTO workbench_questions(job_id,question_id,questions,blocking)
+    const write = statement(db, `INSERT INTO workbench_questions(job_id,question_id,questions,blocking)
       SELECT id,?4,?5,?6 FROM workbench_jobs WHERE ${current}
       ON CONFLICT(job_id,question_id) DO UPDATE SET questions=excluded.questions,
         answers=CASE WHEN excluded.questions IS NULL THEN NULL ELSE answers END
       WHERE excluded.questions IS NULL OR (questions=excluded.questions AND blocking=excluded.blocking)
       RETURNING answers`, ...args());
+    if (sent_at !== undefined) {
+      const [_, closed] = await db.batch([recordAnswers(db, id, hash, Date.now(), current, [body]), write]);
+      return closed.meta.changes ? json({ ok: true, answers: null }) : conflict();
+    }
+    const row = await write.first();
     return row ? json({ ok: true, answers: JSON.parse(row.answers) }) : conflict();
   } catch (error) {
     if (missingQuestionsTable(error)) return bad('当前版本暂不支持追问。', 503);

@@ -1,18 +1,13 @@
 """Materialize only files authorized by this lease for one native Codex turn."""
 from __future__ import annotations
 
-import json
-from pathlib import Path
 import re
 import stat
-import sys
 
 from .workbench_execution import (
-    Cancelled, FORMATS, INPUT_ERROR, LIMIT, MAX_FILES, TaskError, clean_environment,
-    communicate, extension, helper,
+    Cancelled, FORMATS, INPUT_ERROR, LIMIT, MAX_FILES, TaskError, extension, helper,
 )
 
-ARTWORK = Path(__file__).with_name("workbench_artwork.py").resolve()
 INDEX = "in/000000.txt"
 
 
@@ -80,22 +75,7 @@ def _receive(task, root, item, eager, history, relative):
         raise ValueError
 
 
-def _references(root, paths, cancelled):
-    # Reuse the isolated full-colour, orientation-corrected reference decoder
-    # (8 images / 32 MiB). Never use document thumbnails for image editing.
-    if not paths:
-        return []
-    data = json.dumps({"paths": paths, "references": True}).encode()
-    raw = communicate(root, [sys.executable, "-I", "-B", "-X", "utf8", str(ARTWORK)],
-                      clean_environment(root), data, cancelled, 120, INPUT_ERROR,
-                      max_bytes=46 * 1024 * 1024)
-    images = json.loads(raw)
-    if len(images) != len(paths):
-        raise ValueError
-    return [{"type": "image", "url": item["image"]} for item in images]
-
-
-def inputs(task, root, job, messages, history, resumed, cancelled):
+def inputs(task, root, job, messages, history, resumed, cancelled, *, source_files=None):
     """Keep the request verbatim. Put prior versions and any cold history on disk."""
     try:
         if cancelled():
@@ -128,9 +108,10 @@ def inputs(task, root, job, messages, history, resumed, cancelled):
                 relative = f"in/{len(paths) + 1:06d}.{ext}"
                 _receive(task, root, item, eager, history, relative)
                 paths.append(relative)
+                if source_files is not None:
+                    source_files[relative] = item["id"]
                 lines.append(f"{relative}\t{item['name']}")
-                if (number == len(rows) and item["mime"].startswith("image/")
-                        and len(references) < 8 and item["size"] <= 100 * 1024 * 1024):
+                if number == len(rows) and ext in ("png", "jpg", "jpeg", "webp"):
                     references.append(relative)
             if number == len(rows):
                 current = lines
@@ -138,6 +119,11 @@ def inputs(task, root, job, messages, history, resumed, cancelled):
                 index.extend([f"第 {number} 条　{role}", *lines])
                 if not resumed:
                     index.append(row["content"])
+                    for part in row.get("supplements", []):
+                        if part["kind"] == "answer":
+                            index.extend(["追问", part["question"], "教师回答", part["text"]])
+                        elif part["kind"] == "steer":
+                            index.extend(["教师追加", part["text"]])
                 index.append("")
 
         # Every original must pass, including old versions, before the model
@@ -153,7 +139,8 @@ def inputs(task, root, job, messages, history, resumed, cancelled):
             notes.extend(["本轮附件", *current])
         if notes:
             result.append({"type": "text", "text": "\n\n" + "\n".join(notes), "text_elements": []})
-        result.extend(_references(root, references, cancelled))
+        # Bind to the final workspace after the verified input directory moves.
+        result.extend(dict(type="localImage", path=path, detail="original") for path in references)
         if cancelled():
             raise Cancelled
         return result

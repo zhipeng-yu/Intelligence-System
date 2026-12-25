@@ -29,10 +29,13 @@ export async function steer(db, user, requestId, request) {
 }
 
 export function confirm(db, id, hash, now, current, ack) {
-  if (!Array.isArray(ack) || !ack.every(a => uuid(a?.nonce) && ['accepted','missed'].includes(a.outcome))) {
+  if (!Array.isArray(ack) || !ack.every(a => uuid(a?.nonce) && ['accepted','missed'].includes(a.outcome) &&
+    (a.sent_at === undefined || Number.isSafeInteger(a.sent_at) && a.sent_at > 0))) {
     throw bad('操作回执无效。');
   }
-  return statement(db, `UPDATE workbench_signals SET outcome=json_extract(a.value,'$.outcome')
+  const times = ack.some(a => a.sent_at !== undefined)
+    ? ",sent_at=CASE WHEN kind='steer' AND json_extract(a.value,'$.outcome')='accepted' THEN json_extract(a.value,'$.sent_at') END" : '';
+  return statement(db, `UPDATE workbench_signals SET outcome=json_extract(a.value,'$.outcome')${times}
     FROM json_each(?4) a WHERE job_id=?1 AND nonce=json_extract(a.value,'$.nonce') AND outcome='pending'
     AND EXISTS (SELECT 1 FROM workbench_jobs WHERE ${current})`, id, hash, now, JSON.stringify(ack));
 }

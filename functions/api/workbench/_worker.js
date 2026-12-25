@@ -4,7 +4,7 @@ import { hasPreview, officeWorker } from './_office.js';
 import { rates } from './_pricing.js';
 import { pointBudget, recordUsage } from './_quota.js';
 import { activity, confirm, signals } from './_live.js';
-import { workerQuestion } from './_questions.js';
+import { recordAnswers, validAnswerReceipt, workerQuestion } from './_questions.js';
 import {
   attachments, bad, cleanup, download, expire, history, missing, missingProgressTable, offline, one, readBody,
   service, statement, storeFiles, uuid, validText
@@ -116,12 +116,13 @@ async function branchContext(db, job) {
   return { branch: { ...point, scope: await nativeScope(source), job_id: job.branch_from } };
 }
 
-async function nativeCheck(db, { entries, retain_running, workspace }) {
+async function nativeCheck(db, { entries, retain_running, workspace, stopped }) {
   if (!Array.isArray(entries) || entries.length > 32 || !entries.every(e =>
     uuid(e?.thread_id) && uuid(e.job_id) && Number.isSafeInteger(e.files) && e.files >= 0 &&
     typeof e.scope === 'string' && /^[a-f0-9]{64}$/.test(e.scope)) ||
     new Set(entries.map(e => e.job_id)).size !== entries.length) return bad('会话核对清单无效。');
-  const { results } = await statement(db, `SELECT id, user_id, thread_id, status, ${nativeFileCount} AS files
+  const stop = stopped === true ? ",EXISTS(SELECT 1 FROM workbench_signals s WHERE s.job_id=workbench_jobs.id AND s.kind='stop' AND s.outcome='accepted') AS stopped" : '';
+  const { results } = await statement(db, `SELECT id, user_id, thread_id, status, ${nativeFileCount} AS files${stop}
     FROM workbench_jobs WHERE status IN ('completed','running','failed') AND id IN (SELECT value FROM json_each(?1))`,
     JSON.stringify(entries.map(e => e.job_id))).all();
   const jobs = new Map(results.map(row => [row.id, row]));
@@ -130,7 +131,8 @@ async function nativeCheck(db, { entries, retain_running, workspace }) {
     const row = jobs.get(entry.job_id);
     if (row?.thread_id === entry.thread_id &&
         (row.status === 'running' ? retain_running === true :
-          (row.status === 'completed' || workspace === true) && row.files === entry.files) &&
+          (stopped === true ? row.status === 'failed' && row.stopped : row.status === 'completed' || workspace === true)
+          && row.files === entry.files) &&
         await nativeScope(row) === entry.scope) keep.push(row.id);
   }
   return json({ ok: true, keep });
@@ -279,12 +281,15 @@ async function result(env, form) {
   const db = env.DB;
   const [id, hash] = await identity(form.get('id'), form.get('lease'));
   const prior = () => one(db, 'SELECT result_id,lease_until,user_id FROM workbench_jobs WHERE id=?1 AND lease_hash=?2', id, hash);
+  const partial = form.get('partial') === '1' && form.get('status') === 'completed';
+  const receipt = async () => json({ ok: true, ...(partial && await one(db,
+    "SELECT count(*) AS delivered FROM workbench_files WHERE job_id=?1 AND role='assistant'", id)) });
   const row = await prior();
-  if (row?.result_id) return json({ ok: true });
+  if (row?.result_id) return receipt();
   if (!row || row.lease_until <= Date.now()) return lost();
   const status = form.get('status');
   const content = form.get('content');
-  if (!['completed', 'failed'].includes(status) || !validText(content, 60000) || !content.trim()) {
+  if (!['completed', 'failed'].includes(status) || typeof content !== 'string' || content.includes('\0') || !content.trim()) {
     return bad('结果格式不正确。');
   }
   if (status === 'failed' && (form.has('files') || form.has('upload_ids'))) return bad('失败任务不能携带文件。');
@@ -296,22 +301,51 @@ async function result(env, form) {
     if (!usage || (status === 'completed' && usage.tokens === 0)) return bad('任务用量无效。');
   }
   const live = form.has('activity');
-  const summary = live ? activity(form.get('activity')) : null;
-  let ack;
-  try { ack = JSON.parse(form.get('ack') || '[]'); } catch { return bad('操作回执无效。'); }
-  const files = await attachments(form, env, row.user_id, id);
+  let summary = live ? activity(form.get('activity')) : null;
+  let ack, answers, sources;
+  try {
+    ack = JSON.parse(form.get('ack') || '[]');
+    answers = JSON.parse(form.get('answer_ack') || '[]');
+    sources = JSON.parse(form.get('sources') || '{}');
+    if (!sources || Array.isArray(sources) || typeof sources !== 'object' ||
+        !Object.entries(sources).every(([path, file]) => /^in\/\d{6,}\.[a-z0-9]+$/.test(path) && uuid(file))) throw new Error();
+    if (!Array.isArray(answers) || !answers.every(validAnswerReceipt)) throw new Error();
+  } catch { return bad('操作回执无效。'); }
+  const rejected = [];
+  const files = await attachments(form, env, row.user_id, id, partial ? rejected : null);
+  if (rejected.length && summary) {
+    const view = JSON.parse(summary);
+    view.steps.push({ agent: 0, kind: 'delivery', state: 'failed', title: `${rejected.length} 件成品未通过网站文件校验` });
+    summary = JSON.stringify(view);
+  }
   // Unique per upload attempt. A concurrent retry that loses the conditional
   // UPDATE cannot attach its own files to the winner's answer.
   const marker = crypto.randomUUID();
+  // SQLite length() counts Unicode scalars, as does a Unicode-mode regex.
+  const chunks = content.match(/[^]{1,60000}/gu);
   const saved = await storeFiles(env, files, id, 'assistant', () => {
     const now = Date.now();
     const finish = statement(db, `UPDATE workbench_jobs SET status=?4,reply=?5,updated_ms=?3,result_id=?6,lease_until=NULL
-      ${live ? ',activity=?7' : ''} WHERE ${current}`, id, hash, now, status, content.trim(), marker, ...(live ? [summary] : []));
+      ${live ? ',activity=?7' : ''} WHERE ${current}`, id, hash, now, status, chunks[0], marker, ...(live ? [summary] : []));
     const ops = usage ? [recordUsage(db, id, hash, now, current, usage, true)] : [];
     if (ack.length) ops.push(confirm(db, id, hash, now, current, ack));
-    return [...ops, finish];
+    if (answers.length) ops.push(recordAnswers(db, id, hash, now, current, answers));
+    ops.push(finish);
+    if (Object.keys(sources).length) {
+      ops.push(statement(db, `INSERT INTO workbench_sources(job_id,path,object_key)
+        SELECT j.id,a.key,f.object_key FROM workbench_jobs j CROSS JOIN json_each(?3) a
+        JOIN workbench_files f ON f.id=a.value JOIN workbench_jobs origin ON origin.id=f.job_id
+        WHERE j.id=?1 AND j.result_id=?2 AND origin.user_id=j.user_id AND origin.thread_id=j.thread_id
+          AND origin.seq<=j.seq AND (origin.seq<j.seq OR f.role='user')`, id, marker, JSON.stringify(sources)));
+    }
+    for (let pos = 1; pos < chunks.length; pos += 4) {
+      ops.push(statement(db, `INSERT INTO workbench_reply_parts(job_id,part,content)
+        SELECT j.id,?3+a.key,a.value FROM workbench_jobs j CROSS JOIN json_each(?4) a
+        WHERE j.id=?1 AND j.result_id=?2 ORDER BY a.key`, id, marker, pos, JSON.stringify(chunks.slice(pos,pos+4))));
+    }
+    return ops;
   }, marker);
-  return saved[Number(!!usage) + Number(!!ack.length)].meta.changes || (await prior())?.result_id ? json({ ok: true }) : lost();
+  return saved[Number(!!usage) + Number(!!ack.length) + Number(!!answers.length)].meta.changes || (await prior())?.result_id ? receipt() : lost();
 }
 
 export async function worker(context, parts) {

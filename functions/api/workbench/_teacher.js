@@ -62,12 +62,22 @@ async function list(db, userId, url, navigation = true) {
   const sql = navigation ? railTurn : lastTurn;
   const scope = archive ? ' AND t.archived=1' : !search && navigation ? ' AND t.archived=0' : '';
   if (!validText(search, 200)) return bad('搜索内容过长。');
-  const filter = search ? ` AND (instr(lower(t.title),lower(?3)) OR EXISTS(
-    SELECT 1 FROM workbench_jobs m WHERE m.thread_id=t.id AND
-    (instr(lower(m.content),lower(?3)) OR instr(lower(m.reply),lower(?3)) OR EXISTS(
-      SELECT 1 FROM workbench_files f WHERE f.job_id=m.id AND instr(lower(f.name),lower(?3))))))` : '';
-  const { results } = await statement(db, sql + scope + ' AND j.seq<?2' + filter + ' ORDER BY j.seq DESC LIMIT 31',
-    userId, cursor(url), ...(search ? [search] : [])).all();
+  // Include the overlap so a search spanning a reply part boundary also matches.
+  const continuations = ` OR EXISTS(SELECT 1 FROM workbench_reply_parts p
+    LEFT JOIN workbench_reply_parts prev ON prev.job_id=p.job_id AND prev.part=p.part-1
+    WHERE p.job_id=m.id AND instr(lower(substr(coalesce(prev.content,m.reply),-length(?3)) || p.content),lower(?3)))`;
+  const query = extra => {
+    const filter = search ? ` AND (instr(lower(t.title),lower(?3)) OR EXISTS(
+      SELECT 1 FROM workbench_jobs m WHERE m.thread_id=t.id AND
+      (instr(lower(m.content),lower(?3)) OR instr(lower(m.reply),lower(?3))${extra} OR EXISTS(
+        SELECT 1 FROM workbench_files f WHERE f.job_id=m.id AND instr(lower(f.name),lower(?3))))))` : '';
+    return statement(db, sql + scope + ' AND j.seq<?2' + filter + ' ORDER BY j.seq DESC LIMIT 31',
+      userId, cursor(url), ...(search ? [search] : [])).all();
+  };
+  const { results } = await query(continuations).catch(error => {
+    if (/no such table: (?:main\.)?workbench_reply_parts\b/i.test(String(error))) return query('');
+    throw error;
+  });
   const page = { threads: results.slice(0, 30).map(threadView), next_cursor: results.length > 30 ? String(results[29].seq) : null };
   if (!archive && !search && !url.searchParams.has('cursor')) {
     const { results: projects } = await statement(db,
@@ -311,10 +321,10 @@ async function accept({ request, env }, userId) {
     if (active(thread.status)) return bad('本对话还有正在处理的请求。', 409);
   }
   const files = await attachments(form, env, userId);
-  const text = content.trim();
-  if (!text && !files.length) return bad('请填写需求或添加附件。');
+  const text = content;
+  if (!text.trim() && !files.length) return bad('请填写需求或添加附件。');
   const jobId = crypto.randomUUID();
-  const title = Array.from(text.replace(/\s+/g, ' ')).slice(0, 36).join('') || '附件对话';
+  const title = Array.from(text.trim().replace(/\s+/g, ' ')).slice(0, 36).join('') || '附件对话';
   try {
     await storeFiles(env, files, jobId, 'user', () => {
       const now = Date.now();
@@ -375,8 +385,8 @@ async function branch({ request, env }, userId, source) {
   if (!old) return missing();
   if (active(old.status)) return bad('这条消息仍在处理中。', 409);
   if (old.input_removed) return bad('原附件已删除，无法完整重发。请新建聊天并重新添加。', 409);
-  const text = 'content' in data ? data.content.trim() : old.content;
-  if (!text && !old.has_files) return bad('请填写需求或添加附件。');
+  const text = 'content' in data ? data.content : old.content;
+  if (!text.trim() && !old.has_files) return bad('请填写需求或添加附件。');
   const thread = crypto.randomUUID(), job = crypto.randomUUID(), now = Date.now();
   try {
     await db.batch([

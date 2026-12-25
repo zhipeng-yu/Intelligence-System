@@ -77,7 +77,7 @@ export async function readBody(request, multipart, jsonLimit = 4096) {
   }
 }
 
-export async function attachments(form, env, userId, jobId = null) {
+export async function attachments(form, env, userId, jobId = null, rejected = null) {
   const uploads = form.getAll('files');
   if (form.has('upload_ids')) {
     const fields = form.getAll('upload_ids');
@@ -101,6 +101,10 @@ export async function attachments(form, env, userId, jobId = null) {
   const files = [];
   for (const file of uploads) {
     const info = await validateFile(file);
+    if (info.error && jobId && rejected && [400,413,415,422].includes(info.status)) {
+      rejected.push(file.name);
+      continue;
+    }
     if (info.error) throw bad(!jobId && /\.pdf$/i.test(file.name) ? '「' + file.name + '」' + info.error : info.error, info.status);
     files.push({ ...info, file, id: crypto.randomUUID(), key: 'workbench/' + crypto.randomUUID() });
   }
@@ -231,7 +235,7 @@ export async function download(env, file, { preview = false, workerRequest = nul
       return bad('附件暂时无法完整读取，请稍后重试。', 503);
     }
   }
-  const inline = media || preview && ['image/jpeg', 'image/png', 'image/webp'].includes(file.mime);
+  const inline = media || preview && ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml'].includes(file.mime);
   return new Response(body, { status: range ? 206 : 200, headers: {
     'Content-Type': file.mime, 'Content-Length': String(length),
     ...((workerRequest || media) && { 'Accept-Ranges': 'bytes' }),
@@ -247,7 +251,8 @@ export async function history(db, threadId, cursor, count, worker = false) {
   const read = extra => statement(db, `SELECT seq,id,request_id,content,created_ms,updated_ms,reply,model,effort,feedback${extra}
     FROM workbench_jobs WHERE thread_id=?1 AND seq<?2 ORDER BY seq DESC LIMIT ?3`,
     threadId, cursor, count + 1).all();
-  const { results: rows } = await read(worker ? '' : `,point_rate,activity,receipt,${recentSignals} AS signals`).catch(error => {
+  const { results: rows } = await read(worker ? ',activity' : `,point_rate,activity,receipt,${recentSignals} AS signals`).catch(error => {
+    if (worker && /no such column: activity\b/i.test(String(error))) return read('');
     if (/no such (column: (activity|receipt)|table: workbench_signals)/i.test(String(error))) return read(',point_rate');
     throw error;
   }).catch(error => {
@@ -259,6 +264,38 @@ export async function history(db, threadId, cursor, count, worker = false) {
   const messages = [];
   if (rows.length) {
     const grouped = new Map();
+    const scoped = [threadId, rows.at(-1).seq, rows[0].seq];
+    const turns = 'JOIN workbench_jobs j ON j.id=x.job_id WHERE j.thread_id=?1 AND j.seq BETWEEN ?2 AND ?3';
+    const supplements = new Map();
+    const replies = new Map(), sources = new Map();
+    try {
+      // Bound each response independently of the size of the conversation.
+      let after = 0;
+      for (;;) {
+        const { results } = await statement(db, `SELECT x.rowid AS pos,x.job_id,x.part,x.content FROM workbench_reply_parts x
+          ${turns} AND x.rowid>?4 ORDER BY x.rowid LIMIT 4`, ...scoped, after).all();
+        for (const row of results) {
+          if (!replies.has(row.job_id)) replies.set(row.job_id, []);
+          replies.get(row.job_id)[row.part - 1] = row.content;
+          after = row.pos;
+        }
+        if (results.length < 4) break;
+      }
+      if (!worker && rows.some(row => row.reply?.includes('codex-file-citation') || replies.has(row.id))) {
+        const {results} = await statement(db, `SELECT x.job_id,x.path,f.id,f.name,f.mime,f.size FROM workbench_sources x
+          JOIN workbench_jobs j ON j.id=x.job_id JOIN workbench_files f ON f.object_key=x.object_key
+          JOIN workbench_jobs origin ON origin.id=f.job_id AND origin.user_id=j.user_id
+            AND origin.thread_id=j.thread_id AND origin.seq<=j.seq
+          WHERE j.thread_id=?1 AND j.seq BETWEEN ?2 AND ?3`, ...scoped).all();
+        for (const {job_id, path, ...file} of results) {
+          if (!sources.has(job_id)) sources.set(job_id, {});
+          sources.get(job_id)[path] = file;
+        }
+      }
+    } catch (error) {
+      if (!/no such table: (?:main\.)?workbench_reply_parts\b/i.test(String(error))) throw error;
+    }
+    if (worker) await workerSupplements(db, scoped, turns, rows, supplements);
     // Keep each D1 response bounded even with 500 inputs and 500 outputs per turn.
     let after = 0;
     for (;;) {
@@ -275,9 +312,11 @@ export async function history(db, threadId, cursor, count, worker = false) {
     }
     const push = (row, role, content, time) => {
       const message = { id: row.id + '-' + role, role, content, files: grouped.get(row.id + role) || [] };
+      if (worker && role === 'user' && supplements.has(row.id)) message.supplements = supplements.get(row.id);
       if (!worker) Object.assign(message, { request_id: row.request_id, created_at: iso(time),
         model: row.model, effort: row.effort, ...(row.point_rate && { multiplier: row.point_rate / SCALE }),
         ...(role === 'assistant' && { feedback: row.feedback,
+          ...(sources.has(row.id) && { sources: sources.get(row.id) }),
           ...(row.receipt && { receipt: JSON.parse(row.receipt) }),
           ...(row.activity && { activity: JSON.parse(row.activity) }),
           ...(row.signals && row.signals !== '[]' && { signals: JSON.parse(row.signals).reverse() }) }) });
@@ -285,8 +324,49 @@ export async function history(db, threadId, cursor, count, worker = false) {
     };
     for (const row of [...rows].reverse()) {
       push(row, 'user', row.content, row.created_ms);
-      if (row.reply !== null) push(row, 'assistant', row.reply, row.updated_ms);
+      if (row.reply !== null) push(row, 'assistant', row.reply + (replies.get(row.id)?.join('') || ''), row.updated_ms);
     }
   }
   return { messages, next_cursor: more ? String(rows.at(-1).seq) : null };
+}
+
+async function workerSupplements(db, scoped, turns, rows, supplements) {
+  let signals, answers = [];
+  const accepted = `FROM workbench_signals x ${turns} AND x.kind='steer' AND x.outcome='accepted' ORDER BY x.rowid`;
+  try {
+    ({ results: signals } = await statement(db, `SELECT x.job_id,x.nonce,x.message,x.sent_at ${accepted}`, ...scoped).all());
+    ({ results: answers } = await statement(db, `SELECT x.job_id,x.sent_at,x.questions,x.answers
+      FROM workbench_answer_receipts x ${turns} ORDER BY x.sent_at,x.rowid`, ...scoped).all());
+  } catch (error) {
+    if (/no such table: (?:main\.)?workbench_signals\b/i.test(String(error))) return;
+    if (!/no such column: x.sent_at\b/i.test(String(error))) throw error;
+    ({ results: signals } = await statement(db, `SELECT x.job_id,x.nonce,x.message ${accepted}`, ...scoped).all());
+  }
+  const activity = new Map(rows.map(row => [row.id, row.activity ? JSON.parse(row.activity).steps : []]));
+  const add = (id, at, input) => {
+    if (!supplements.has(id)) supplements.set(id, []);
+    supplements.get(id).push({ at, ...input });
+  };
+  for (const row of signals) {
+    const event = activity.get(row.job_id)?.find(event => event.kind === 'signal' && event.nonce === row.nonce);
+    add(row.job_id, row.sent_at ?? ((event?.at || 0) * 1000), { kind: 'steer', text: row.message });
+  }
+  const recorded = new Set();
+  for (const row of answers) {
+    recorded.add(row.job_id);
+    const questions = JSON.parse(row.questions);
+    JSON.parse(row.answers).forEach((text, i) => add(row.job_id, row.sent_at,
+      { kind: 'answer', question: questions[i].title, text }));
+  }
+  for (const [id, events] of activity) {
+    if (recorded.has(id)) continue;
+    for (const event of events) {
+      if (event.kind === 'answer' && event.state === 'completed' && event.quote) {
+        add(id, (event.at || 0) * 1000, { kind: 'answer', question: event.quote, text: event.title });
+      }
+    }
+  }
+  for (const [id, entries] of supplements) {
+    supplements.set(id, entries.sort((a, b) => a.at - b.at).map(({ at, ...input }) => input));
+  }
 }

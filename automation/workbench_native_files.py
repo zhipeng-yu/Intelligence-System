@@ -20,7 +20,7 @@ _LINK = re.compile(
     r'`[^`\n]*`|(?<!\\)(!?)\[([^\]\n]{0,300})\]\('
     r'(<[^<>\n]+>|(?:[^()\n]|\([^()\n]*\))+)\)'
 )
-_CITATION = re.compile(r'^\s*::?codex-file-citation\{path="([^"\r\n]+)" purpose="(source|output)"\}\s*$')
+_CITATION = re.compile(r'::?codex-file-citation\{path="([^"\r\n]+)" purpose="(source|output)"\}')
 _FENCE = re.compile(r'^[ \t]{0,3}(`{3,}|~{3,})')
 
 
@@ -66,7 +66,27 @@ def _validated(root, path):
     return _check(path)
 
 
-def _rewrite(text, replace):
+def candidates(root):
+    """Fingerprint only the two public output locations, never crawl a project."""
+    result = {}
+    for folder in (root, root / "out"):
+        try:
+            _check(folder, directory=True)
+            for path in folder.iterdir():
+                if (path.name.startswith(".") or path.name.casefold() == "browser-preview.png"
+                        or path.suffix[1:].lower() not in FORMATS):
+                    continue
+                try:
+                    info = _check(path)
+                    result[path] = info.st_size, info.st_mtime_ns, info.st_ino
+                except (ValueError, OSError):
+                    continue
+        except (ValueError, OSError):
+            continue
+    return result
+
+
+def _rewrite(text, replace, cite, prose, quoted):
     lines = []
     fence = None
     for line in text.splitlines(keepends=True):
@@ -76,22 +96,25 @@ def _rewrite(text, replace):
                 fence = None
         elif marker:
             fence = marker[1]
-        elif citation := _CITATION.fullmatch(line):
-            # First-party file directives are metadata. Do not publish source
-            # paths. Explicit outputs use exactly the Markdown path validator.
-            if citation[2] == "source":
-                continue
-            if any(c in citation[1] for c in "<>"):
-                raise ValueError
-            line = _LINK.sub(replace, "[](<" + citation[1] + ">)") + "\n"
         else:
-            line = _LINK.sub(replace, line)
+            # Exclude examples, URL targets and explicit links from name inference.
+            prose.append(_CITATION.sub(" ", _LINK.sub(" ", line)))
+            parts = []
+            pos = 0
+            for match in _LINK.finditer(line):
+                if match[3] is None:
+                    quoted.add(match[0][1:-1].replace("\\", "/").casefold())
+                parts.extend((_CITATION.sub(cite, line[pos:match.start()]), replace(match)))
+                pos = match.end()
+            parts.append(_CITATION.sub(cite, line[pos:]))
+            line = "".join(parts)
         lines.append(line)
     return "".join(lines)
 
 
 def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: False,
-            destination: Path | None = None, baseline=None) -> tuple[str, list[Path]]:
+            destination: Path | None = None, baseline=None, before=None,
+            source_files=None, sources=None, issues=None) -> tuple[str, list[Path]]:
     """Use a fresh private cwd, optionally populated by workspace.restore().
 
     With destination=task/out the worker's usual workbench_execution.collect
@@ -102,6 +125,9 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
         raise Cancelled
     baseline = baseline or set()
     selected = {}
+    prose, quoted = [], set()
+    if issues is None:
+        issues = []
     names = set()
     size = 0
 
@@ -117,8 +143,14 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
             # Flat attachment names are also the page's Markdown targets.
             name = unicodedata.normalize("NFC", name).replace("(", "（").replace(")", "）")
         extension(name, OUTPUT_ERROR)
-        if (len(selected) >= MAX_FILES or name.casefold() in names
-                or not 0 < info.st_size <= LIMIT - size):
+        if name.casefold() in names:
+            index = 2
+            original = Path(name)
+            while name.casefold() in names:
+                name = f"{original.stem}（{index}）{original.suffix}"
+                index += 1
+            extension(name, OUTPUT_ERROR)
+        if len(selected) >= MAX_FILES or not 0 < info.st_size <= LIMIT - size:
             raise ValueError
         selected[path] = name
         names.add(name.casefold())
@@ -126,6 +158,32 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
         return name
 
     def replace(match):
+        try:
+            return link(match)
+        except (OSError, ValueError, TaskError):
+            issues.append("link")
+            # Keep the model's label, never substitute another file or expose
+            # an invalid local path as a browser target.
+            return (match[2] or "附件") + "（文件不可用）"
+
+    def cite(match):
+        target, purpose = match.groups()
+        try:
+            if purpose == "source":
+                path, _ = _local(root, target)
+                key = path.relative_to(root).as_posix().lower()
+                if sources is not None and key in (source_files or {}):
+                    sources[key] = source_files[key]
+                    return f':codex-file-citation{{path="{key}" purpose="source"}}'
+                return "来源（文件不可用）"
+            if any(c in target for c in "<>"):
+                raise ValueError
+            return replace(_LINK.fullmatch("[](<" + target + ">)"))
+        except (OSError, ValueError, TaskError):
+            issues.append("citation")
+            return "来源（文件不可用）" if purpose == "source" else "附件（文件不可用）"
+
+    def link(match):
         marker, label, target = match.groups()
         if target is None:
             return match[0]
@@ -157,21 +215,39 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
         _check(root, directory=True)
         if not isinstance(answer, str) or "\0" in answer:
             raise ValueError
-        content = _rewrite(answer, replace).strip()
-        # Explicit references can intentionally redeliver an earlier version.
-        # With no links, only current image receipts constitute a selection.
-        if not selected:
+        content = _rewrite(answer, replace, cite, prose, quoted)
+        if before is not None:
+            mentioned = re.sub(r"https?://\S+", "", "\n".join(prose))
+            fresh = {}
+            for path, stamp in candidates(root).items():
+                if before.get(path) != stamp:
+                    fresh.setdefault(path.name.casefold(), []).append(path)
+            for paths in fresh.values():
+                if len(paths) != 1 or paths[0] in selected:
+                    continue
+                path = paths[0]
+                # Require a complete filename, not the suffix of another path.
+                token = r"(?<![a-z0-9_./\\-])(?:out[/\\])?" if path.parent != root else r"(?<![a-z0-9_./\\-])"
+                if (path.name.casefold() in quoted or path.relative_to(root).as_posix().casefold() in quoted
+                        or re.search(token + re.escape(path.name) + r"(?![a-z0-9_-]|\.[a-z0-9])", mentioned, re.I)):
+                    try:
+                        select(path)
+                    except (ValueError, TaskError, OSError):
+                        issues.append("file")
+        # Signed image results are distinct from incidental workspace files.
+        if before is not None or not selected and not issues:
             for image in images:
-                if (image.parent != root / "images"
-                        or not FORMATS[extension(image.name, OUTPUT_ERROR)].startswith("image/")):
-                    raise ValueError
-                select(image)
-        if not content and not selected:
+                try:
+                    if (image.parent != root / "images"
+                            or not FORMATS[extension(image.name, OUTPUT_ERROR)].startswith("image/")):
+                        raise ValueError
+                    select(image)
+                except (OSError, ValueError, TaskError):
+                    issues.append("image")
+        if not content.strip() and not selected:
             raise ValueError
-        if not content:
+        if not content.strip():
             content = f"已生成 {len(selected)} 个文件。"
-        if len(content.encode("utf-16-le")) > 120_000:
-            raise ValueError
         if not selected:
             return content, []
         if destination is None:
@@ -183,12 +259,15 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
         outputs = []
         for source, name in selected.items():
             path = destination / name
-            with source.open("rb") as src, path.open("xb") as dst:
-                while chunk := src.read(1024 * 1024):
-                    if cancelled():
-                        raise Cancelled
-                    dst.write(chunk)
-            outputs.append(path)
+            try:
+                with source.open("rb") as src, path.open("xb") as dst:
+                    while chunk := src.read(1024 * 1024):
+                        if cancelled():
+                            raise Cancelled
+                        dst.write(chunk)
+                outputs.append(path)
+            except OSError:
+                issues.append("copy")
         return content, outputs
     except (OSError, ValueError):
         raise TaskError(OUTPUT_ERROR) from None
