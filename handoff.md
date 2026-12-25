@@ -1,17 +1,17 @@
 # 乐读内部资料库运维交接
 
-2026-12-25 [正式站](https://ledu-school-archive.pages.dev/) Pages `2034cc59`，网页及 Functions `030f7c7`，处理器 `1ca455c`，D1 至 `0034`（31 项）。[历次验收](artifacts/workbench-host/report.md)
+2026-12-25 [正式站](https://ledu-school-archive.pages.dev/) Pages `2e887e2f`，网页及 Functions `3637b7c`，处理器 `1ca455c`，D1 至 `0034`（31 项）。[历次验收](artifacts/workbench-host/report.md)
 
 [性能与上线验收](artifacts/workbench-host/performance-604bb33.md) · [原生能力验收](artifacts/workbench-host/native-audit-20261225.md)
 
-回退用 Pages `e449d142` 及处理器 `46f000f`。保留 `0033`、`0034` 表列、分段读取能力和 `GRADING_PROVIDER=ark`。
+回退额度更新用 Pages `2034cc59`，处理器不变。保留 `0033`、`0034` 表列、分段读取能力和 `GRADING_PROVIDER=ark`。
 
 ## 运行
 
 遵守[硬性规则](AGENTS.md)。需 Windows 登录会话、Conda base、pywin32、PyMuPDF、Pillow、defusedxml 及已登录的官方 Codex。成品存 R2。勿在桌面续写工作台线程或记录凭据、手机号。
 
 ```powershell
-Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\46f000f"
+Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\1ca455c"
 .\automation\start-workbench.ps1 -Status
 ```
 
@@ -31,7 +31,9 @@ Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\46f000f"
 
 [九模型倍率](functions/api/workbench/_pricing.js)以 GPT-6.2 Sol 1× 为基准，取[标准费率](https://help.openai.com/en/articles/11481834-chatgpt-rate-card-for-enterprise-and-edu-credit-based-pricing)普通输入、缓存输入、输出相对基准的中位数。`weekly_tokens` 存整点，`point_rate` 和 `point_units` 用百分之一点。
 
-[每周额度](readme.md#每周额度)按提交时间分周。提交和领取查余额，不预扣。按官方各线程新增 Token 分模型计量，含子任务。进度、续租报累计值，按任务去重。失败、删聊和调额保留已报用量。并发可超额，回报不全须核对。
+[每周额度](readme.md#每周额度)按任务提交时间计算。提交和领取时查余额，不预扣。[超级大额度](functions/api/workbench/_quota.js)取高档的 5 倍，无需迁移。
+
+按官方各线程新增 Token 分模型计量，含子任务。进度、续租报累计值，按任务去重。失败、删聊、调额保留已报用量。并发可超额，回报不全须核对。
 
 ## 待办
 
