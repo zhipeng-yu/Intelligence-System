@@ -31,7 +31,7 @@ Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\1ca455c"
 
 [九模型倍率](functions/api/workbench/_pricing.js)以 GPT-6.2 Sol 1× 为基准，取[标准费率](https://help.openai.com/en/articles/11481834-chatgpt-rate-card-for-enterprise-and-edu-credit-based-pricing)普通输入、缓存输入、输出相对基准的中位数。`weekly_tokens` 存整点，`point_rate` 和 `point_units` 用百分之一点。
 
-[每周额度](readme.md#每周额度)按任务提交时间计算。提交和领取时查余额，不预扣。[超级大额度](functions/api/workbench/_quota.js)取高档的 5 倍，无需迁移。
+[每周额度](readme.md#每周额度)按任务提交时间计算。提交和领取时查余额，不预扣。[0035](migrations/0035_workbench_plan_tiers.sql) 将原低、中档并入 Plus，高档转 Pro，超级大额度转 Ultra。未指定额度默认 Plus，暂停和其他自定义额度不变。
 
 按官方各线程新增 Token 分模型计量，含子任务。进度、续租报累计值，按任务去重。失败、删聊、调额保留已报用量。并发可超额，回报不全须核对。
 

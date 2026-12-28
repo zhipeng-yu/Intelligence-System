@@ -116,7 +116,7 @@ photo.save(sys.stdout.buffer, "PNG")
   const quota = (await (await request('status')).json()).quota;
   assert.equal(quota.used, 1000);
   assert.equal(quota.reserved, 0);
-  assert.equal(quota.remaining, quota.presets.low - quota.used);
+  assert.equal(quota.remaining, quota.presets.plus - quota.used);
   const original = 'files/' + first.messages[0].files[0].id;
   assert.ok(photo.equals(Buffer.from(await (await request(original)).arrayBuffer())));
   const v1 = first.messages[1].files[0].id;

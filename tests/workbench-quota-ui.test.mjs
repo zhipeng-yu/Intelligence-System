@@ -11,9 +11,9 @@ function snippet(from, to) {
   return html.slice(start, end);
 }
 const helpers = snippet('    function workbenchModelChoice(', '    async function uploadWorkbenchFiles(');
-const presets = { low: 1234, medium: 10000, high: 99999, super: 499995 };
+const presets = { plus: 10000, pro: 99999, ultra: 499995 };
 const quota = {
-  limit: presets.medium, remaining: 7500, used: 2500, reserved: 0, presets,
+  limit: presets.plus, remaining: 7500, used: 2500, reserved: 0, presets,
   resets_at: '2026-12-27T16:00:00.000Z', incomplete: false
 };
 
@@ -21,7 +21,7 @@ test('the weekly meter uses available points, keeps small balances visible and f
   const ui = {};
   runInNewContext(helpers, ui);
   const view = ui.workbenchQuotaView(quota);
-  assert.equal(view.level, '中档');
+  assert.equal(view.level, 'Plus');
   assert.equal(view.label, '75%');
   assert.match(view.reset, /12\D+28\D* 00:00/);
   assert.equal(view.notice, '');
@@ -71,11 +71,11 @@ test('partial receipts stay out of the teacher popover, but exhausted and paused
   assert.equal(el('QuotaBar').style.strokeDashoffset, '25');
   assert.equal(el('QuotaPercent').textContent, '剩余 75%');
   assert.equal(el('QuotaButton')['aria-label'], '本周额度，剩余 75%');
-  assert.equal(el('QuotaTitle').textContent, '额度来源：学校分配 · 中档');
+  assert.equal(el('QuotaTitle').textContent, '额度来源：学校分配 · Plus');
   assert.equal(el('QuotaRemaining').textContent, '7,500');
   assert.equal(el('QuotaUsed').textContent, '2,500');
-  ui.renderQuota({ ...quota, limit: presets.super, remaining: presets.super - quota.used });
-  assert.equal(el('QuotaTitle').textContent, '额度来源：学校分配 · 超级大额度');
+  ui.renderQuota({ ...quota, limit: presets.ultra, remaining: presets.ultra - quota.used });
+  assert.equal(el('QuotaTitle').textContent, '额度来源：学校分配 · Ultra');
   assert.equal(el('QuotaLimit').textContent, '499,995');
   el('QuotaDetails').open = true;
   ui.renderQuota({ ...quota, limit: 0, remaining: 0 });
@@ -103,21 +103,22 @@ test('teacher allocation uses the server presets, accepts custom zero and saves 
   let saved;
   const ui = { node, updateUser: (teacher, patch) => { saved = { teacher, patch }; } };
   runInNewContext(helpers + snippet('    function quotaPicker(', '    function renderAdminUsers('), ui);
-  assert.equal(ui.quotaOptionPoints(35000000), '3,500 万点');
-  assert.equal(ui.quotaOptionPoints(500000000), '5 亿点');
+  assert.equal(ui.quotaOptionPoints(40000000), '4,000 万点');
+  assert.equal(ui.quotaOptionPoints(800000000), '8 亿点');
   const first = node('div');
   const read = ui.quotaPicker(first, presets);
-  assert.equal(read(), presets.low);
+  assert.equal(read(), presets.plus);
   const select = first.children[0].children[0];
   const input = first.children[1].children[0];
+  assert.deepEqual(select.children.map(option => option.value), ['plus', 'pro', 'ultra', 'custom']);
   assert.equal(input.disabled, true);
-  select.value = 'high';
+  select.value = 'pro';
   select.events.change();
-  assert.equal(read(), presets.high);
-  assert.equal(select.children.find(option => option.value === 'super').text, '超级大额度 · 499,995 点');
-  select.value = 'super';
+  assert.equal(read(), presets.pro);
+  assert.equal(select.children.find(option => option.value === 'ultra').text, 'Ultra · 499,995 点');
+  select.value = 'ultra';
   select.events.change();
-  assert.equal(read(), presets.super);
+  assert.equal(read(), presets.ultra);
   select.value = 'custom';
   select.events.change();
   assert.equal(input.disabled, false);
@@ -135,14 +136,14 @@ test('teacher allocation uses the server presets, accepts custom zero and saves 
   assert.equal(saved.teacher, teacher);
   assert.deepEqual({ ...saved.patch }, { weekly_tokens: 23456 });
   const picker = form.children[0].children[0];
-  picker.value = 'super';
+  picker.value = 'ultra';
   picker.events.change();
   form.events.submit({ preventDefault() {} });
-  assert.deepEqual({ ...saved.patch }, { weekly_tokens: presets.super });
+  assert.deepEqual({ ...saved.patch }, { weekly_tokens: presets.ultra });
 });
 
 const syntheticPhone = i => '139' + String(i).padStart(8, '0');
-const roster = ['高', '中', '低', '超'].map((level, i) => '合成老师\t' + syntheticPhone(i) + '  ' + level).join('\n\n');
+const roster = ['PRO', 'Plus', 'plus', 'uLtra'].map((level, i) => '合成老师\t' + syntheticPhone(i) + '  ' + level).join('\n\n');
 function batchUi(overrides = {}) {
   const elements = {};
   const field = key => elements[key] ??= {
@@ -164,17 +165,18 @@ function batchUi(overrides = {}) {
 test('batch checking rejects invalid or repeated phones, invalid names and levels and over 50 entries', () => {
   const { ui, Input, Check, Message } = batchUi();
   const phone = syntheticPhone(0);
-  for (const value of ['', phone + ' ' + phone + ' 低', '合成老师 1234 低', '合成老师 ' + phone + ' 无',
-    '合成老师 ' + phone + ' 低 高', roster + '\n合成老师 ' + phone + ' 高']) {
+  for (const value of ['', phone + ' ' + phone + ' Plus', '合成老师 1234 Plus', '合成老师 ' + phone + ' 无',
+    '合成老师 ' + phone + ' 低', '合成老师 ' + phone + ' P', '合成老师 ' + phone + ' Plus Pro',
+    roster + '\n合成老师 ' + phone + ' Pro']) {
     Input.value = value;
     Check.click();
     assert.match(Message.textContent, /请|重复/);
     assert.ok(!Message.textContent.includes(phone));
   }
-  const many = Array.from({ length: 51 }, (_, i) => '甲老师 ' + syntheticPhone(i) + ' 中');
+  const many = Array.from({ length: 51 }, (_, i) => '甲老师 ' + syntheticPhone(i) + ' Plus');
   assert.throws(() => ui.parseAdminBatch(many.join('\n'), presets), /50/);
   assert.equal(ui.parseAdminBatch(many.slice(1).join('\r\n'), presets).length, 50);
-  assert.equal(ui.parseAdminBatch('甲老师 ' + phone + ' 超级大额度', presets)[0].limit, presets.super);
+  assert.equal(ui.parseAdminBatch('甲老师 ' + phone + ' Ultra', presets)[0].limit, presets.ultra);
 });
 
 test('batch posts only on confirmation, masks numbers, skips conflicts and verifies saved limits by ID', async () => {
@@ -184,7 +186,7 @@ test('batch posts only on confirmation, masks numbers, skips conflicts and verif
       const i = posts.push({ url, method, ...body }) - 1;
       if (i === 1) throw { status: 409 };
       const user = { id: 'fake-' + i, enabled: 1, note: body.note, phone_last4: body.phone.slice(-4) };
-      users.unshift({ ...user, quota: { ...quota, limit: i === 2 ? presets.high : body.weekly_tokens } });
+      users.unshift({ ...user, quota: { ...quota, limit: i === 2 ? presets.pro : body.weekly_tokens } });
       return { status: 201, json: async () => ({ user }) };
     },
     async refreshAdminUsers() { return users; }
@@ -194,13 +196,13 @@ test('batch posts only on confirmation, masks numbers, skips conflicts and verif
   assert.equal(posts.length, 0);
   assert.equal(Input.value, '');
   assert.match(Message.textContent, /共 4 人/);
-  assert.match(Preview.children[0].textContent, /合成老师.*尾号 0000.*高档 99,999 点/);
-  assert.match(Preview.children[3].textContent, /合成老师.*尾号 0003.*超级大额度 499,995 点/);
+  assert.match(Preview.children[0].textContent, /合成老师.*尾号 0000.*Pro 99,999 点/);
+  assert.match(Preview.children[3].textContent, /合成老师.*尾号 0003.*Ultra 499,995 点/);
   assert.doesNotMatch(JSON.stringify(Preview.children), /\d{11}/);
   const submit = Confirm.click();
   await Confirm.click();
   await submit;
-  assert.deepEqual(posts, [presets.high, presets.medium, presets.low, presets.super].map((limit, i) => ({
+  assert.deepEqual(posts, [presets.pro, presets.plus, presets.plus, presets.ultra].map((limit, i) => ({
     url: '/api/admin/users', method: 'POST', phone: syntheticPhone(i), note: '合成老师', weekly_tokens: limit
   })));
   assert.match(Message.textContent, /开通 2 人，已有账号 1 人，待处理 1 人/);

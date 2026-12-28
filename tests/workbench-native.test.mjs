@@ -263,7 +263,7 @@ test('rolling leases keep a blocking question and queued work across an hour and
     now += 60000;
     const usage = { tokens: Math.min(minute, 15), images: 0, complete: true };
     const renewal = await call('worker/renew', { ...ticket, usage });
-    assert.equal(renewal.point_budget, 1000000000);
+    assert.equal(renewal.point_budget, 4000000000);
     const row = lease.get(job.id);
     assert.equal(row.started_ms, start);
     assert.equal(row.lease_until, now + 90000);

@@ -20,7 +20,8 @@ const form = fields => {
 };
 const usage = (tokens, complete = true) => ({ tokens, complete, images: 0 });
 const previous = { low: 2000000, medium: 7000000, high: 20000000 };
-const presets = { low: 10000000, medium: 35000000, high: 100000000, super: 500000000 };
+const legacy = { low: 10000000, medium: 35000000, high: 100000000, super: 500000000 };
+const presets = { plus: 40000000, pro: 200000000, ultra: 800000000 };
 const dir = new URL('../migrations/', import.meta.url);
 
 async function setup(t, through = '9999') {
@@ -78,38 +79,70 @@ test('admin session and key are both required, default and custom amounts use on
   await adjust(9,{ id:uuid(), expected:404 });
   for (const v of [-1, 0.2, '300', null, true, 1000000001]) await adjust(v, {expected:400});
   await admin({ enabled:false, weekly_tokens:100 }, {expected:400});
-  for (const [index, limit] of [undefined, 0, presets.high, presets.super].entries()) {
+  for (const [index, limit] of [undefined, 0, presets.pro, presets.ultra].entries()) {
     const data = await admin({phone:'1390000000'+index, note:'合成', weekly_tokens:limit},
       {admin:onRequestPost,method:'POST',expected:201});
     const entry = (await list()).users.find(r=>r.id===data.user.id);
-    assert.equal(entry.quota.limit,limit ?? presets.low);
+    assert.equal(entry.quota.limit,limit ?? presets.plus);
     assert.equal(entry.phone_last4,'000'+index);
     assert.ok(!('phone_hmac' in entry));
   }
   assert.equal(sql.prepare('SELECT count(*) n FROM users').get().n,12);
   assert.deepEqual((await list()).presets,presets);
-  assert.equal((await balance()).limit,presets.low);
-  await adjust(presets.medium);
-  assert.equal((await balance()).limit,presets.medium);
-  assert.equal((await balance(2)).limit,presets.low);
+  assert.equal((await balance()).limit,presets.plus);
+  await adjust(presets.pro);
+  assert.equal((await balance()).limit,presets.pro);
+  assert.equal((await balance(2)).limit,presets.plus);
   await send();
-  assert.equal((await balance()).remaining,presets.medium);
+  assert.equal((await balance()).remaining,presets.pro);
   assert.equal((await balance()).reserved,0);
 });
 
-test('super grants five times the high allowance and keeps this week’s spend when switching tiers', async t => {
-  const { adjust, balance, send, claim, finish, request } = await setup(t);
-  const { high, super: large } = (await balance()).presets;
-  assert.equal(large, high * 5);
-  await adjust(high);
+test('0035 upgrades default and explicit tiers, preserving pauses, custom amounts and weekly spend', async t => {
+  const { sql, send, claim, finish, balance, list, adjust } = await setup(t, '0034');
+  const migration = readFileSync(new URL('0035_workbench_plan_tiers.sql', dir), 'utf8');
+  for (const [i, limit] of [legacy.low, legacy.medium, legacy.high, legacy.super, 0, 7280001].entries()) {
+    await adjust(limit, { id: 'u' + (i + 1) });
+  }
+  const rejectsBusy = () => {
+    sql.exec('BEGIN');
+    assert.throws(() => sql.exec(migration), /CHECK constraint failed/);
+    sql.exec('ROLLBACK');
+  };
   await send();
-  await finish(await claim(), usage(high));
+  rejectsBusy();
+  const job = await claim();
+  rejectsBusy();
+  await finish(job, usage(1234));
+  const weeks = () => sql.prepare('SELECT * FROM workbench_token_weeks ORDER BY user_id,week').all();
+  const before = weeks();
+  sql.exec(migration);
+  assert.deepEqual(weeks(), before);
+  const expected = [presets.plus, presets.plus, presets.plus, presets.pro, presets.ultra, 0, 7280001, presets.plus];
+  const data = await list();
+  assert.deepEqual(data.presets, presets);
+  for (const [i, limit] of expected.entries()) {
+    const q = await balance(i);
+    assert.equal(q.limit, limit);
+    assert.deepEqual(q.presets, presets);
+    assert.deepEqual(data.users.find(u => u.id === 'u' + i).quota, q);
+  }
+  assert.equal((await balance()).remaining, presets.plus - 1234);
+  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
+test('upgrading from Pro to Ultra preserves spend and grants the remaining 600 million points', async t => {
+  const { adjust, balance, send, claim, finish, request } = await setup(t);
+  const { pro, ultra } = (await balance()).presets;
+  await adjust(pro);
+  await send();
+  await finish(await claim(), usage(pro));
   await send({}, 429);
-  await adjust(large);
+  await adjust(ultra);
   const q = await balance();
-  assert.equal(q.limit, 500000000);
-  assert.equal(q.used, high);
-  assert.equal(q.remaining, 400000000);
+  assert.equal(q.limit, 800000000);
+  assert.equal(q.used, pro);
+  assert.equal(q.remaining, 600000000);
   await send();
   const { id, lease } = await claim();
   const renewal = await request('worker/renew', { id, lease });
@@ -121,7 +154,7 @@ test('super grants five times the high allowance and keeps this week’s spend w
 
 for (const [from, migration, old, nextTiers] of [
   ['0020', '0021_workbench_fixed_quotas.sql', { low:1820000, medium:7280000, high:18200000 }, previous],
-  ['0021', '0022_workbench_weekly_limits.sql', previous, presets]
+  ['0021', '0022_workbench_weekly_limits.sql', previous, legacy]
 ]) test(migration + ' updates only old tiers and preserves usage and active jobs', async t => {
   // Seed legacy databases with their own SQL protocol, before point-aware Pages.
   const { sql } = await setup(t, from);
@@ -256,7 +289,7 @@ test('worker validates cumulative receipts, ignores stale or duplicate updates a
   for (const bad of [undefined,{},null,usage(-1),usage(0,false),usage(4.1),usage('4'),usage(1,null),
       {...usage(33),images:-1},{...usage(2),other:'abc'}]) await finish({id,lease},bad,400);
   await request('worker/renew',{id, lease, usage:usage(40000)},{key:false,expected:401});
-  assert.equal((await request('worker/renew',{id, lease, usage:usage(40000)})).point_budget,presets.low*100);
+  assert.equal((await request('worker/renew',{id, lease, usage:usage(40000)})).point_budget,presets.plus*100);
   await request('worker/renew',{id, lease, usage:usage(12000)});
   assert.equal((await balance()).reserved,0);
   assert.equal((await balance()).used,40000);
@@ -298,7 +331,7 @@ test('deletion, disable and lease expiry release holds without erasing worker-re
 test('0026 preserves allowances, legacy usage, files and history at 1× and rejects live cutovers', async t => {
   const { sql, request, heartbeat, send, finish, claim, balance, remove, list } = await setup(t,'0024');
   const migration = readFileSync(new URL('0026_workbench_points.sql',dir),'utf8');
-  for (const [i,limit] of [presets.low,presets.medium,presets.high,0,7280001].entries()) {
+  for (const [i,limit] of [legacy.low,legacy.medium,legacy.high,0,7280001].entries()) {
     sql.prepare("INSERT INTO workbench_token_limits VALUES(?,?)").run('u'+(i+1),limit);
   }
   const old = seedOldTurn(sql, 'u1', 1234, true);
@@ -318,8 +351,8 @@ test('0026 preserves allowances, legacy usage, files and history at 1× and reje
   assert.deepEqual(snapshot(),saved);
   await send({},503);
   await heartbeat();
-  assert.deepEqual((await list()).presets,presets);
-  for (const [i,limit] of [presets.low,presets.medium,presets.high,0,7280001].entries()) {
+  assert.equal((await list()).users.find(u => u.id === 'u1').quota.limit,legacy.low);
+  for (const [i,limit] of [legacy.low,legacy.medium,legacy.high,0,7280001].entries()) {
     assert.equal((await balance(i+1)).limit,limit);
   }
   const q = await balance();
@@ -361,7 +394,7 @@ test('all priced models, switched continuations, unpriced discovery and forged m
     await finish(j,usage(30));
     units += 11*(rate*100);
     assert.equal((await balance()).used,units/100);
-    assert.equal((await balance()).remaining,(presets.low*100-units)/100);
+    assert.equal((await balance()).remaining,(presets.plus*100-units)/100);
   }
   assert.equal((await list()).users.find(u=>u.id==='u1').quota.used,units/100);
   const history = (await request('threads/'+thread_id)).messages;

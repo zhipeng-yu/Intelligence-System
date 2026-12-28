@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fixture } from './network-fixture.mjs';
 
-test('upgrade from live 0027 preserves history, versions, usage and existing grants in place',async t=>{
+test('upgrade from 0027 preserves history, versions and usage while moving grants to Plus and Pro',async t=>{
   const {db:{sql}}=await fixture(t,false,false);
   const folder=new URL('../migrations/',import.meta.url);
   const files=readdirSync(folder).filter(name=>name>='0011' && name.endsWith('.sql')).sort();
@@ -29,7 +29,7 @@ test('upgrade from live 0027 preserves history, versions, usage and existing gra
     'SELECT rowid,* FROM workbench_files ORDER BY rowid',
     'SELECT id,user_id,title FROM workbench_threads ORDER BY id',
     'SELECT seq,id,user_id,thread_id,content,reply,status,point_rate FROM workbench_jobs ORDER BY seq',
-    ...['workbench_cleanup','workbench_token_holds','workbench_token_weeks','workbench_token_limits','users']
+    ...['workbench_cleanup','workbench_token_holds','workbench_token_weeks','users']
       .map(table=>'SELECT * FROM '+table+' ORDER BY rowid')
   ].map(q=>sql.prepare(q).all());
   const before=snapshot();
@@ -37,6 +37,8 @@ test('upgrade from live 0027 preserves history, versions, usage and existing gra
   for(const file of files.filter(f=>f>='0028')) apply(file);
   sql.exec('COMMIT');
   assert.deepEqual(snapshot(),before);
+  assert.deepEqual(sql.prepare('SELECT weekly_tokens FROM workbench_token_limits ORDER BY user_id').all()
+    .map(r => r.weekly_tokens), [40000000,200000000]);
   assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
   assert.equal(sql.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
   assert.equal(sql.prepare("SELECT read_seq FROM workbench_threads WHERE id='a'").get().read_seq,2);
