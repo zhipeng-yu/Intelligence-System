@@ -213,7 +213,7 @@ class NativeAttachments(unittest.TestCase):
         text, outputs = execution.collect(self.task,item,lambda: False)
         self.assertEqual(text,"  原文  ")
         self.assertEqual([f.path.name for f in outputs],["good.txt"])
-        self.assertEqual(item["issues"],["file","file"])
+        self.assertEqual(item["issues"],["file:gone.png","file:broken.exe"])
 
     def test_corrupt_office_never_reaches_upload(self):
         (self.root / "bad.pptx").write_bytes(b"fake deck")

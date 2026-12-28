@@ -106,6 +106,7 @@ class Activity:
         self.command_buffers = {}
         self.pending_lines = set()
         self.has_questions = False
+        self.original = None
         self.tool_buffers = {}
         self.revision = 0
         self._cached = None
@@ -313,6 +314,12 @@ class Activity:
                 return
         self.notify()
 
+    def note(self, title, state="completed", key=None):
+        with self.lock:
+            self.steps["notice", key or uuid.uuid4().hex] = dict(agent=0, kind="delivery" if key else "notice", state=state,
+                title=public_terminal(title, self.root, self.secrets))
+        self.notify()
+
     def delivery(self, title, state):
         with self.lock:
             self.steps["files"] = dict(agent=0, title=title, state=state, kind="delivery")
@@ -344,6 +351,8 @@ class Activity:
             if final:
                 for key in result:
                     result[key] = [dict(s, state="unreported") if s["state"] == "inProgress" else s for s in result[key]]
+            if final and self.original is not None:
+                result["original"] = self.original
             raw = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
             if not final:
                 self._cached = raw

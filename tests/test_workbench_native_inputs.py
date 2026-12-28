@@ -102,6 +102,33 @@ class NativeInputs(unittest.TestCase):
         self.assertIn("in/000002.txt\t原文.txt", index)
         self.assertIn(native.INDEX, result[1]["text"])
 
+    def test_verified_prior_input_reuses_only_identical_authorized_bytes(self):
+        item = self.file("old.txt", b"v1")
+        old = dict(row("user", "old", item), defer_files=True)
+        latest = [old, row("assistant", "old"), row("user", "continue")]
+        job = dict(messages=latest, native_files=1, selected_files=[item["id"]])
+        cache = {}
+        def materialize(root, previous, verified):
+            return native.inputs(self.task, root, job, [dict(m, files=[]) for m in latest],
+                History(latest, None, None, self.load), True, lambda:False, prior=previous, cache=cache, verified=verified)
+        materialize(self.root, None, cache)
+        self.assertIn("教师选定", (self.root / native.INDEX).read_text(encoding="utf8"))
+        self.assertEqual(self.loads, [item["id"]])
+        for name in ("valid","edited","validator"):
+            target = self.task / name
+            target.mkdir()
+            if name == "edited":
+                (self.root / "in/000001.txt").write_bytes(b"X1")
+            if name == "validator":
+                (self.root / "in/000001.txt").write_bytes(b"v1")
+                cache[item["id"]]["meta"][-1] = "previous"
+            self.loads.clear()
+            with patch.object(native,"helper") as check:
+                materialize(target, self.root, {})
+                self.assertEqual(check.call_count, int(name!="valid"))
+            self.assertEqual(self.loads, [] if name=="valid" else [item["id"]])
+            self.assertEqual((target / "in/000001.txt").read_bytes(), b"v1")
+
     def test_current_images_preserve_original_pixels_orientation_and_metadata(self):
         jpg = io.BytesIO()
         exif = Image.Exif()

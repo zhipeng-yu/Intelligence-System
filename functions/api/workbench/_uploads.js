@@ -199,6 +199,11 @@ export async function upload({ env, request }, parts, userId, jobId = null) {
     ON c.object_key=u.object_key WHERE u.id=?1 AND u.user_id=?2 AND u.job_id IS ?3
     AND c.staging=1 AND c.due_ms>?4`, id, userId, jobId, Date.now());
   if (!row) return missing();
+  if (!jobId && method === 'GET') {
+    const { results } = await statement(env.DB, `SELECT part,digest FROM workbench_upload_parts
+      WHERE upload_id=?1 AND etag IS NOT NULL ORDER BY part`, id).all();
+    return json({ ok:true, ready:!!row.ready, size:row.size, name:row.name, step:PART_SIZE, parts:results });
+  }
   if (method === 'DELETE') return revoke(env, row);
   if (method === 'PUT') return putPart(env, row, request);
   if (method !== 'POST') return missing();

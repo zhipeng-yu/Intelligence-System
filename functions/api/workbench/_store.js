@@ -84,17 +84,24 @@ export async function attachments(form, env, userId, jobId = null, rejected = nu
     let ids;
     if (uploads.length || fields.length !== 1 || typeof fields[0] !== 'string') throw bad('附件列表无效。');
     try { ids = JSON.parse(fields[0]); } catch { throw bad('附件列表无效。'); }
-    if (!Array.isArray(ids) || ids.length > MAX_FILES || !ids.every(uuid) || new Set(ids).size !== ids.length) {
+    if (!Array.isArray(ids) || ids.length > MAX_FILES || !ids.every(id => uuid(id) ||
+        (!jobId && typeof id === 'string' && id.startsWith('ref:') && uuid(id.slice(4)))) || new Set(ids).size !== ids.length) {
       throw bad('请检查附件列表，每次最多提交 500 个不同的文件。');
     }
     if (!ids.length) return [];
+    const refs = ids.filter(id => id.startsWith('ref:')).map(id => id.slice(4));
+    const sources = refs.length && await one(env.DB, `SELECT count(*) AS n,sum(f.size) AS bytes FROM workbench_files f
+      JOIN workbench_jobs j ON j.id=f.job_id WHERE j.user_id=?1 AND f.id IN (SELECT value FROM json_each(?2))`,
+      userId, JSON.stringify(refs));
+    if (refs.length && sources.n !== refs.length) throw bad('所选版本已失效，请移除后重新选择。', 410);
     const total = await one(env.DB, `SELECT count(*) AS n,sum(u.size) AS bytes FROM workbench_uploads u
       JOIN workbench_cleanup c ON c.object_key=u.object_key
       WHERE u.user_id=?1 AND u.job_id IS ?2 AND u.ready=1 AND c.staging=1 AND c.due_ms>?3
         AND u.id IN (SELECT value FROM json_each(?4))`, userId, jobId, Date.now(), JSON.stringify(ids));
-    if (total.n !== ids.length) throw bad('附件尚未上传完成或已失效，请重新上传。', 410);
-    if (total.bytes > MAX_BYTES) throw bad('附件合计不能超过 5000 MiB。', 413);
-    return ids.map(id => ({ id, staged: true }));
+    if (total.n + refs.length !== ids.length) throw bad('附件尚未上传完成或已失效，请重新上传。', 410);
+    if (total.bytes + (sources.bytes || 0) > MAX_BYTES) throw bad('附件合计不能超过 5000 MiB。', 413);
+    return ids.map(id => id.startsWith('ref:')
+      ? { id: crypto.randomUUID(), source: id.slice(4), staged: true } : { id, staged: true });
   }
   if (uploads.length > 5 || uploads.some(f => !(f instanceof File))) throw bad('超过 5 个文件请使用分片上传。');
   if (uploads.reduce((sum, f) => sum + f.size, 0) > DIRECT_BYTES) throw bad('超过 50 MiB 请使用分片上传。', 413);
@@ -120,6 +127,19 @@ export async function storeFiles(env, uploads, jobId, role, mutations, resultId 
     // An expired, deleted, consumed or foreign id must abort the WHOLE turn.
     // LEFT JOIN deliberately produces a NOT NULL violation in that case.
     // A failed lease UPDATE selects no job, so it consumes no uploads.
+    if (role === 'user' && uploads.some(u => u.source)) {
+      // Resolve immutable sources again, inside the submission transaction. Never accept R2 keys.
+      const manifest = JSON.stringify(uploads.map(u => [u.id, u.source || null]));
+      return db.batch([...mutations(), statement(db, `INSERT INTO workbench_files(id,job_id,role,name,mime,size,object_key)
+        SELECT json_extract(a.value,'$[0]'),j.id,'user',coalesce(u.name,f.name),coalesce(u.mime,f.mime),
+          coalesce(u.size,f.size),coalesce(u.object_key,f.object_key)
+        FROM workbench_jobs j CROSS JOIN json_each(?1) a
+        LEFT JOIN workbench_uploads u ON json_extract(a.value,'$[1]') IS NULL AND u.id=json_extract(a.value,'$[0]')
+          AND u.user_id=j.user_id AND u.ready=1 AND u.job_id IS NULL
+        LEFT JOIN workbench_files f ON f.id=json_extract(a.value,'$[1]')
+          AND EXISTS(SELECT 1 FROM workbench_jobs s WHERE s.id=f.job_id AND s.user_id=j.user_id)
+        WHERE j.id=?2 AND j.status='queued' ORDER BY a.key`, manifest,jobId)]);
+    }
     const ids = JSON.stringify(uploads.map(u => u.id));
     return db.batch([...mutations(), statement(db, `INSERT INTO workbench_files(id,job_id,role,name,mime,size,object_key)
       SELECT u.id,j.id,?3,u.name,u.mime,u.size,u.object_key FROM workbench_jobs j CROSS JOIN json_each(?1) a
@@ -203,13 +223,14 @@ export async function cleanup(env, batches = 1) {
 export async function download(env, file, { preview = false, workerRequest = null, rangeHeader = null } = {}) {
   if (!file) return missing();
   const media = preview && /^(video|audio)\//.test(file.mime);
+  const seek = media || preview && (file.mime === 'application/pdf' || file.mime.startsWith('text/'));
   // Media players seek by byte offsets. Keep the worker's resume syntax separate.
   // Never forward caller-controlled range syntax to R2.
-  const requested = workerRequest?.headers.get('Range') ?? (media ? rangeHeader : null);
+  const requested = workerRequest?.headers.get('Range') ?? (seek ? rangeHeader : null);
   let range;
   if (requested != null) {
     const match = /^bytes=(\d{1,16})-$/i.exec(requested);
-    const part = media && /^bytes=(\d{1,16})-(\d{1,16})$/.exec(requested);
+    const part = seek && /^bytes=(\d{1,16})-(\d{1,16})$/.exec(requested);
     const end = part ? Math.min(Number(part[2]),file.size-1) : file.size-1;
     const offset = part ? Number(part[1]) : match ? Number(match[1]) : NaN;
     if (!Number.isSafeInteger(offset) || offset > end) {
@@ -222,7 +243,7 @@ export async function download(env, file, { preview = false, workerRequest = nul
   if (!obj) return missing();
   const length = range?.length ?? file.size;
   let body = obj.body;
-  if (workerRequest || media) {
+  if (workerRequest || seek) {
     // The loopback preview's in-memory bucket returns a whole byte array.
     // Production must stream R2's own range, even for multi-GiB objects.
     const demo = env.WORKBENCH_DEMO === '1';
@@ -235,10 +256,10 @@ export async function download(env, file, { preview = false, workerRequest = nul
       return bad('附件暂时无法完整读取，请稍后重试。', 503);
     }
   }
-  const inline = media || preview && ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml'].includes(file.mime);
+  const inline = media || preview && ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/svg+xml'].includes(file.mime);
   return new Response(body, { status: range ? 206 : 200, headers: {
     'Content-Type': file.mime, 'Content-Length': String(length),
-    ...((workerRequest || media) && { 'Accept-Ranges': 'bytes' }),
+    ...((workerRequest || seek) && { 'Accept-Ranges': 'bytes' }),
     ...(range && { 'Content-Range': `bytes ${range.offset}-${range.offset + length - 1}/${file.size}` }),
     'Content-Disposition': inline ? 'inline' : attachmentDisposition(file.name),
     'Content-Security-Policy': "default-src 'none'; sandbox",
@@ -315,6 +336,7 @@ export async function history(db, threadId, cursor, count, worker = false) {
     const push = (row, role, content, time) => {
       const message = { id: row.id + '-' + role, role, content, files: grouped.get(row.id + role) || [] };
       if (role === 'assistant' && row.status === 'failed') message.system_status = true;
+      if (worker && role === 'assistant' && row.activity) message.content = JSON.parse(row.activity).original ?? content;
       if (worker && role === 'user' && supplements.has(row.id)) message.supplements = supplements.get(row.id);
       if (!worker) Object.assign(message, { request_id: row.request_id, created_at: iso(time),
         model: row.model, effort: row.effort, ...(row.point_rate && { multiplier: row.point_rate / SCALE }),

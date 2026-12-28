@@ -163,6 +163,22 @@ try {
       await page.locator('#wbAccount').click();
     };
     await input.waitFor();
+    await page.locator('#wbModelLabel').filter({hasText:'GPT-6.2 Sol'}).waitFor();
+    const large = '全文'.repeat(10001)+'🙂';
+    await input.fill(large);
+    assert.equal(await input.inputValue(),large);
+    assert.ok(await send.isDisabled());
+    await page.locator('#wbOverflow button').click();
+    assert.equal(await input.inputValue(),'');
+    await page.getByRole('button',{name:'移除 消息全文.txt'}).click();
+    await input.evaluate(el=>{
+      const transfer = new DataTransfer();
+      transfer.setData('text/plain','保留整个标题');
+      transfer.items.add(new File(['synthetic'],'test.png',{type:'image/png'}));
+      el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:transfer}));
+    });
+    assert.equal(await input.inputValue(),'保留整个标题');
+    await page.getByRole('button',{name:'移除 test.png'}).click();
     await input.fill('请根据课程安排整理一份家长通知。');
     await checkPicker(page, width, mobile);
     if (width === 320 || width === 844) {

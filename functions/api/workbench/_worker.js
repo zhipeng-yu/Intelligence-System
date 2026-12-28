@@ -194,6 +194,7 @@ async function claim(env, { parallel = 1, native = false, wait }) {
     ...(native === true && 'receipt' in row && { live: true }),
     ...(native === true && { native_scope: await nativeScope(row), native_files: active.files }),
     ...(native === true && env.WORKBENCH_DEMO === '1' && { native_request_id: row.request_id }),
+    ...(native === true && row.selected_files && { selected_files: JSON.parse(row.selected_files) }),
     ...(row.turn_options && { options: JSON.parse(row.turn_options) }) } });
 }
 
@@ -324,12 +325,13 @@ async function result(env, form) {
   } catch { return bad('操作回执无效。'); }
   const rejected = [];
   const files = await attachments(form, env, row.user_id, id, partial ? rejected : null);
-  if (!content.trim() && !files.length && !JSON.parse(summary || '{}').steps?.some(s => s.kind === 'question')) {
+  const publicResult = summary && JSON.parse(summary);
+  if (!content.trim() && !files.length && !publicResult?.original?.trim() && !publicResult?.steps?.some(s => s.kind === 'question')) {
     return bad('结果缺少正文、附件或追问。');
   }
   if (rejected.length && summary) {
-    const view = JSON.parse(summary);
-    view.steps.push({ agent: 0, kind: 'delivery', state: 'failed', title: `${rejected.length} 件成品未通过网站文件校验` });
+    const view = publicResult;
+    for (const name of rejected) view.steps.push({ agent: 0, kind: 'delivery', state: 'failed', title: name + ' · 未通过网站文件校验' });
     summary = JSON.stringify(view);
   }
   // Unique per upload attempt. A concurrent retry that loses the conditional

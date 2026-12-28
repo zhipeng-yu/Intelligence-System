@@ -4,6 +4,7 @@ from __future__ import annotations
 import threading
 from collections import deque
 import json
+import math
 from pathlib import Path
 import re
 import time
@@ -32,6 +33,66 @@ def identifier(value):
 
 class MissingThread(Exception):
     """The signed server positively reported that it has no saved rollout."""
+
+
+# Only ordinary, correlated MCP form input belongs in the teacher's chat.
+# URL verification, credentials, approvals and unrelated turns stay on the host.
+_PRIVATE_FORM = re.compile(
+    r"(?i)password|passcode|passwd|credential|secret|token|oauth|authenticat|authoriz|api.?key|"
+    r"sign.?in|log.?in|permission|approv|consent|one.?time|\botp\b|验证码|密码|口令|密钥|凭据|登录|授权|批准|权限")
+_SKIP = "跳过此项"
+_CANCEL = "取消本次填写"
+
+
+def public_form(params):
+    schema = params["requestedSchema"]
+    message = params["message"]
+    fields = schema["properties"]
+    if (params.get("mode", "form") not in ("form", "openai/form", "openaiForm") or params.get("url")
+            or schema.get("type") != "object" or not isinstance(message, str)
+            or not isinstance(fields, dict) or not 1 <= len(fields) <= 10
+            or _PRIVATE_FORM.search(json.dumps([message, schema], ensure_ascii=False))):
+        raise ValueError
+    questions = []
+    for name, field in fields.items():
+        kind = field["type"]
+        label = {"boolean":"是或否", "number":"数字", "integer":"整数", "string":"文字"}[kind]
+        optional = name not in schema.get("required", [])
+        if field.get("writeOnly") or field.get("format") or field.get("oneOf") or field.get("anyOf"):
+            raise ValueError
+        options = ["是","否"] if kind == "boolean" else field.get("enum") or []
+        if (not isinstance(options, list) or any(not isinstance(x,str) or not x.strip() or
+                len(x.encode("utf-16-le")) > 1000 or x in (_SKIP, _CANCEL) for x in options)):
+            raise ValueError
+        title = " · ".join(str(v) for v in [message if not questions else "", field.get("title") or name,
+                                           field.get("description"), label] if v)
+        options = options + ([_SKIP] if optional else [])
+        if len(options) > 10 or len(title.encode("utf-16-le")) > 2000 or "\0" in title:
+            raise ValueError
+        questions.append(dict(id=name, question=title, options=[dict(label=v) for v in options]))
+    return questions
+
+
+def form_response(schema, values):
+    if all(value == _CANCEL for value in values):
+        return {"action": "cancel"}
+    content = {}
+    for (key, field), value in zip(schema["properties"].items(), values):
+        if value == _SKIP and key not in schema.get("required", []):
+            continue
+        kind = field["type"]
+        if kind == "boolean":
+            value = {"是": True, "否": False, "true": True, "false": False}[value.strip().lower()]
+        elif kind in ("number", "integer"):
+            value = int(value) if kind == "integer" else float(value)
+            if not math.isfinite(value) or not field.get("minimum", value) <= value <= field.get("maximum", value):
+                raise ValueError
+        elif not field.get("minLength", 0) <= len(value) <= field.get("maxLength", len(value)):
+            raise ValueError
+        if "enum" in field and value not in field["enum"]:
+            raise ValueError
+        content[key] = value
+    return {"action": "accept", "content": content}
 
 
 class Rpc:
@@ -106,7 +167,7 @@ class Rpc:
                 self.sent_at = max(self.sent_at + 1, time.time_ns() // 1000)
                 on_sent(self.sent_at)
 
-    def ask(self, event):
+    def ask(self, event, form=None):
         params = event["params"]
         group = (params["threadId"], params["turnId"])
         questions = [q for q in params["questions"] if not q.get("isSecret")]
@@ -118,6 +179,9 @@ class Rpc:
             {"title": q["question"], "options": [{"label": o["label"], "description": o["description"]}
                       if o.get("description") else o["label"] for o in q.get("options") or []]}
             for q in questions])
+        if form is not None:
+            for q in query["questions"]:
+                q["form"] = True
         wait_ms = params.get("autoResolutionMs") or 0
         deadline = time.monotonic() + wait_ms / 1000 if wait_ms > 0 and not blocking else None
 
@@ -161,7 +225,17 @@ class Rpc:
 
             if not self.finished.is_set() and not self.cancelled() and not exhausted():
                 try:
-                    message = {"id": event["id"], "result": {"answers": answers}}
+                    result = {"answers": answers}
+                    if form is not None:
+                        try:
+                            result = form_response(form, values)
+                        except (TypeError, KeyError, ValueError, OverflowError):
+                            result = {"action": "cancel"}
+                            if self.activity:
+                                self.activity.note("工具表单填写格式不符，未发送给工具。", "failed")
+                        if result["action"] != "accept":
+                            answers = {}
+                    message = {"id": event["id"], "result": result}
                     if answers and self.activity:
                         self.send(message, on_sent=record)
                     else:
@@ -213,6 +287,15 @@ class Rpc:
         # The signed server handles normal local tools under never. A separate
         # approval or OAuth challenge isn't consent to change host permissions.
         elif method == "mcpServer/elicitation/request":
+            if self.turn and self.turn == (params.get("threadId"), params.get("turnId")) and self.poll_question:
+                try:
+                    questions = public_form(params)
+                except (ValueError, TypeError, AttributeError, KeyError):
+                    if self.activity:
+                        self.activity.note("工具要求登录、授权或当前网页不支持的表单，未转发。", "unreported")
+                else:
+                    return self.ask(dict(event, params=dict(threadId=self.turn[0], turnId=self.turn[1],
+                                    questions=questions, isBlocking=True)), params["requestedSchema"])
             result = {"action": "cancel"}
         elif method in ("item/commandExecution/requestApproval", "item/fileChange/requestApproval"):
             result = {"decision": "decline"}
@@ -477,6 +560,8 @@ class Rpc:
                     raise TaskError("本次未收到模型用量，暂时无法确认结果，请联系管理员。")
                 # The signed server may finish the parent before background
                 # work. Preserve every receipt, flag any interrupted totals.
+                if len(live) > 1 and self.activity:
+                    self.activity.note("主任务已结束，仍有子任务未回报完成。其结果和用量可能不完整。", "unreported")
                 for child in live.keys() - {tid}:
                     usage.begin(meters[child])
                 break
@@ -611,4 +696,6 @@ def public_text(text, root, partial=False):
                     if text.endswith(prefix[:n]):
                         text = text[:-n]
                         break
-    return re.sub(r"(?i)(?<![a-z0-9])[a-z]:[\\/]users[\\/][^\\/\r\n]+[\\/]", "~/", text)
+    # An example such as C:\Users\Sample\ must stay literal.
+    home = re.escape(Path.home().as_posix()).replace("/", r"[\\/]")
+    return re.sub(r"(?i)(?<![a-z0-9])" + home + r"[\\/]", "~/", text)

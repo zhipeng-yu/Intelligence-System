@@ -1,6 +1,8 @@
 """Materialize only files authorized by this lease for one native Codex turn."""
 from __future__ import annotations
 
+import hashlib
+from pathlib import Path
 import re
 import stat
 
@@ -75,7 +77,43 @@ def _receive(task, root, item, eager, history, relative):
         raise ValueError
 
 
-def inputs(task, root, job, messages, history, resumed, cancelled, *, source_files=None):
+def _digest(path, cancelled, output=None):
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        while block := source.read(1024 * 1024):
+            if cancelled():
+                raise Cancelled
+            digest.update(block)
+            if output is not None:
+                output.write(block)
+    return digest.hexdigest()
+
+
+def _reuse(prior, entry, meta, target, cancelled):
+    # The old workspace is writable. Verify the bytes *as copied*, never
+    # hard-link, trust timestamps, or make a path from a website filename.
+    if not prior or not entry or entry.get("meta") != meta:
+        return False
+    if not re.fullmatch(r"in/[0-9]{6,}\.[a-z0-9]+", entry.get("path", "")):
+        return False
+    source = prior / entry["path"]
+    try:
+        info = source.lstat()
+        if (info.st_size != meta[2] or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                or source.resolve(strict=True) != source):
+            return False
+        with target.open("xb") as stream:
+            if _digest(source, cancelled, stream) == entry.get("sha256"):
+                return True
+    except OSError:
+        pass
+    target.unlink(missing_ok=True)
+    return False
+
+
+def inputs(task, root, job, messages, history, resumed, cancelled, *, source_files=None,
+           prior=None, cache=None, verified=None):
     """Keep the request verbatim. Put prior versions and any cold history on disk."""
     try:
         if cancelled():
@@ -84,7 +122,10 @@ def inputs(task, root, job, messages, history, resumed, cancelled, *, source_fil
             raise ValueError
         (root / "in").mkdir(mode=0o700)
         rows, eager = _messages(job, messages, history, resumed, cancelled)
-        paths, references, current = [], [], []
+        paths, references, current, inspect = [], [], [], []
+        selected = set(job.get("selected_files") or ())
+        incoming = {item["name"] for item in rows[-1]["files"]}
+        validator = hashlib.sha256(Path(__file__).with_name("workbench_files.py").read_bytes()).hexdigest() if verified is not None else None
         index, ids = [], set()
         for number, row in enumerate(rows, 1):
             if cancelled():
@@ -106,11 +147,21 @@ def inputs(task, root, job, messages, history, resumed, cancelled, *, source_fil
                 ids.add(item["id"])
                 remaining -= item["size"]
                 relative = f"in/{len(paths) + 1:06d}.{ext}"
-                _receive(task, root, item, eager, history, relative)
+                meta = [item["name"], item["mime"], item["size"], validator]
+                entry = (cache or {}).get(item["id"])
+                reused = (verified is not None and item["id"] not in eager
+                          and _reuse(prior, entry, meta, root / relative, cancelled))
+                if not reused:
+                    _receive(task, root, item, eager, history, relative)
+                    inspect.append(relative)
+                if verified is not None:
+                    verified[item["id"]] = dict(meta=meta, path=relative, sha256=(
+                        entry["sha256"] if reused else _digest(root / relative, cancelled)))
                 paths.append(relative)
                 if source_files is not None:
                     source_files[relative] = item["id"]
-                lines.append(f"{relative}\t{item['name']}")
+                label = "　[教师选定的当前版本]" if item["id"] in selected and item["name"] not in incoming else ""
+                lines.append(f"{relative}\t{item['name']}{label}")
                 if number == len(rows) and ext in ("png", "jpg", "jpeg", "webp"):
                     references.append(relative)
             if number == len(rows):
@@ -129,8 +180,8 @@ def inputs(task, root, job, messages, history, resumed, cancelled, *, source_fil
 
         # Every original must pass, including old versions, before the model
         # or a reference decoder receives the first byte.
-        for offset in range(0, len(paths), MAX_FILES):
-            helper(root, {"action": "inspect", "paths": paths[offset:offset + MAX_FILES]}, cancelled)
+        for offset in range(0, len(inspect), MAX_FILES):
+            helper(root, {"action": "inspect", "paths": inspect[offset:offset + MAX_FILES]}, cancelled)
         result = [{"type": "text", "text": rows[-1]["content"], "text_elements": []}]
         notes = []
         if index:

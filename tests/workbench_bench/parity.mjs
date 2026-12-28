@@ -94,6 +94,9 @@ try {
   const mixed = await post('CHECK-FILES',[{name:'source.txt', mimeType:'text/plain', buffer:Buffer.from('ORIGINAL')}]);
   assert.ok(mixed.content.startsWith('    保留缩进'),mixed.content);
   assert.deepEqual(mixed.files.map(f=>f.name),['report.txt','chart.svg','final.txt']);
+  assert.ok(mixed.activity.original.includes('[缺失](lost.txt)'));
+  const issues = mixed.activity.steps.filter(step => step.kind==='delivery' && step.state==='failed').map(s=>s.title);
+  assert.ok(issues.some(s=>s.includes('broken.pptx')) && issues.some(s=>s.includes('lost.txt')));
   const bytes = await Promise.all(mixed.files.map(f=>api('files/'+f.id)));
   assert.equal(bytes[0],'PASS');
   assert.match(bytes[1],/<svg /);
@@ -101,6 +104,10 @@ try {
   await page.reload();
   const link = page.getByText('来源 · source.txt',{exact:true});
   await link.waitFor();
+  await page.getByRole('button',{name:'更多回复操作'}).last().click();
+  await page.getByText('查看回答原文',{exact:true}).click();
+  assert.equal(await page.locator('.wb-raw-answer').textContent(),mixed.activity.original);
+  assert.equal(await page.locator('.wb-raw-answer a').count(),0);
   assert.equal(await (await page.request.get(await link.evaluate(a=>a.href))).text(),'ORIGINAL');
   assert.ok((await page.locator('.wb-entry:not(.wb-user) .wb-prose p').last().textContent()).includes('    保留缩进'));
   console.log('Source, indentation, TXT + SVG + named file; absent, malformed and draft excluded');

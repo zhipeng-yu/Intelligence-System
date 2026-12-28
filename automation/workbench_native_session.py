@@ -14,7 +14,7 @@ import time
 import uuid
 
 from .workbench_appserver import MissingThread, Rpc, identifier, public_text
-from .workbench_desktop import WORKBENCH_DEFAULT, MODEL_ERROR, cli_environment, installed_cli
+from .workbench_desktop import WORKBENCH_DEFAULT, cli_environment, installed_cli
 from .workbench_execution import (
     Cancelled, ExecutorOffline, TaskError,
     contain_windows_process, helper, resolve_options,
@@ -349,7 +349,11 @@ class Native:
         except (KeyError, TypeError, ValueError, OSError, TimeoutError) as error:
             if cancelled():
                 raise Cancelled from None
-            raise TaskError(UNRESPONSIVE if isinstance(error, TimeoutError) else MODEL_ERROR) from None
+            if isinstance(error, TimeoutError):
+                raise TaskError(UNRESPONSIVE) from None
+            if isinstance(error, OSError):
+                raise TaskError("本机文件或 Codex 连接异常，结果未确认。请先查看本轮记录，避免重复提交。") from None
+            raise TaskError("本机会话或 Codex 回执校验未通过。请保留本轮记录并联系管理员核对。") from None
 
     def delivered(self, job, count):
         # Reconcile rejected individual attachments with the committed D1
@@ -419,13 +423,28 @@ class Native:
         # old prompts as new turns, even if the rollout was lost.
         resumed = bool(branch or previous and not previous.get("interrupted"))
         source_files, sources, issues = {}, {}, []
-        data = inputs(task, root, job, messages, history, resumed, cancelled, source_files=source_files)
+        verified = {} if self.local else None
+        owner = previous if self.local and previous and previous.get("workspace") else None
+        prior_root = self.workspaces / job["native_scope"] / identifier(owner["workspace"]) if owner else None
+        activity = getattr(progress, "activity", None)
+        if activity:
+            if branch:
+                activity.note("正在从所选轮次建立分支，仅带入分支点前的历史和本轮附件。")
+            elif not resumed and (len(job["messages"]) > 1 or job.get("next_cursor")):
+                activity.note("停止后继续，已提供此前对话与附件索引。" if previous and previous.get("interrupted")
+                              else "未能沿用原生会话，已提供可用的网站历史与附件索引，不会重放旧任务。")
+        data = inputs(task, root, job, messages, history, resumed, cancelled, source_files=source_files,
+                      prior=prior_root, cache=owner.get("verified") if owner else None, verified=verified)
+        if activity:
+            activity.lease.event("materials-ready")
         if self.local:
             if job.get("project_instructions"):
                 data.append({"type": "text", "text_elements": [], "text":
                              "\n\n本轮所属项目的说明（教师提供）\n" + job["project_instructions"]})
         state = dict(scope=job["native_scope"], thread_id=identifier(job["thread_id"]),
                      job_id=identifier(job["id"]), files=job["native_files"], total=0)
+        if verified:
+            state["verified"] = verified
         if branch:
             state["forked_from"] = identifier(branch[1]["codex"])
         elif previous and previous.get("forked_from"):
@@ -493,6 +512,8 @@ class Native:
                 initial = previous["total"] if previous else 0
                 if previous and previous.get("interrupted") or branch and branch[0]["position"]:
                     initial = None
+                if activity:
+                    activity.lease.event("turn-start")
                 result = rpc.run(tid, env, data, model, effort, initial,
                                  usage, progress, self.recorder(job), state["agents"], checkpoint,
                                  **({"context": work_context(self.cli)} if self.local else {}))
@@ -502,6 +523,11 @@ class Native:
         with self.environment(root) as (child, connection):
             text, images, total = self.turn_rpc(task, cancelled, run, state)
         # The lease owns the workspace until all selected files are copied.
+        # Both projections are public. Remove exact host credentials before
+        # deriving either one, even when they occur inside an invalid link.
+        for secret in getattr(activity, "secrets", ()):
+            text = text.replace(secret, "〔凭据已隐藏〕")
+        original = public_text(text, root)
         text, generated = store_images(root, text, images, issues=issues)
         text, paths = collect(root, text, generated, cancelled=cancelled, destination=task / "out",
                               baseline=baseline, before=before, issues=issues,
@@ -515,5 +541,7 @@ class Native:
         prune(directory, keep=saved)
         reply = {"content": public_text(text, root), "files": [p.name for p in paths]}
         if self.local:
+            if original != reply["content"]:
+                reply["original"] = original
             reply.update(sources=sources, issues=issues)
         return reply

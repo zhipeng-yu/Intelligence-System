@@ -183,10 +183,12 @@ try {
       assert.equal(await transcript.locator('.wb-file').count(),3);
       await shot('cards');
       await open('report.docx');
+      await button(view,'内容').click();
       await view.locator('h2').filter({hasText:'两班人数汇总'}).waitFor();
       assert.equal(await view.locator('td').count(),4);
       await page.waitForFunction(()=>document.querySelector('#wbViewer article img')?.naturalWidth===440);
       await shot('word');
+      await button(view,'原版式').click();
       await view.locator('.wb-page img').waitFor();
       assert.equal(await view.locator('.wb-page img').evaluate(el=>el.naturalWidth),440);
       await button(view,'下一页').click();
@@ -340,7 +342,7 @@ try {
       const [file] = await Promise.all([page.waitForEvent('download'),view.getByLabel('下载原件').click()]);
       assert.equal(file.suggestedFilename(),'list.txt');
       assert.equal(readFileSync(await file.path(),'utf8'),'old-version');
-      await button(view,'加入草稿').click();
+      await button(view,'用此版继续').click();
       await page.locator('#wbDrafts').getByText('list.txt').waitFor();
       if (!mobile) {
         assert.equal(await page.locator('#wbInput').inputValue(),'保留这段草稿');

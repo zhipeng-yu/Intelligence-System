@@ -55,6 +55,57 @@ async function setup(t, questions = true) {
   return { db, call, send, claim, finish, check, remove, deleted };
 }
 
+test('queue freezes explicit file heads and gives same-account references independent immutable IDs', async t => {
+  const {db, call, send, claim, finish, remove} = await setup(t);
+  const {thread_id} = await send('', 'first');
+  await finish(await claim(), 'second');
+  const [a,b] = (await call('threads/'+thread_id)).messages.map(m=>m.files[0].id);
+  await call('versions/'+a,{});
+  await send(thread_id);
+  await call('versions/'+b,{});
+  const job = await claim();
+  assert.deepEqual(job.selected_files,[a]);
+  await finish(job);
+  const refs = () => form({request_id:id(), upload_ids:JSON.stringify(['ref:'+b,'ref:'+a])});
+  await call('messages',refs(),{user:1,status:410});
+  await call('messages',refs(),{status:202});
+  const copy = await claim();
+  const files = copy.messages[0].files;
+  assert.equal(files.length,2);
+  const key = uuid => db.sql.prepare('SELECT object_key FROM workbench_files WHERE id=?').get(uuid)?.object_key;
+  assert.deepEqual(files.map(f=>key(f.id)), [key(b),key(a)]);
+  assert.ok(files.every(f=>![a,b].includes(f.id)));
+  await finish(copy);
+  await remove('threads/'+thread_id);
+  assert.ok(files.every(f=>key(f.id)));
+  await call('messages',refs(),{status:410});
+});
+
+test('long draft prefix needs an exact digest, final original survives history and cold input', async t => {
+  const {call,send,claim,finish} = await setup(t);
+  const req = await send(), job = await claim(), live = poll(req)+'&live=1&after=1';
+  const view = {steps:[],plan:[],agents:[]};
+  const text = '段落🙂'.repeat(18100);
+  const hash = Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))).toString('base64');
+  const base = {id:job.id,lease:job.lease};
+  await call('worker/live-progress',{...base,stage:'正在回答',revision:2,text:text+'续',activity:JSON.stringify(view)});
+  const prefix = live+'&prefix='+text.length+'&digest=';
+  const delta = await call(prefix+encodeURIComponent(hash));
+  assert.equal(delta.append,text.length);
+  assert.equal(delta.text,'续');
+  assert.equal((await call(prefix+'x')).text,text+'续');
+  const original = text+'[图](out/missing.png)';
+  await call('worker/result',form({...base,status:'completed',content:text+'图',
+    usage:JSON.stringify({tokens:17,complete:true,images:0}),activity:JSON.stringify({...view,original})}));
+  const message = (await call('threads/'+req.thread_id)).messages.at(-1);
+  assert.equal(message.content,text+'图');
+  assert.equal(message.activity.original,original);
+  await send(req.thread_id);
+  const next = await claim();
+  assert.equal(next.messages.at(-2).content,original);
+  await finish(next);
+});
+
 test('idle claims are read-only, a waiting native claim picks up one new job and still expires lost leases', async t => {
   const { db, call, send, claim } = await setup(t);
   const prepare = db.prepare.bind(db), sql = [];

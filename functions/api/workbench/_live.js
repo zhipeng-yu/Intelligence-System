@@ -118,7 +118,7 @@ export async function unpackActivity(db, row, live = false, known) {
 
 const eventKinds = new Set(['commentary', 'answer', 'signal', 'commandExecution', 'imageView', 'imageGeneration',
   'fileChange', 'webSearch', 'contextCompaction', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall',
-  'sleep', 'plan', 'planRevision', 'question', 'delivery']);
+  'sleep', 'plan', 'planRevision', 'question', 'delivery', 'notice']);
 
 function publicRow(row) {
   const { title, state, agent, kind } = row;
@@ -158,7 +158,8 @@ export function activity(raw) {
       validText(row?.title, Infinity) && validText(row.state, 24) && Number.isSafeInteger(row.agent) && row.agent >= 0))) {
       const simple = ({title,state,agent}) => ({title,state,agent});
       return JSON.stringify({ steps:view.steps.map(publicRow), plan:view.plan.map(simple),
-        agents:view.agents.map(simple), ...(view.thinking === true && {thinking:true}) });
+        agents:view.agents.map(simple), ...(validText(view.original,Infinity) && {original:view.original}),
+        ...(view.thinking === true && {thinking:true}) });
     }
   } catch {}
   throw bad('事件格式无效。');

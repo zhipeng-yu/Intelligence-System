@@ -60,6 +60,17 @@ async function setup(t) {
   return { db, env, request, start, send, finish, cancel, stage, submit, beat, count };
 }
 
+test('resumption returns only confirmed part digests to the owner, never keys', async t => {
+  const {start, send, request} = await setup(t);
+  const {id} = await start(3);
+  const body = Buffer.from('one');
+  await send(id,1,body);
+  await request('uploads/'+id,undefined,1,404);
+  const result = await request('uploads/'+id);
+  assert.deepEqual(result,{ok:true, ready:false, step:8*MiB, name:'材料.txt', size:3,
+    parts:[{part:1,digest:createHash('sha256').update(body).digest('base64')}]});
+});
+
 test('upgrading a populated 0011 store preserves links, row order and deletion hooks', async t => {
   const { db } = await fixture(t, false, false);
   db.sql.exec(migration('0011_workbench'));

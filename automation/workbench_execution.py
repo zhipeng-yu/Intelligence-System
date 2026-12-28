@@ -269,7 +269,7 @@ def collect(root, reply, cancelled):
         except (OSError, TaskError):
             if "issues" not in reply:
                 raise TaskError(OUTPUT_ERROR) from None
-            reply["issues"].append("file")
+            reply["issues"].append("file:" + str(name))
             continue
         seen.add(name.casefold())
         size += attr.st_size
@@ -278,7 +278,7 @@ def collect(root, reply, cancelled):
     if paths:
         if "issues" in reply:
             invalid = inspect_outputs(root, paths, cancelled)
-            reply["issues"].extend("validation" for _ in invalid)
+            reply["issues"].extend("validation:" + Path(path).name for path in invalid)
             files = [file for file, path in zip(files, paths) if path not in invalid]
         else:
             helper(root, {"action": "inspect", "paths": paths}, cancelled, OUTPUT_ERROR)

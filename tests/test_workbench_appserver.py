@@ -187,6 +187,32 @@ class Protocol(unittest.TestCase):
         self.assertEqual(self.response()["result"]["answers"], {"size":{"answers":["A4"]}})
         self.assertNotIn("Private", str(self.rpc.poll_question.call_args_list))
 
+    def test_only_correlated_public_mcp_forms_are_relayed(self):
+        self.rpc.poll_question = Mock(return_value={"answers": ["A4", "是", "3", "跳过此项"]})
+        fields = {"paper": {"type": "string", "enum": ["A4", "A3"]},
+                  "print": {"type": "boolean"}, "copies": {"type": "integer"}, "note": {"type": "string"}}
+        schema = dict(type="object", properties=fields, required=["paper", "print", "copies"])
+        params = dict(mode="form", message="选择纸张", requestedSchema=schema, threadId=self.tid, turnId=self.turn)
+        event = dict(method="mcpServer/elicitation/request", id=44, params=params)
+        for change in (dict(mode="url"), dict(threadId=uid()), dict(turnId=None), dict(message="登录验证码"),
+                       dict(requestedSchema=dict(schema, properties={"api_key":{"type":"string"}}))):
+            self.rpc.respond(dict(event, params=dict(params, **change)))
+            self.assertEqual(self.response()["result"], {"action":"cancel"})
+        self.rpc.poll_question.assert_not_called()
+        self.host.stdin.seek(0)
+        self.host.stdin.truncate()
+        self.rpc.send({"method":"test"})
+        self.rpc.respond(event)
+        self.wait_for_relay()
+        self.assertEqual(self.response()["result"], {"action":"accept", "content":{"paper":"A4","print":True,"copies":3}})
+        self.assertTrue(self.rpc.poll_question.call_args_list[0].args[0]["questions"][0]["form"])
+
+    def test_public_examples_survive_home_path_projection(self):
+        from automation.workbench_appserver import public_text
+        example = "示例 C:\\Users\\Sample\\Demo.txt"
+        result = public_text(example + "\n" + str(Path.home() / "real.txt"), Path("work"))
+        self.assertEqual(result, example + "\n~/real.txt")
+
     def test_no_secret_foreign_or_host_request_forwarded(self):
         self.rpc.poll_question = Mock()
         params = self.request["params"]
@@ -312,6 +338,23 @@ class Protocol(unittest.TestCase):
         usage.budget(1515)
         self.assertFalse(self.rpc.healthy())
         self.assertEqual(str(self.rpc.failure), QUOTA)
+
+    def test_unfinished_child_preserves_usage_and_public_warning(self):
+        from automation.workbench_activity import Activity
+        progress = Mock()
+        progress.activity = Activity(None, Mock(progress=None))
+        child, turn = uid(), uid()
+        info = dict(thread=dict(id=child, parentThreadId=self.tid, sessionId=self.tid,
+                                environments=[dict(cwd="work")], model="gpt-6.2-sol"))
+        usage = Usage()
+        self.simulate([("turn/started", dict(threadId=child, turn=dict(id=turn))),
+                       ("thread/tokenUsage/updated", dict(threadId=child, turnId=turn,
+                            tokenUsage=dict(total=dict(totalTokens=8)))),
+                       ("thread/tokenUsage/updated", dict(tokenUsage=dict(total=dict(totalTokens=17))))],
+                      usage, 0, [info], {child:0}, progress)
+        self.assertEqual(usage.snapshot()["tokens"], 25)
+        self.assertFalse(usage.snapshot()["complete"])
+        self.assertIn("子任务未回报完成", progress.activity.snapshot(final=True))
 
     def test_failed_or_corrupt_sibling_does_not_cancel_another_image(self):
         b64 = base64.b64encode(png()).decode("ascii")

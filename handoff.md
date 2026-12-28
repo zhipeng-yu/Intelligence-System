@@ -4,7 +4,7 @@
 
 [性能与上线验收](artifacts/workbench-host/performance-604bb33.md) · [原生能力验收](artifacts/workbench-host/native-audit-20261225.md)
 
-回退须保留 `0033`、`0034` 表列、分段读取能力、`0036` 额度视图、触发器、接口、20 亿点续租支持和 `GRADING_PROVIDER=ark`。原低、中档已合并，无法仅凭现有额度区分。
+回退须保留 `0037` 版本快照与同账号引用规则、`0033`、`0034` 表列、分段读取能力、`0036` 额度视图、触发器、接口、20 亿点续租支持和 `GRADING_PROVIDER=ark`。原低、中档已合并，无法仅凭现有额度区分。
 
 ## 运行
 
@@ -20,6 +20,8 @@ Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\5a578f0"
 - 追加用 `turn/steer`，停止用 `turn/interrupt`。回执不明查原聊天，勿重派。停止与原生中断匹配才续用原线程。分支按官方轮次定位。按账号、聊天分工作目录，每轮更新 `in`，停止及冷恢复可读 `in/000000.txt`。
 - `activity` 记录公开事件、命令及输出，凭据脱敏，不传内部推理。浏览器快照用 `browser-preview.png`。模型与强度取自 `status.catalog`，失效须重选。
 - 心跳唤醒原版式预览，需本机 Word、Excel、PowerPoint。按版本缓存打印页，失败切内容模式。分支共享不可变原件，删完引用才清理。
+- [0037](migrations/0037_workbench_versions.sql) 随排队事务固定当前版。复用原件分配独立 ID，最后一份引用删除才清理。历史材料逐轮按租约核对，复制时比对摘要与校验器版本，失配重新下载校验。
+- 任务耗时见本机 `%LOCALAPPDATA%\LeduWorkbench\worker-events.log`，仅含阶段和数值，轮换保留一份。原文与交付投影不同才在 `activity.original` 保存可公开原文。
 
 ## 切换
 

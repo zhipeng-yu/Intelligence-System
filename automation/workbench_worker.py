@@ -62,7 +62,7 @@ DOWNLOAD_BACKOFF = 0.3
 TRANSFER_ERROR = "附件传输未完成，已停止本次处理。请稍后重新发送。"
 RESULT_REJECTED = "本次结果未通过网站校验，未能交付。"
 UUID = re.compile(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
-INTERRUPTED = "处理已中断，请稍后重新发送。"
+INTERRUPTED = "本机处理已中断，本轮结果未确认。请先查看记录和已执行的操作，避免重复提交。"
 _SEQUENCE = count(1)
 _LOG = logging.Logger("workbench", level=logging.INFO)
 _LOG.propagate = False
@@ -606,7 +606,13 @@ class Lease:
         if self.issues is not None:
             fields["partial"] = "1"
             if self.activity and self.issues:
-                self.activity.delivery(f"{len(self.issues)} 项文件或链接未能交付", "failed")
+                reasons = {"link":"链接目标不可用", "source":"来源未找到", "citation":"引用未能定位",
+                           "file":"文件不可用或格式不受支持", "image":"图像未能保存", "copy":"成品复制失败",
+                           "upload":"网站未接收文件", "validation":"文件内容校验未通过"}
+                for n, issue in enumerate(self.issues, 1):
+                    code, _, name = issue.partition(":")
+                    label = name or f"第 {n} 项"
+                    self.activity.note(f"{label} · {reasons.get(code, '未能交付')}", "failed", f"issue-{n}")
         if self.activity:
             fields.update(activity=self.activity.snapshot(final=True), ack=json.dumps(self.activity.receipts()),
                           answer_ack=json.dumps(self.activity.answer_receipts()))
@@ -669,6 +675,7 @@ class Progress:
         self.changed = threading.Event()
         self.closed = threading.Event()
         self.snapshot = None
+        self.first_text = self.first_public = False
         self.lock = threading.Lock()
         self.lease.usage.on_change = self.changed.set
         try:
@@ -681,6 +688,9 @@ class Progress:
             return
         with self.lock:
             if not self.closed.is_set():
+                if text and not self.first_text:
+                    self.first_text = True
+                    self.lease.event("first-text")
                 self.snapshot = (text, stage, draft_root)
                 self.changed.set()
 
@@ -709,6 +719,9 @@ class Progress:
             text = text.replace("\x00", "�")
             usage = self.lease.usage.snapshot()
             activity = self.activity.snapshot() if self.activity else None
+            if activity and not self.first_public and self.activity.steps:
+                self.first_public = True
+                self.lease.event("first-public")
             frame = self.activity.frame if self.activity else None
             # The live endpoint already reports queued/running from the job.
             # Keep the first send slot free for actual activity.
@@ -952,7 +965,7 @@ def result_body(site, lease, content, files):
                 # uncertain write must never trigger a different submission.
                 if getattr(lease, "issues", None) is None or error.status not in (400, 413, 415, 422):
                     raise
-                lease.issues.append("upload")
+                lease.issues.append("upload:" + output.path.name)
                 if len(ids) > previous:
                     uid = ids.pop()
                     with contextlib.suppress(Rejected, Unavailable):
@@ -1081,6 +1094,8 @@ def process(site, executor, root, job, lease):
                     lease.activity.delivery(f"核验 {len(reply['files'])} 个成品", "inProgress")
             lease.sources = reply.get("sources", {})
             lease.issues = reply.get("issues")
+            if lease.activity and "original" in reply:
+                lease.activity.original = reply["original"]
             content, files = collect(task, reply, lease.cancelled)
             if lease.activity and files:
                 lease.activity.delivery(f"已核验 {len(files)} 个成品", "completed")
@@ -1331,6 +1346,7 @@ def main():
             if os.name != "nt" or production_native and args.base_url.rstrip("/") != ORIGIN:
                 return 2
             if production_native:
+                enable_diagnostics(Path(os.environ["LOCALAPPDATA"]) / "LeduWorkbench")
                 key = desktop_key()
                 from .workbench_current_login import CurrentLogin
                 executor = CurrentLogin()

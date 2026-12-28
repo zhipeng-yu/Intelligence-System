@@ -88,7 +88,7 @@ test('partial receipts stay out of the teacher popover, but exhausted and paused
   ui.renderQuota({ ...quota, upgrade: { pending: true, next: 'Ultra', eligible: false } });
   assert.equal(button.disabled, true);
   assert.equal(button.textContent, '已申请升级至 Ultra');
-  assert.equal(hint.textContent, '预计 1 天内处理完成');
+  assert.equal(hint.textContent, '申请满 12 小时后生效，手动改档将取消申请');
   ui.renderQuota({ ...quota, temporary: true, limit: 2000000000 });
   assert.match(el('QuotaTitle').textContent, /Ultra/);
   assert.match(hint.textContent, /下周一恢复 Max/);

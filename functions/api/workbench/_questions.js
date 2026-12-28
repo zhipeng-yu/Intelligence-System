@@ -6,7 +6,7 @@ const text = (s, max) => validText(s, max) && s.trim().length > 0;
 const option = o => text(o, 500) || (o && text(o.label, 500) && validText(o.description, 1000)
   && Object.keys(o).length === 2);
 const question = q => q && text(q.title, 1000) && Array.isArray(q.options)
-  && q.options.length <= 10 && q.options.every(option) && Object.keys(q).length === 2;
+  && q.options.length <= 10 && q.options.every(option) && Object.keys(q).length === (q.form === true ? 3 : 2);
 const conflict = () => bad('问题已关闭或内容已变更。', 409);
 
 export const validAnswerReceipt = row => uuid(row?.question_id)
@@ -28,7 +28,7 @@ export async function workerQuestion(db, body, [id, hash], current) {
     return bad('追问内容无效。');
   }
   // Canonical field order makes equivalent retries match across JSON clients.
-  const encoded = questions.length ? JSON.stringify(questions, ['title', 'options', 'label', 'description']) : null;
+  const encoded = questions.length ? JSON.stringify(questions, ['title', 'options', 'label', 'description', 'form']) : null;
   // Check the lease on every poll. Do not rewrite the question or extend the
   // lease while waiting for the teacher. An explicit close erases both bodies.
   const args = () => [id, hash, Date.now(), question_id, encoded, Number(blocking)];

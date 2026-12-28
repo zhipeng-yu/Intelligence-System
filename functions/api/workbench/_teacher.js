@@ -255,13 +255,26 @@ async function progress(db, userId, threadId, url) {
   if (live && row.last_signal === null) row.signals = [];
   else if (live && row.last_signal && row.last_signal !== settled) await readSignals(db, [row]);
   if (row.activity) await unpackActivity(db, row, true, Number(after) ? url.searchParams.get('snapshot') : null);
+  // Only reuse bytes when the browser confirms the complete previous prefix.
+  // A corrected draft or missing acknowledgement returns the full revision.
+  const offset = Number(url.searchParams.get('prefix'));
+  let append;
+  if (live && Number(after) && Number.isSafeInteger(offset) && offset >= 4096 && offset <= row.text?.length &&
+      !/[\uD800-\uDBFF]/.test(row.text[offset-1])) {
+    const bytes = new TextEncoder().encode(row.text.slice(0,offset));
+    const hash = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))));
+    if (hash === url.searchParams.get('digest')) {
+      append = offset;
+      row.text = row.text.slice(offset);
+    }
+  }
   return json({ request_id: requestId, status: publicStatus(row.status), revision: row.revision ?? 0,
     ...(live && { queued: row.status === 'queued', tokens: row.tokens, units: row.point_units,
       ...(row.signals != null && { signals: row.signals }),
       snapshot: row.snapshot, ...(row.activity && { activity: JSON.parse(row.activity), frame: row.frame }) }),
     ...(row.question_id && { question: { id: row.question_id, blocking: !!row.blocking,
       ...(row.questions && { questions: JSON.parse(row.questions) }) } }),
-    ...(row.text != null && { text: row.text, stage: row.stage }) });
+    ...(row.text != null && { text: row.text, stage: row.stage, ...(append && {append}) }) });
 }
 
 function resolveSelection(available, model, effort) {

@@ -161,7 +161,7 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
         try:
             return link(match)
         except (OSError, ValueError, TaskError):
-            issues.append("link")
+            issues.append("link:" + Path((match[3] or "").split("?")[0].rstrip(">")).name)
             # Keep the model's label, never substitute another file or expose
             # an invalid local path as a browser target.
             return match[2] or ""
@@ -175,13 +175,13 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
                 if sources is not None and key in (source_files or {}):
                     sources[key] = source_files[key]
                     return f':codex-file-citation{{path="{key}" purpose="source"}}'
-                issues.append("source")
+                issues.append("source:" + Path(target).name)
                 return ""
             if any(c in target for c in "<>"):
                 raise ValueError
             return replace(_LINK.fullmatch("[](<" + target + ">)"))
         except (OSError, ValueError, TaskError):
-            issues.append("citation")
+            issues.append("citation:" + Path(target).name)
             return ""
 
     def link(match):
@@ -234,7 +234,7 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
                     try:
                         select(path)
                     except (ValueError, TaskError, OSError):
-                        issues.append("file")
+                        issues.append("file:" + path.name)
         # On the local route images contains only this turn's signed receipts.
         # An unrelated document link or broken sibling must not suppress them.
         if before is not None or not selected and not issues:
@@ -245,7 +245,7 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
                         raise ValueError
                     select(image)
                 except (OSError, ValueError, TaskError):
-                    issues.append("image")
+                    issues.append("image:" + image.name)
         if not content.strip() and not selected and not questions and not issues:
             raise ValueError
         if not selected:
@@ -267,7 +267,7 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
                         dst.write(chunk)
                 outputs.append(path)
             except OSError:
-                issues.append("copy")
+                issues.append("copy:" + name)
         return content, outputs
     except (OSError, ValueError):
         raise TaskError(OUTPUT_ERROR) from None

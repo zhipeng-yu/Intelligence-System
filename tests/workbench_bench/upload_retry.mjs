@@ -105,6 +105,8 @@ for path, size, data in zip(sys.argv[1:3], (131775639,385536), (protected,plain)
       await page.locator('#wbNotice').filter({ hasText: '上传已取消' }).waitFor();
       assert.equal(sent, 0);
       assert.equal(await page.locator('#wbDrafts .wb-file').count(), 2);
+      await page.reload();
+      await page.locator('#wbDrafts .wb-file').nth(1).waitFor({timeout:15000});
       mode = 'lose';
       await send.click();
       await retry.waitFor();
@@ -117,7 +119,7 @@ for path, size, data in zip(sys.argv[1:3], (131775639,385536), (protected,plain)
       assert.equal(sent, 1);
       assert.deepEqual(parts.sort((a,b) => a-b), [1, ...Array.from({length:16}, (_,i)=>i+1), 16, 16]);
       assert.deepEqual(errors, []);
-      console.log(width, 'locked PDF stopped before upload, readable marked PDF unchanged, cancel, resume, lost ack, 1 submission, 1 PDF delivered');
+      console.log(width, 'locked PDF stopped before upload, readable marked PDF unchanged, cancel, reload, resume, lost ack, 1 submission, 1 PDF delivered');
     } catch (e) {
       console.error({ width, started, sent, parts, errors, notice: await page.locator('#wbNotice').textContent() });
       throw e;

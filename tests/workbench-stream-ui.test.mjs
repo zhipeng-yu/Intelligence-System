@@ -238,11 +238,17 @@ function page(arrival = '') {
   const frames = [];
   const transcript = node('div'), stream = { scrollHeight: 1000, scrollTop: 0, clientHeight: 380, focus() {} };
   const question = { role: 'user', id: 'q', content: '提问', request_id: 'turn', files: [] };
-  const state = { id: 'chat', detail: { thread, messages: [question] }, threads: [], status: { online: true } };
+  const records = new Map();
+  const tab = { pending(key,value) {
+    if (value === undefined) return records.get(key);
+    if (value === null) records.delete(key); else records.set(key,structuredClone(value));
+    return true;
+  }};
+  const state = { tab, id: 'chat', detail: { thread, messages: [question] }, threads: [], status: { online: true } };
   Object.assign(ui, { node, state, stream, transcript, el: () => node('div'), visible: () => true,
     requestAnimationFrame(fn) { return frames.push(fn); },
     reducedMotion: { matches: false },
-    updateLatest() {}, reveal() {}, stopReading() {}, replyActions: () => node('div','复制'),
+    updateDraftControls() {}, updateLatest() {}, reveal() {}, stopReading() {}, replyActions: () => node('div','复制'),
     fileCard: file => node('div', file.name), actionButton: label => node('button',label), iconButton: () => node('button'),
     loadDetail: mode => test.done.push(mode) });
   runInNewContext(formatter + detail + '\nfunction updateControls() { liveReply?.watch.sync(); }', ui);
