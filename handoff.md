@@ -1,10 +1,10 @@
 # 乐读内部资料库运维交接
 
-2026-12-25 [正式站](https://ledu-school-archive.pages.dev/) Pages `2e887e2f`，网页及 Functions `3637b7c`，处理器 `1ca455c`，D1 至 `0034`（31 项）。[历次验收](artifacts/workbench-host/report.md)
+2026-12-28 [正式站](https://ledu-school-archive.pages.dev/) Pages `d4e05b15`，网页及 Functions `18f2a9d`，处理器 `1ca455c`，D1 至 `0035`（32 项）。[历次验收](artifacts/workbench-host/report.md)
 
 [性能与上线验收](artifacts/workbench-host/performance-604bb33.md) · [原生能力验收](artifacts/workbench-host/native-audit-20261225.md)
 
-回退额度更新用 Pages `2034cc59`，处理器不变。保留 `0033`、`0034` 表列、分段读取能力和 `GRADING_PROVIDER=ark`。
+回退须保留 `0033`、`0034` 表列、分段读取能力、`0035` 额度视图及对应接口和 `GRADING_PROVIDER=ark`。原低、中档已合并，无法仅凭现有额度区分。
 
 ## 运行
 
