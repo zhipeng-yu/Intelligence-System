@@ -1,6 +1,6 @@
 # 乐读内部资料库运维交接
 
-2026-12-28 [正式站](https://ledu-school-archive.pages.dev/) Pages `89f2a1bb`，网页、Functions 及处理器 `5a578f0`，D1 至 `0036`（33 项）。[历次验收](artifacts/workbench-host/report.md)
+2026-12-28 [正式站](https://ledu-school-archive.pages.dev/) Pages `1415a96a`，网页、Functions 及处理器 `1ffc9dd`，D1 至 `0037`（34 项）。[本轮与历次验收](artifacts/workbench-host/report.md)
 
 [性能与上线验收](artifacts/workbench-host/performance-604bb33.md) · [原生能力验收](artifacts/workbench-host/native-audit-20261225.md)
 
@@ -11,7 +11,7 @@
 遵守[硬性规则](AGENTS.md)。需 Windows 登录会话、Conda base、pywin32、PyMuPDF、Pillow、defusedxml 及已登录的官方 Codex。成品存 R2。勿在桌面续写工作台线程或记录凭据、手机号。
 
 ```powershell
-Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\5a578f0"
+Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\1ffc9dd"
 .\automation\start-workbench.ps1 -Status
 ```
 
