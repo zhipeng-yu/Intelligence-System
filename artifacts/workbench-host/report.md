@@ -1,3 +1,12 @@
+# 额度自助升级与临时 Ultra · 2026-12-28
+
+北京时间 10:32:27 [正式站](https://ledu-school-archive.pages.dev/) Pages `89f2a1bb-8930-449c-8ab7-8c333cd1f0c4`，网页、Functions 和处理器 `5a578f0`。常规最高档 Max 每周 8 亿点，Ultra 临时 20 亿点。
+
+- 处理器切换、迁移和网页发布前排队、运行、待结算均为零。正式 D1 和本地均至 `0036`（33 项）。迁移前后 Plus 16 人、Pro 9 人，23 条单独设置与 11 条周记录合计 210,426,158 点用量不变，外键检查通过。
+- Node 246 项、工作台 Python 361 项通过。用模拟时钟和合成账号验证 80% 与多 0.01 点的边界、并发去重、人工调档、到期心跳、离线补处理、跨周申请和在途预算。Chrome 1440、390、320 像素宽验证[刚好 80%](quota-5a578f0/disabled-320.png)、[常规升级](quota-5a578f0/apply-390.png)、[临时申请](quota-5a578f0/max-320.png)、[提交后刷新](quota-5a578f0/pending-1440.png)、[本周 Ultra](quota-5a578f0/ultra-320.png)、手动升档与单人、批量开通。
+- `host_delivery.mjs --live` 使用官方 App Server 和回环固定回包，八路 PowerShell、CMD、Node、Python 共结算 2,400 点。桌面和手机视口各上传 2 件、下载核对 8 件，验证追加、停止、刷新和用量。未调用真实模型、提交正式教师测试任务、等待真实 12 小时或使用实体手机。
+- 正式站 6 个静态文件 SHA-256 一致，未登录访问 11 个接口均为 401。核对 DB、BUCKET、AI、10 项环境配置、唯一监督进程及处理器、`NativeCurrentLogin` 自启、连续心跳、在线、非演示、8 路、9 模型和默认 GPT-6.2 Sol。
+
 # Plus、Pro、Ultra 周额度 · 2026-12-28
 
 北京时间 09:43:56 [正式站](https://ledu-school-archive.pages.dev/) Pages `d4e05b15-5305-434a-9b48-525f0aece44f`，网页与 Functions `18f2a9d`。处理器沿用 `1ca455c`。原低档 5 人和中档 11 人合并为 Plus 16 人（每周 4,000 万点），原高档 9 人转 Pro（2 亿点）。Ultra 每周 8 亿点，原超级大额度 0 人。

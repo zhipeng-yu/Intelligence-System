@@ -1,17 +1,17 @@
 # 乐读内部资料库运维交接
 
-2026-12-28 [正式站](https://ledu-school-archive.pages.dev/) Pages `d4e05b15`，网页及 Functions `18f2a9d`，处理器 `1ca455c`，D1 至 `0035`（32 项）。[历次验收](artifacts/workbench-host/report.md)
+2026-12-28 [正式站](https://ledu-school-archive.pages.dev/) Pages `89f2a1bb`，网页、Functions 及处理器 `5a578f0`，D1 至 `0036`（33 项）。[历次验收](artifacts/workbench-host/report.md)
 
 [性能与上线验收](artifacts/workbench-host/performance-604bb33.md) · [原生能力验收](artifacts/workbench-host/native-audit-20261225.md)
 
-回退须保留 `0033`、`0034` 表列、分段读取能力、`0035` 额度视图及对应接口和 `GRADING_PROVIDER=ark`。原低、中档已合并，无法仅凭现有额度区分。
+回退须保留 `0033`、`0034` 表列、分段读取能力、`0036` 额度视图、触发器、接口、20 亿点续租支持和 `GRADING_PROVIDER=ark`。原低、中档已合并，无法仅凭现有额度区分。
 
 ## 运行
 
 遵守[硬性规则](AGENTS.md)。需 Windows 登录会话、Conda base、pywin32、PyMuPDF、Pillow、defusedxml 及已登录的官方 Codex。成品存 R2。勿在桌面续写工作台线程或记录凭据、手机号。
 
 ```powershell
-Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\1ca455c"
+Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\5a578f0"
 .\automation\start-workbench.ps1 -Status
 ```
 
@@ -31,7 +31,9 @@ Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\1ca455c"
 
 [九模型倍率](functions/api/workbench/_pricing.js)以 GPT-6.2 Sol 1× 为基准，取[标准费率](https://help.openai.com/en/articles/11481834-chatgpt-rate-card-for-enterprise-and-edu-credit-based-pricing)普通输入、缓存输入、输出相对基准的中位数。`weekly_tokens` 存整点，`point_rate` 和 `point_units` 用百分之一点。
 
-[每周额度](readme.md#每周额度)按任务提交时间计算。提交和领取时查余额，不预扣。[0035](migrations/0035_workbench_plan_tiers.sql) 将原低、中档并入 Plus，高档转 Pro，超级大额度转 Ultra。未指定额度默认 Plus，暂停和其他自定义额度不变。
+[每周额度](readme.md#每周额度)按提交周核算，提交和领取时查余额，不预扣。原低、中档并入 Plus，高档转 Pro，原 8 亿点改称 Max。暂停和自定义额度不参与自助升级。
+
+[0036](migrations/0036_workbench_quota_upgrade.sql) 按已结算及在途用量判断是否超过 80%。每人一条申请，心跳处理满 12 小时的申请，查额度时补处理。改档清除申请。Plus、Pro 永久升一级，Max 的临时 Ultra 只记生效周，跨周任务仍按提交周结算。
 
 按官方各线程新增 Token 分模型计量，含子任务。进度、续租报累计值，按任务去重。失败、删聊、调额保留已报用量。并发可超额，回报不全须核对。
 
