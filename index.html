@@ -616,6 +616,11 @@
     .wb-quota-panel dl { display: grid; grid-template-columns: 1fr auto; gap: 14px 6px; margin: 0; padding: 14px 3px 14px 0; }
     .wb-quota-panel dd { margin: 0; text-align: right; font-size: 13px; }
     .wb-quota-panel p { margin: 0; padding: 0 0 10px; font-size: 12px; }
+    #wbQuotaUpgrade { width: 100%; min-height: 36px; border: 0; border-radius: 10px; font-size: 14px;
+      background: var(--wb-ink); color: var(--wb-surface); }
+    #wbQuotaUpgrade:enabled:hover { opacity: .86; }
+    #wbQuotaUpgrade:disabled { background: var(--wb-hover); color: var(--wb-muted); cursor: default; opacity: 1; }
+    #wbQuotaHint { padding-top: 5px; text-align: center; color: var(--wb-muted); }
     #wbQuotaDetails { border-top: 1px solid #eaecef; margin: 0; padding: 5px 0; }
     #wbQuotaDetails > summary { justify-content: space-between; font-size: 14px; width: calc(100% + 14px); margin: 0 -7px; padding: 8px 7px; border-radius: 9px; }
     #wbQuotaDetails > summary:hover { background: #161b220d; }
@@ -1397,6 +1402,8 @@
                 <dt>每周限额</dt><dd id="wbQuotaPercent"></dd>
                 <dt>可用额度</dt><dd><span id="wbQuotaRemaining"></span> 点</dd>
               </dl>
+              <button type="button" id="wbQuotaUpgrade" aria-describedby="wbQuotaHint" disabled>申请升级档位</button>
+              <p id="wbQuotaHint" role="status"></p>
               <details id="wbQuotaDetails">
                 <summary>管理用量<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
                 <dl>
@@ -1495,7 +1502,7 @@
             <summary>批量开通工作台</summary>
             <div class="form-field" id="adminBatchEntry">
               <label for="adminBatchInput">教师名单</label>
-              <p id="adminBatchHint">每行填写姓名、手机号、档位，用空格或制表符分隔。档位填 Plus、Pro 或 Ultra，不区分大小写。最多 50 人，已有账号不会更改。</p>
+              <p id="adminBatchHint">每行填写姓名、手机号、档位，用空格或制表符分隔。档位填 Plus、Pro 或 Max，不区分大小写。最多 50 人，已有账号不会更改。</p>
               <textarea id="adminBatchInput" aria-describedby="adminBatchHint" autocomplete="off" spellcheck="false"></textarea>
             </div>
             <p class="notice" id="adminBatchMessage" role="status" aria-live="polite"></p>
@@ -3749,12 +3756,13 @@
     function adminQuotaEditor(item) {
       const q = item.quota;
       const panel = node('details');
-      const level = quotaLevels[quotaLevel(q)];
-      const label = level + ' · 每周 ' + q.limit.toLocaleString('zh-CN') + ' 点';
+      const level = q.temporary ? 'Ultra（本周临时）' : quotaLevels[quotaLevel(q)];
+      const label = level + ' · 每周 ' + q.limit.toLocaleString('zh-CN') + ' 点'
+        + (q.upgrade?.pending ? ' · 已申请 ' + q.upgrade.next : '');
       const summary = node('summary', label + '　调整额度');
       const form = node('form', '', 'admin-quota');
       form.setAttribute('aria-label', '调整尾号 ' + item.phone_last4 + ' 的工作台额度');
-      const readLimit = quotaPicker(form, q.presets, q.limit);
+      const readLimit = quotaPicker(form, q.presets, q.temporary ? q.presets.max : q.limit);
       const save = node('button', '保存额度', 'action-button');
       save.type = 'submit';
       form.append(save);
@@ -4206,7 +4214,7 @@
       state.model = selected.id;
     }
 
-    const quotaLevels = { plus: 'Plus', pro: 'Pro', ultra: 'Ultra', custom: '自定义' };
+    const quotaLevels = { plus: 'Plus', pro: 'Pro', max: 'Max', custom: '自定义' };
     const quotaPresetIds = Object.keys(quotaLevels).filter(id => id !== 'custom');
     function quotaOptionPoints(points) {
       if (points % 100000000 === 0) return points / 100000000 + ' 亿点';
@@ -4227,7 +4235,7 @@
       }) + ' 00:00';
       const notice = remaining ? '' : !limit ? '工作台发送权限已暂停，请联系管理员调整额度。'
         : '本周额度已用完，' + reset + '（北京时间）重置。';
-      return { percent, label, reset, notice, level: quotaLevels[quotaLevel(quota)] };
+      return { percent, label, reset, notice, level: quota.temporary ? 'Ultra' : quotaLevels[quotaLevel(quota)] };
     }
 
     function workbenchCanSend(state, draft) {
@@ -6548,7 +6556,7 @@
         input.focus();
       }
 
-      function renderQuota(quota) {
+      function renderQuota(quota, submitting = false) {
         const box = el('Quota');
         box.hidden = !quota;
         if (!quota) {
@@ -6559,7 +6567,8 @@
           el('QuotaButton').removeAttribute('title');
           el('QuotaAdmin').hidden = true;
           box.removeAttribute('data-low');
-          for (const key of ['Title','Limit','Used','Remaining','Percent','Reset','Notice']) {
+          el('QuotaUpgrade').disabled = true;
+          for (const key of ['Title','Limit','Used','Remaining','Percent','Reset','Notice','Hint','Upgrade']) {
             el('Quota' + key).textContent = '';
           }
           return;
@@ -6577,13 +6586,23 @@
         el('QuotaUsed').textContent = quota.used.toLocaleString('zh-CN');
         el('QuotaRemaining').textContent = quota.remaining.toLocaleString('zh-CN');
         el('QuotaReset').textContent = '下次重置　' + reset + '（北京时间）';
+        const { next, eligible, pending } = quota.upgrade || {};
+        const button = el('QuotaUpgrade');
+        button.disabled = submitting || !eligible || pending;
+        button.textContent = submitting ? '正在提交…' : pending ? '已申请升级至 ' + next
+          : quota.temporary ? '已是最高档位' : '申请升级档位';
+        const hint = pending ? '预计 1 天内处理完成' : quota.temporary ? '本周临时额度，下周一恢复 Max'
+          : !next ? '如需调整额度，请联系管理员' : !eligible ? '本周已用额度超过 80% 后可申请'
+          : next === 'Ultra' ? '临时升至 Ultra，生效当周共 20 亿点'
+          : '永久升至 ' + next + '，每周 ' + quotaOptionPoints(quota.presets[next.toLowerCase()]);
+        if (el('QuotaHint').textContent !== hint) el('QuotaHint').textContent = hint;
         if (el('QuotaNotice').textContent !== notice) el('QuotaNotice').textContent = notice;
         el('QuotaNotice').hidden = !notice;
       }
 
       function renderAccount() {
         if (!state?.status?.user_id) return;
-        renderQuota(state.status.quota);
+        renderQuota(state.status.quota, state.upgrading);
         const name = workbenchAccountLabel(state.status);
         el('Name').textContent = name;
         el('Avatar').textContent = Array.from(name)[0].toUpperCase();
@@ -8862,6 +8881,27 @@
         state.searchTimer = setTimeout(() => loadHistory(), 200);
       });
       const quotaBox = el('Quota');
+      el('QuotaUpgrade').addEventListener('click', async () => {
+        const owner = state;
+        const quota = owner?.status?.quota;
+        if (owner?.upgrading || !quota?.upgrade?.eligible) return;
+        owner.upgrading = true;
+        renderQuota(quota, true);
+        try {
+          const result = await request('quota-upgrade', jsonRequest('POST', { limit: quota.limit }));
+          if (state !== owner) return;
+          owner.pollRevision++;
+          owner.status.quota = result.quota;
+          renderQuota(result.quota);
+          poll();
+        } catch (error) {
+          if (state !== owner) return;
+          renderQuota(owner.status.quota);
+          el('QuotaHint').textContent = error.message || '提交失败，请稍后重试。';
+        } finally {
+          owner.upgrading = false;
+        }
+      });
       quotaBox.addEventListener('toggle', () => {
         if (!quotaBox.open) el('QuotaDetails').open = false;
         el('QuotaAdmin').hidden = !(quotaBox.open && canAccessModules && isAdmin);

@@ -4,7 +4,7 @@ import { upload } from './_uploads.js';
 import { officePreview } from './_office.js';
 import { currentFiles, version } from './_versions.js';
 import { rates, SCALE } from './_pricing.js';
-import { exhausted, quota } from './_quota.js';
+import { exhausted, quota, requestUpgrade } from './_quota.js';
 import { readSignals, unpackActivity, steer } from './_live.js';
 import { missingQuestionsTable, teacherAnswer } from './_questions.js';
 import {
@@ -479,6 +479,8 @@ export async function teacher(context, user, parts) {
     return download(env, file, { preview: url.searchParams.get('preview') === '1', rangeHeader: request.headers.get('Range') });
   }
   if (request.headers.get('X-Workbench-User') !== userId) return bad('登录账号已变更，请刷新页面。', 403);
+  if (request.method === 'POST' && type === 'quota-upgrade' && !id)
+    return requestUpgrade(env, userId, await readBody(request, false));
   if (get && type === 'navigation' && !id) {
     return json(await one(db, `SELECT COUNT(*) FILTER (WHERE seq>read_seq AND status IN ('completed','failed')) AS unread,
       COUNT(*) FILTER (WHERE status IN ('queued','running')) AS pending FROM (${railTurn})`, userId));

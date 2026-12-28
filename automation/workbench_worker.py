@@ -645,7 +645,7 @@ class Lease:
         payload = {**self.ticket, "points": True} if self.points else self.ticket
         reply = site.post("renew", {**payload, "usage": usage} if usage["tokens"] else payload)
         if self.points and (not isinstance(reply, dict) or type(reply.get("point_budget")) is not int
-                            or not 0 <= reply["point_budget"] <= 100_000_000_000):
+                            or not 0 <= reply["point_budget"] <= 200_000_000_000):
             raise Unavailable
         # A delayed heartbeat must not overwrite a newer budget obtained
         # just before answering a question. Never hold the lock across I/O.

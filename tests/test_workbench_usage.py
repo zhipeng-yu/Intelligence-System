@@ -132,6 +132,17 @@ class WorkbenchUsage(unittest.TestCase):
         self.assertTrue(lease.usage.exhausted())
         self.assertEqual(site.post.call_args.args[1]["usage"]["tokens"], 3)
 
+    def test_ultra_budget_in_hundredths_of_a_point(self):
+        lease = worker.Lease(dict(task(), model="sol", point_rates={"sol": 100}), threading.Event())
+        site = Mock()
+        for budget in (100_000_000_001, 200_000_000_000):
+            site.post.return_value = {"ok": True, "point_budget": budget}
+            lease.renew(site)
+            self.assertFalse(lease.usage.exhausted())
+        site.post.return_value = {"ok": True, "point_budget": 200_000_000_001}
+        with self.assertRaises(worker.Unavailable):
+            lease.renew(site)
+
     def test_lease_renewal_carries_cumulative_usage_without_extra_polls(self):
         lease = worker.Lease(task(), threading.Event())
         site = Mock()

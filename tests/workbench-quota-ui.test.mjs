@@ -11,7 +11,7 @@ function snippet(from, to) {
   return html.slice(start, end);
 }
 const helpers = snippet('    function workbenchModelChoice(', '    async function uploadWorkbenchFiles(');
-const presets = { plus: 10000, pro: 99999, ultra: 499995 };
+const presets = { plus: 10000, pro: 99999, max: 499995 };
 const quota = {
   limit: presets.plus, remaining: 7500, used: 2500, reserved: 0, presets,
   resets_at: '2026-12-27T16:00:00.000Z', incomplete: false
@@ -74,8 +74,27 @@ test('partial receipts stay out of the teacher popover, but exhausted and paused
   assert.equal(el('QuotaTitle').textContent, '额度来源：学校分配 · Plus');
   assert.equal(el('QuotaRemaining').textContent, '7,500');
   assert.equal(el('QuotaUsed').textContent, '2,500');
-  ui.renderQuota({ ...quota, limit: presets.ultra, remaining: presets.ultra - quota.used });
-  assert.equal(el('QuotaTitle').textContent, '额度来源：学校分配 · Ultra');
+  const button = el('QuotaUpgrade'), hint = el('QuotaHint');
+  const upgrade = { next: 'Pro', eligible: false, pending: false };
+  ui.renderQuota({ ...quota, remaining: 2000, used: 8000, upgrade });
+  assert.equal(button.disabled, true);
+  assert.match(hint.textContent, /超过 80%/);
+  upgrade.eligible = true;
+  ui.renderQuota({ ...quota, remaining: 1999.99, used: 8000.01, upgrade });
+  assert.equal(button.disabled, false);
+  assert.match(hint.textContent, /永久升至 Pro/);
+  ui.renderQuota({ ...quota, upgrade }, true);
+  assert.equal(button.disabled, true);
+  ui.renderQuota({ ...quota, upgrade: { pending: true, next: 'Ultra', eligible: false } });
+  assert.equal(button.disabled, true);
+  assert.equal(button.textContent, '已申请升级至 Ultra');
+  assert.equal(hint.textContent, '预计 1 天内处理完成');
+  ui.renderQuota({ ...quota, temporary: true, limit: 2000000000 });
+  assert.match(el('QuotaTitle').textContent, /Ultra/);
+  assert.match(hint.textContent, /下周一恢复 Max/);
+  assert.equal(button.disabled, true);
+  ui.renderQuota({ ...quota, limit: presets.max, remaining: presets.max - quota.used });
+  assert.equal(el('QuotaTitle').textContent, '额度来源：学校分配 · Max');
   assert.equal(el('QuotaLimit').textContent, '499,995');
   el('QuotaDetails').open = true;
   ui.renderQuota({ ...quota, limit: 0, remaining: 0 });
@@ -110,15 +129,15 @@ test('teacher allocation uses the server presets, accepts custom zero and saves 
   assert.equal(read(), presets.plus);
   const select = first.children[0].children[0];
   const input = first.children[1].children[0];
-  assert.deepEqual(select.children.map(option => option.value), ['plus', 'pro', 'ultra', 'custom']);
+  assert.deepEqual(select.children.map(option => option.value), ['plus', 'pro', 'max', 'custom']);
   assert.equal(input.disabled, true);
   select.value = 'pro';
   select.events.change();
   assert.equal(read(), presets.pro);
-  assert.equal(select.children.find(option => option.value === 'ultra').text, 'Ultra · 499,995 点');
-  select.value = 'ultra';
+  assert.equal(select.children.find(option => option.value === 'max').text, 'Max · 499,995 点');
+  select.value = 'max';
   select.events.change();
-  assert.equal(read(), presets.ultra);
+  assert.equal(read(), presets.max);
   select.value = 'custom';
   select.events.change();
   assert.equal(input.disabled, false);
@@ -136,14 +155,14 @@ test('teacher allocation uses the server presets, accepts custom zero and saves 
   assert.equal(saved.teacher, teacher);
   assert.deepEqual({ ...saved.patch }, { weekly_tokens: 23456 });
   const picker = form.children[0].children[0];
-  picker.value = 'ultra';
+  picker.value = 'max';
   picker.events.change();
   form.events.submit({ preventDefault() {} });
-  assert.deepEqual({ ...saved.patch }, { weekly_tokens: presets.ultra });
+  assert.deepEqual({ ...saved.patch }, { weekly_tokens: presets.max });
 });
 
 const syntheticPhone = i => '139' + String(i).padStart(8, '0');
-const roster = ['PRO', 'Plus', 'plus', 'uLtra'].map((level, i) => '合成老师\t' + syntheticPhone(i) + '  ' + level).join('\n\n');
+const roster = ['PRO', 'Plus', 'plus', 'mAx'].map((level, i) => '合成老师\t' + syntheticPhone(i) + '  ' + level).join('\n\n');
 function batchUi(overrides = {}) {
   const elements = {};
   const field = key => elements[key] ??= {
@@ -176,7 +195,8 @@ test('batch checking rejects invalid or repeated phones, invalid names and level
   const many = Array.from({ length: 51 }, (_, i) => '甲老师 ' + syntheticPhone(i) + ' Plus');
   assert.throws(() => ui.parseAdminBatch(many.join('\n'), presets), /50/);
   assert.equal(ui.parseAdminBatch(many.slice(1).join('\r\n'), presets).length, 50);
-  assert.equal(ui.parseAdminBatch('甲老师 ' + phone + ' Ultra', presets)[0].limit, presets.ultra);
+  assert.equal(ui.parseAdminBatch('甲老师 ' + phone + ' Max', presets)[0].limit, presets.max);
+  assert.throws(() => ui.parseAdminBatch('甲老师 ' + phone + ' Ultra', presets), /请检查/);
 });
 
 test('batch posts only on confirmation, masks numbers, skips conflicts and verifies saved limits by ID', async () => {
@@ -197,12 +217,12 @@ test('batch posts only on confirmation, masks numbers, skips conflicts and verif
   assert.equal(Input.value, '');
   assert.match(Message.textContent, /共 4 人/);
   assert.match(Preview.children[0].textContent, /合成老师.*尾号 0000.*Pro 99,999 点/);
-  assert.match(Preview.children[3].textContent, /合成老师.*尾号 0003.*Ultra 499,995 点/);
+  assert.match(Preview.children[3].textContent, /合成老师.*尾号 0003.*Max 499,995 点/);
   assert.doesNotMatch(JSON.stringify(Preview.children), /\d{11}/);
   const submit = Confirm.click();
   await Confirm.click();
   await submit;
-  assert.deepEqual(posts, [presets.pro, presets.plus, presets.plus, presets.ultra].map((limit, i) => ({
+  assert.deepEqual(posts, [presets.pro, presets.plus, presets.plus, presets.max].map((limit, i) => ({
     url: '/api/admin/users', method: 'POST', phone: syntheticPhone(i), note: '合成老师', weekly_tokens: limit
   })));
   assert.match(Message.textContent, /开通 2 人，已有账号 1 人，待处理 1 人/);

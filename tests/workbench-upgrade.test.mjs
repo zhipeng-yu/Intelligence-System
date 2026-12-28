@@ -29,7 +29,8 @@ test('upgrade from 0027 preserves history, versions and usage while moving grant
     'SELECT rowid,* FROM workbench_files ORDER BY rowid',
     'SELECT id,user_id,title FROM workbench_threads ORDER BY id',
     'SELECT seq,id,user_id,thread_id,content,reply,status,point_rate FROM workbench_jobs ORDER BY seq',
-    ...['workbench_cleanup','workbench_token_holds','workbench_token_weeks','users']
+    'SELECT user_id,week,used,images,incomplete,point_units FROM workbench_token_weeks ORDER BY rowid',
+    ...['workbench_cleanup','workbench_token_holds','users']
       .map(table=>'SELECT * FROM '+table+' ORDER BY rowid')
   ].map(q=>sql.prepare(q).all());
   const before=snapshot();
@@ -37,6 +38,7 @@ test('upgrade from 0027 preserves history, versions and usage while moving grant
   for(const file of files.filter(f=>f>='0028')) apply(file);
   sql.exec('COMMIT');
   assert.deepEqual(snapshot(),before);
+  assert.equal(sql.prepare('SELECT ultra FROM workbench_token_weeks').get().ultra,0);
   assert.deepEqual(sql.prepare('SELECT weekly_tokens FROM workbench_token_limits ORDER BY user_id').all()
     .map(r => r.weekly_tokens), [40000000,200000000]);
   assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
