@@ -1,7 +1,6 @@
 """Read collected files only. No login, upload, prompt execution or remote calls."""
 from __future__ import annotations
 
-import hashlib
 import json
 import random
 import re
@@ -15,27 +14,6 @@ from docx import Document
 
 from .cases import cases
 from .checks import evaluate
-
-
-def probe(duel=None):
-    """Observe planning only. Never send a turn or infer response quality."""
-    from automation import workbench_plan as plan
-    suite = cases(duel)
-    observations = []
-    for row in suite if duel else suite[4:]:
-        previous = []
-        previous_id = row.get("previous")
-        while previous_id:
-            item = suite[previous_id - 1]
-            previous[:0] = [{"role": "user", "content": item["prompt"]},
-                            {"role": "assistant", "content": "已提供上版。"}]
-            previous_id = item.get("previous")
-        names = [row["fixture"]] if "fixture" in row else row["files"]
-        current = {"role": "user", "content": row["prompt"], "files": [{"name": Path(f).name} for f in names]}
-        hints = plan.brief(previous + [current], {})
-        observations.append({"id": row["id"], "brief": bool(hints), "count": len(hints)})
-    return {"scope": "brief-only", "implementation": hashlib.sha256(Path(plan.__file__).read_bytes()).hexdigest()[:16],
-            "rows": observations}
 
 
 def save(path, value):

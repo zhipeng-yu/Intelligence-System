@@ -36,7 +36,7 @@ class PublicProgress(unittest.TestCase):
             b"".join(json.dumps(e).encode()+b"\n" for e in self.events + list(events))))
         notify = lambda t, s: self.output.append((t, s))
         slot = SimpleNamespace(bind=lambda c, s: (self.data, self.tools, notify))
-        result = desktop.conversation(child, Path.cwd(), "fake", "ultra", "instructions",
+        result = desktop.conversation(child, Path.cwd(), "fake", "ultra",
                                       None if prewarm else self.data, lambda: False, self.tools, notify,
                                       slot if prewarm else None)
         self.sent = [json.loads(row) for row in fp.getvalue().splitlines()]

@@ -13,7 +13,7 @@ def parity(req):
     data = [part for msg in items if msg.get("role") == "user" for part in msg["content"]]
     prompts = [p.get("text") for p in data if p.get("text", "").startswith("CHECK-")]
     text = str(items)
-    if not prompts or text.count("网页交付说明") != 1 or any("网页交付说明" in p.get("text", "") for p in data):
+    if not prompts or any(tag in text for tag in ("<ledu.web.delivery>", "<codex.work.prose>")):
         return answer("unexpected context")
     current = prompts[-1]
     if current == "CHECK-ORIG01":

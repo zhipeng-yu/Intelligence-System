@@ -7,7 +7,6 @@
 ~~~powershell
 python -B -X utf8 -m unittest tests/test_workbench_benchmark.py
 python -B -X utf8 -m tests.workbench_bench export "$run\input-set" --duel $duel
-python -B -X utf8 -m tests.workbench_bench probe --duel $duel --out "$run\brief.json"
 python -B -X utf8 -m tests.workbench_bench score "$duel\ledu" --source baseline --duel $duel --out "$run\scores"
 python -B -X utf8 -m tests.workbench_bench score "$duel\direct" --source codex --duel $duel --out "$run\scores"
 python -B -X utf8 -m tests.workbench_bench.lesson_check "$run\new\2"
@@ -15,7 +14,7 @@ python -B -X utf8 -m tests.workbench_bench.unseen "$run\unseen"
 python -B -X utf8 -m tests.workbench_bench score "$run\unseen" --source fixture --out "$run\scores"
 ~~~
 
-省略 --duel 时，导出和需求识别只运行新题 5–50。给出 --duel 时，从 tasks.json 和 input 的限定文件读取原四题，核对预留指纹，不使用 JSON 提供的文件路径。首次生成输出请使用新目录，避免覆盖旧记录。
+省略 --duel 时，只导出新题 5–50。给出 --duel 时，从 tasks.json 和 input 的限定文件读取原四题，核对预留指纹，不使用 JSON 提供的文件路径。首次生成输出请使用新目录，避免覆盖旧记录。
 
 可选的 lesson_check 单独读取已完成的第 2 题，复查公开正文及清单中的 Markdown 和文本文件，分开列出原文、改写、原创标注和可识别题量。只有选项与答案明确对应才统计单选字母。无标注、格式未覆盖或无法核实的内容显示“未知”。命令只输出统计，不修改旧分数，不核对 PDF 原文，也不能替代语义检查。
 

@@ -10,14 +10,13 @@ from unittest.mock import Mock, patch
 
 from automation import workbench_desktop as desktop
 from automation import workbench_materials as materials
-from automation import workbench_plan as plan
 from automation import workbench_worker as worker
 from automation.workbench_tools import Tools
 from tests.test_workbench_desktop import response, item, completed
 from tests.test_workbench_stream import executor, task
 
 
-class Planning(unittest.TestCase):
+class LegacyAdapter(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -28,16 +27,14 @@ class Planning(unittest.TestCase):
         self.tools = Tools(self.root, lambda: False, native=self.external, consult=self.external)
         self.message = {"role": "user", "content": "一共几个？", "files": []}
 
-    def test_short_question_and_revision_context(self):
-        self.assertEqual(desktop.task_text([self.message], self.tools), "一共几个？")
-        content = [dict(self.message, content="设计名著导读课教案"), dict(self.message, content="只改最后一题")]
-        instruction = str(plan.brief(content, {}))
-        self.assertIn("版本", instruction)
-        self.assertIn("audit_lesson", instruction)
-        self.assertIn("插图", instruction)
-        self.assertIn("码位", str(plan.brief([dict(self.message, content="帮我做招生海报")], {})))
-        self.assertEqual(plan.preferences(dict(grade="四", style="图文", budget="free", model="other")),
-                         dict(grade="四", style="图文"))
+    def test_no_teaching_or_revision_brief(self):
+        for text in ("一共几个？", "设计名著导读课教案", "帮我做招生海报"):
+            current = dict(self.message, content=text)
+            self.assertEqual(desktop.task_text([current], self.tools), text)
+            revision = dict(self.message, content="只改最后一题")
+            data = json.loads(desktop.task_text([current, revision], self.tools))
+            self.assertEqual(data, {"earlier_history": False, "history": [{"role": "user", "content": text}],
+                                    "current": {"role": "user", "content": revision["content"]}})
 
     def test_retains_current_and_file_version_handles(self):
         old = [dict(self.message, content="开始"+"长"*35000+"结尾", prior_files=[{"handle": "1-2-1"}]),
@@ -51,18 +48,11 @@ class Planning(unittest.TestCase):
         self.assertEqual(len(old[1]["content"]), 60000)
 
     def test_restricted_budget_is_enforced_before_tools_run(self):
-        for budget, repairing in (("local", False), ("review", True)):
-            self.tools.options = {"budget": budget}
-            self.tools.repairing = repairing
-            for tool, args in (("web_search", {"query": "公开问题"}), ("generate_image", {"prompt": "画一座山"}),
-                               ("consult", {"tasks": ["算一算"]})):
-                self.assertFalse(self.tools.dispatch(tool, args)["success"])
+        self.tools.options = {"budget": "local"}
+        for tool, args in (("web_search", {"query": "公开问题"}), ("generate_image", {"prompt": "画一座山"}),
+                           ("consult", {"tasks": ["算一算"]})):
+            self.assertFalse(self.tools.dispatch(tool, args)["success"])
         self.external.assert_not_called()
-
-    def test_missing_image_and_choice_outside_question(self):
-        issues = plan.issues("![图](1.png)\n\n" + chr(96)*3 + "quiz\n选哪项\nA. 水\nB. 木\n答案：C\n"+chr(96)*3, [], "")
-        self.assertEqual(len(issues), 2)
-        self.assertTrue(plan.issues("已生成文件", [], ""))
 
     def test_pdf_scope_and_visible_figure_only(self):
         import pymupdf
@@ -114,54 +104,24 @@ class Planning(unittest.TestCase):
                 self.assertEqual(result["success"], ok)
             self.assertEqual(design.call_args.args[0], {**spec, "layers": [{"y": 80}]})
 
-    def review(self, verdict="通过", switch=0, files=False):
-        account = {"type": "chatgpt"}
+    def test_no_instruction_overrides_review_turn_or_appended_verdict(self):
         ready = response(3, thread=dict(id="thread", ephemeral=True, path=None, turns=[], environments=[]),
                          approvalPolicy="never", sandbox={"type": "readOnly"}, isolatedDynamicTools=True,
                          model="manual", modelProvider="openai", reasoningEffort="high", instructionSources=[])
-        if files:
-            self.tools.dispatch("write_file", {"name": "前稿.md", "body": "须修改"})
-            self.tools.dispatch("deliver", {"names": ["前稿.md"]})
-        self.tools.reviewer = Mock(return_value=verdict)
-        events = [response(1), response(2, account=account), ready, response(4, turn={"id":"turn"}),
-                  item("agentMessage", phase="final_answer", text="前稿"), completed()]
-        for n in (9, 10):
-            events.append(response(n, account={**account, "other": True} if switch == n else account))
-        fixed = item("agentMessage", phase="final_answer", text="修订稿")
-        fixed["params"]["turnId"] = "fixed"
-        end = completed()
-        end["params"]["turn"]["id"] = "fixed"
-        events.extend([response(8, turn={"id": "fixed"}), fixed, end])
+        text = "已生成文件"
+        events = [response(1), response(2, account={"type": "chatgpt"}), ready, response(4, turn={"id":"turn"}),
+                  item("agentMessage", phase="final_answer", text=text), completed()]
         child = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(
             b"".join(json.dumps(x).encode()+b"\n" for x in events)))
-        result = desktop.conversation(child, self.root, "manual", "high", "test",
+        result = desktop.conversation(child, self.root, "manual", "high",
             {"messages": [self.message], "images": []}, lambda: False, self.tools)
-        turns = [x["params"] for x in map(json.loads, child.stdin.getvalue().splitlines())
-                 if x.get("method") == "turn/start"]
-        self.assertTrue(all(t["model"] == "manual" and t["effort"] == "high" for t in turns))
-        self.assertLessEqual(len(turns), 2)
-        return result
-
-    def test_independent_review_runs_once_and_keeps_explicit_choices(self):
-        self.assertEqual(self.review("修改：问题不明确")["reply"]["content"], "修订稿")
-        self.tools.reviewer.assert_called_once_with({"content": "前稿", "files": []})
-        self.assertTrue(self.tools.repairing)
-
-    def test_revision_requires_fresh_selection(self):
-        self.assertTrue(self.review("修改：日期错误", files=True)["revision_failed"])
-
-    def test_login_change_before_review(self):
-        self.assertTrue(self.review(switch=9)["offline"])
-        self.tools.reviewer.assert_not_called()
-
-    def test_login_change_after_review(self):
-        self.assertTrue(self.review("修改：算错", switch=10)["offline"])
-        self.assertFalse(self.tools.repairing)
-
-    def test_review_unavailable_is_explicit_and_not_replayed(self):
-        self.assertIn("独立复核未完成", self.review("无法判断")["reply"]["content"])
-        self.tools.reviewer.assert_called_once()
-        self.assertFalse(self.tools.repairing)
+        calls = [json.loads(x) for x in child.stdin.getvalue().splitlines()]
+        start, = [x["params"] for x in calls if x["method"] == "thread/start"]
+        self.assertFalse({"baseInstructions", "developerInstructions"} & start.keys())
+        turn, = [x["params"] for x in calls if x["method"] == "turn/start"]
+        self.assertEqual(turn["input"], [{"type": "text", "text": self.message["content"]}])
+        self.assertEqual(result["reply"], {"content": text, "files": []})
+        self.external.assert_not_called()
 
     def test_delivery_precedes_cleanup_but_slot_kept_until_cleanup(self):
         job = {**task(), "options": {"grade": "五"}}

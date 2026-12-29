@@ -119,7 +119,7 @@ class WorkbenchToolsTest(unittest.TestCase):
                       item("agentMessage",phase="final_answer",text="**完成**"),completed()]
             child = SimpleNamespace(stdin=io.BytesIO(),stdout=io.BytesIO(
                 b"".join(json.dumps(x).encode()+b"\n" for x in events)))
-            result = desktop.conversation(child,self.root,"fake","ultra","instructions",
+            result = desktop.conversation(child,self.root,"fake","ultra",
                 {"messages":[{"role":"user","content":"测试"}],"images":[]},lambda:False,self.tools)
             sent = [json.loads(line) for line in child.stdin.getvalue().splitlines()]
             self.assertNotIn("outputSchema",sent[-2]["params"])

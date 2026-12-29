@@ -43,7 +43,7 @@ class WorkbenchUsage(unittest.TestCase):
             tools = SimpleNamespace(specs=[])
             bound = SimpleNamespace(usage=self.usage, result=lambda text: {"content": text, "files": []})
             slot = SimpleNamespace(bind=lambda *args: (data, bound, None))
-        return desktop.conversation(child(start + list(events)), self.root, "fake", "high", "test",
+        return desktop.conversation(child(start + list(events)), self.root, "fake", "high",
                                     None if warm else data, lambda: False, tools, warm=slot,
                                     usage=None if warm else self.usage)
 
