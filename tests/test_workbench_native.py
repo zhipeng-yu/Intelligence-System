@@ -64,11 +64,13 @@ class NativeTest(unittest.TestCase):
                 self.assertIn(arg, args)
             self.assertIn(skill.as_posix(), str(args))
             self.assertNotIn("must not load", str(args))
+            self.assertNotIn("developer_instructions=", str(args))
             self.assertNotIn("--image", args)
         refs = native._references(self.root, ["data:image/png;base64," + base64.b64encode(b"sample").decode()])
         image_args = native._command("cli", self.root, self.home, self.root / "catalog.json",
                                      "test", "max", "image", refs)
         self.assertIn('web_search="disabled"', image_args)
+        self.assertNotIn("developer_instructions=", str(image_args))
         self.assertIn("features.image_generation=true", image_args)
         self.assertEqual(image_args[-4:], ["--image", refs[0].name, "--", "-"])
         self.assertEqual(refs[0].read_bytes(), b"sample")

@@ -11,54 +11,99 @@ import uuid
 from automation.workbench_appserver import Rpc
 from automation.workbench_current_login import CurrentLogin
 from automation.workbench_execution import TaskError
-from automation.workbench_work_mode import work_context, work_prose
 from automation import workbench_worker as worker
 from tests.test_workbench_appserver import Chat
 from tests.workbench_native_fixture import HostFixture, answer, code, fixture
 
 
 class CurrentAccountTests(unittest.TestCase):
-    def test_unknown_desktop_layout_adds_no_substitute_instructions(self):
-        with tempfile.TemporaryDirectory() as folder:
-            cli = Path(folder) / "codex.exe"
-            cli.with_name("app.asar").write_bytes(b"unknown")
-            with self.assertLogs(level="WARNING"):
-                self.assertEqual(list(work_context(cli)), ["ledu.web.delivery"])
-
     @unittest.skipUnless(os.name == "nt", "Signed Windows runtime")
-    def test_work_prose_on_new_and_existing_chats_survives_cold_resume(self):
-        requests = []
+    def test_native_input_without_presets_on_start_resume_restart_and_fork(self):
+        from tests.test_workbench_branch import point, send
+
+        requests, turns = [], []
+        original = Rpc.call
+
+        def observe(rpc, method, **params):
+            if method in ("thread/start", "thread/resume", "thread/fork", "turn/start"):
+                self.assertFalse({"baseInstructions", "developerInstructions"} & params.keys())
+            if method == "turn/start":
+                self.assertEqual(params["additionalContext"], {})
+                turns.append(params["input"])
+            return original(rpc, method, **params)
 
         def reply(req):
             requests.append(req)
             return answer("**原样**\n\n[来源](https://example.org)")
 
+        with fixture(reply, local=True) as host, patch.object(Rpc, "call", observe):
+            chat = Chat(host)
+            texts = ["  讲一个太空故事。\n保留空格。  ", "三年级数学课件", "修改第二页"]
+            for i, text in enumerate(texts):
+                if i == 2:
+                    host.idle.close()
+                result = chat.submit(text)
+                self.assertEqual(result["content"], "**原样**\n\n[来源](https://example.org)")
+                self.assertEqual(chat.usage.snapshot()["tokens"], 150)
+                if not i:
+                    tid = chat.binding()["codex"]
+                self.assertEqual(chat.binding()["codex"], tid)
+            fork = Chat(host)
+            fork.rows = chat.rows[:2]
+            texts.append("改成诗歌")
+            send(fork, texts[-1], branch=point(chat, 1))
+            self.assertEqual(fork.binding()["forked_from"], tid)
+            self.assertEqual(len(requests), len(texts))
+            for text, data, req in zip(texts, turns, requests, strict=True):
+                self.assertEqual(data, [{"type": "text", "text": text, "text_elements": []}])
+                self.assertEqual(req["model"], "gpt-6.2-sol")
+                self.assertEqual(req["reasoning"]["effort"], "medium")
+                self.assertEqual(req.get("instructions"), requests[0].get("instructions"))
+                self.assertEqual(req.get("text"), requests[0].get("text"))
+                items = [(m.get("role"), p.get("text", "")) for m in req["input"]
+                         for p in m.get("content", []) if isinstance(p, dict)]
+                self.assertIn(("user", text), items)
+                for marker in ("<ledu.web.delivery>", "<codex.work.prose>", "网页交付说明", "你是乐读 AI 工作台"):
+                    self.assertFalse(any(marker in value for _, value in items), marker)
+
+    @unittest.skipUnless(os.name == "nt", "Signed Windows runtime")
+    def test_upgrade_clears_active_context_without_rewriting_old_thread_or_teacher_input(self):
+        from tests.test_workbench_branch import send
+
+        calls, inputs = [], []
+        original = Rpc.call
+
+        def previous_client(rpc, method, **params):
+            if method == "turn/start":
+                params["additionalContext"] = {"legacy.test": {"kind": "application", "value": "OLD_CANARY"}}
+            return original(rpc, method, **params)
+
+        def current_client(rpc, method, **params):
+            if method == "turn/start":
+                calls.append(params)
+            return original(rpc, method, **params)
+
+        def reply(req):
+            inputs.append(str(req["input"]))
+            return answer("ok")
+
         with fixture(reply, local=True) as host:
-            prose = work_prose(host.cli)
-            self.assertTrue(prose, "Installed Work prose section needs review")
-            old, new = Chat(host), Chat(host)
-            with patch("automation.workbench_native_session.work_context", return_value={}):
-                old.submit("old")
-            receipt = old.binding()
-            for chat in (new, old):
-                for text in ("A", "B", "C", "D"):
-                    if text == "D":
-                        host.idle.close()
-                    result = chat.submit(text)
-                    self.assertEqual(result["content"], "**原样**\n\n[来源](https://example.org)")
-                    req = requests[-1]
-                    self.assertEqual(req["model"], "gpt-6.2-sol")
-                    self.assertEqual(req["reasoning"]["effort"], "medium")
-                    self.assertEqual(req.get("instructions"), requests[0].get("instructions"))
-                    self.assertEqual(req.get("text"), requests[0].get("text"))
-                    items = [(m.get("role"), p.get("text", "")) for m in req["input"]
-                             for p in m.get("content", []) if isinstance(p, dict)]
-                    self.assertTrue(("user", text) in items)
-                    self.assertEqual([(r, s.count(prose)) for r, s in items if prose in s], [("developer", 1)])
-                    self.assertEqual([(r, s.count("网页交付说明")) for r, s in items if "网页交付说明" in s],
-                                     [("developer", 1)])
-                    self.assertEqual(chat.usage.snapshot()["tokens"], 150)
-            self.assertEqual(old.binding()["codex"], receipt["codex"])
+            chat = Chat(host)
+            with patch.object(Rpc, "call", previous_client):
+                chat.submit("FIRST_CANARY")
+            tid = chat.binding()["codex"]
+            self.assertIn("OLD_CANARY", inputs[0])
+            host.idle.close()
+            with patch.object(Rpc, "call", current_client):
+                send(chat, "  第二轮  ", project_instructions="MY_PROJECT_CANARY")
+                chat.submit("第三轮")
+            self.assertEqual(chat.binding()["codex"], tid)
+            self.assertEqual([p["additionalContext"] for p in calls], [{}, {}])
+            self.assertEqual(calls[0]["input"][0]["text"], "  第二轮  ")
+            self.assertIn("MY_PROJECT_CANARY", calls[0]["input"][1]["text"])
+            self.assertEqual([p["text"] for p in calls[1]["input"]], ["第三轮"])
+            self.assertNotIn("OLD_CANARY", str(calls))
+            self.assertIn("FIRST_CANARY", inputs[-1])
 
     def test_inherit_local_runtime_and_official_catalog_without_parent_identity(self):
         with tempfile.TemporaryDirectory() as folder:

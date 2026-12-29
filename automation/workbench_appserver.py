@@ -467,7 +467,7 @@ class Rpc:
                 raise TaskError("原生会话在工作台外发生了变更，请新建聊天继续。")
 
     def run(self, tid, env, inputs, model, effort, baseline, usage, progress, observe,
-            agents, checkpoint, *, context=None):
+            agents, checkpoint):
         if usage.exhausted():
             raise TaskError(QUOTA)
         self.usage = usage
@@ -497,9 +497,11 @@ class Rpc:
         started = time.monotonic()
         policy = ({"type": "dangerFullAccess"} if self.environment_id == LOCAL else
                   {"type": "externalSandbox", "networkAccess": "enabled"})
+        # Omission keeps the previous client's active context on resume or fork.
+        # An empty map clears it without rewriting the thread's recorded history.
         turn = self.call("turn/start", threadId=tid, input=inputs, model=model,
                          environments=[env], sandboxPolicy=policy, approvalPolicy="never",
-                         **({"additionalContext": context} if context else {}),
+                         additionalContext={},
                          **({"effort": effort} if effort != "default" else {}))
         turn_id = identifier(turn["turn"]["id"])
         final, public, draft = None, None, ""

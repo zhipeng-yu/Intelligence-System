@@ -23,7 +23,6 @@ from .workbench_models import discover, exchange
 from .workbench_native_files import candidates, collect
 from .workbench_native_inputs import inputs
 from .workbench_native_images import image_access, remove_images, store_images
-from .workbench_work_mode import work_context
 from .workbench_workspace import restore, save_workspace, safe_info
 
 
@@ -515,8 +514,7 @@ class Native:
                 if activity:
                     activity.lease.event("turn-start")
                 result = rpc.run(tid, env, data, model, effort, initial,
-                                 usage, progress, self.recorder(job), state["agents"], checkpoint,
-                                 **({"context": work_context(self.cli)} if self.local else {}))
+                                 usage, progress, self.recorder(job), state["agents"], checkpoint)
                 issues.extend(rpc.delivery_issues)
                 return result
 

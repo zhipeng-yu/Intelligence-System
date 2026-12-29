@@ -3,7 +3,7 @@ import argparse
 import json
 from pathlib import Path
 
-from .runner import blind, export, paired, probe, save, score
+from .runner import blind, export, paired, save, score
 
 
 def main():
@@ -12,9 +12,6 @@ def main():
     create = sub.add_parser("export", help="生成无答案任务清单")
     create.add_argument("folder", type=Path)
     create.add_argument("--duel", type=Path)
-    plan = sub.add_parser("probe", help="只观察本机任务识别是否产生指引")
-    plan.add_argument("--duel", type=Path)
-    plan.add_argument("--out", type=Path, required=True)
     collect = sub.add_parser("score", help="统计已完成的本机记录")
     collect.add_argument("folder", type=Path)
     collect.add_argument("--source", choices=["baseline", "optimized", "codex", "web", "fixture"], required=True)
@@ -32,10 +29,6 @@ def main():
     args = parser.parse_args()
     if args.action == "export":
         print("题目数", len(export(args.folder, args.duel)))
-    elif args.action == "probe":
-        result = probe(args.duel)
-        save(args.out, result)
-        print("指引非空题号", [row["id"] for row in result["rows"] if row["brief"]])
     elif args.action == "score":
         if (args.source == "web") != (args.environment == "official"):
             parser.error("官网要同时指定 --source web --environment official")

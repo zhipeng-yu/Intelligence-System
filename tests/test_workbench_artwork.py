@@ -49,7 +49,7 @@ class ArtworkTest(unittest.TestCase):
         self.assertTrue(result["success"])
         (kind, prompt, (image,)), = self.calls
         self.assertEqual(kind, "image")
-        self.assertIn("读书节", prompt)
+        self.assertEqual(json.loads(prompt), {"prompt": "只改标题", "lettering": ["读书节"]})
         self.assertTrue(image.startswith("data:image/png;base64,"))
         with Image.open(io.BytesIO(base64.b64decode(image.split(",")[1]))) as ref:
             self.assertNotIn("Note", ref.info)
@@ -173,7 +173,7 @@ class ArtworkTest(unittest.TestCase):
             events = [response(1), response(2,account={"type":"chatgpt"}), start, response(4,turn={"id":"turn"}), end]
             child = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(
                 b"".join(json.dumps(e).encode()+b"\n" for e in events)))
-            return conversation(child,self.root,"fake","medium","instructions",
+            return conversation(child,self.root,"fake","medium",
                 {"messages":[{"role":"user","content":"只交文件"}],"images":[]},lambda:False,self.app)
         self.submit("write_file", {"name":"通知.txt","body":"通知"})
         with self.assertRaises(ValueError):

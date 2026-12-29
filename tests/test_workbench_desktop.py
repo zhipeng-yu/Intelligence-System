@@ -42,7 +42,7 @@ class DesktopProtocol(unittest.TestCase):
         data = b"".join(json.dumps(x).encode() + b"\n" for x in events)
         child = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(data))
         try:
-            return desktop.conversation(child, Path.cwd(), "fake", "high", "instructions",
+            return desktop.conversation(child, Path.cwd(), "fake", "high",
                                         None if check else self.payload, cancelled)
         finally:
             self.sent = [json.loads(line) for line in child.stdin.getvalue().splitlines()]
