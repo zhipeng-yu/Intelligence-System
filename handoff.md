@@ -27,7 +27,7 @@ Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\32054e8"
 
 ## 切换
 
-1. 排队、运行、待结算（`workbench_token_holds`）均须为零。Pages 取核准提交的 Functions 及 `.assetsignore` 所列静态文件、路由，保留绑定。PDF.js 6.5.438 两个脚本和许可来自 npm `pdfjs-dist`。
+1. 排队、运行、待结算（`workbench_token_holds`）须清零。Pages 用核准提交的 Functions 和 `.assetsignore` 所列文件及路由，保留并核对包内绑定。PDF.js 6.5.438 脚本及许可来自 npm `pdfjs-dist`。
 2. 仅改网页不停机。换处理器趁心跳刚更新，条件确认三项清零并置 `workbench_service.ready=0`。复核暂停和清零后立即停机，心跳可能恢复接单。
 3. 停机后、启动前复核三项。有新任务先恢复原服务核对，勿自动重派。旧目录 `-Uninstall`，新目录安装启动。核对唯一正式进程、自启、连续心跳、在线、非演示、8 路和 9 模型。保留旧版、数据和工作目录。
 

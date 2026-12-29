@@ -554,7 +554,7 @@
     :where(#workbenchView,.wb-history,#wbDrawer) button:hover:not(:disabled), .wb-icon:hover { color: var(--ink); background: var(--paper-deep); }
     :is(#workbenchView,.wb-history,#wbDrawer) :focus-visible { outline-width: 2px; outline-offset: 1px; }
     .wb-icon { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 9px; color: var(--ink-soft); }
-    .wb-history { display: contents; font-size: 14px; line-height: 1.5; color: var(--wb-nav); }
+    .wb-history { display: contents; font-size: 15px; line-height: 1.5; color: var(--wb-nav); }
     .wb-rail-top, .wb-shortcuts > button, #wbAccount, .wb-section-label, .wb-rail-row, .wb-rail-row > button:first-child { display: flex; align-items: center; min-width: 0; }
     .wb-rail-top { height: 50px; padding: 0 8px 0 2px; margin-bottom: 8px; gap: 4px; }
     #wbWorkspace { display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; margin-right: auto; height: 34px; }
@@ -564,22 +564,31 @@
     .wb-rail-top strong { font-size: 20px; letter-spacing: -.03em; margin-right: auto; }
     .wb-history .wb-icon { width: 32px; height: 32px; color: var(--wb-muted, #676767); }
     .wb-history svg { width: 17px; height: 17px; stroke-width: 1.55; }
-    .wb-shortcuts { display: grid; grid-template-columns: minmax(0,1fr); padding-bottom: 4px; border-bottom: 1px solid var(--wb-line); }
+    .wb-shortcuts { display: grid; grid-template-columns: minmax(0,1fr); }
     .wb-shortcuts > button { border-radius: 11px; }
-    .wb-shortcuts > button, .wb-rail-row > button:first-child { min-height: 34px; gap: 9px; padding: 4px 10px; text-align: left; }
+    .wb-shortcuts > button, .wb-rail-row > button:first-child { min-height: 34px; gap: 9px; padding: 4px 9px; text-align: left; }
     .wb-history #wbNew { font-weight: 500; }
     #wbHistory .wb-unread { color: var(--wb-ink); font-weight: 500; }
     #wbHistory .wb-unread::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: #3693ec; }
     .wb-history-scroll { overflow-y: auto; overscroll-behavior: contain; padding: 0 0 8px 2px; margin: 0 -6px 0 -2px; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+    @media (min-width:851px) {
+      .wb-history-scroll { margin-right: -10px; padding: 0 9px 17px 2px; mask-image: linear-gradient(black calc(100% - 16px),transparent); }
+    }
     .wb-history-scroll:hover { scrollbar-color: var(--wb-edge) transparent; }
-    .wb-section-label { justify-content: space-between; margin: 8px 0 0; padding-left: 10px; min-height: 30px; }
-    .wb-section-label, .wb-section-label h3 { font-size: 13px; font-weight: 500; color: var(--wb-muted, #676767); }
-    #wbRecentHeader { padding-left: 0; }
-    #wbRecentTitle { flex: 1; }
-    #wbRecentToggle { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 32px; padding: 0 10px; color: inherit; font: inherit; }
-    #wbRecentToggle svg { width: 12px; height: 12px; }
-    #wbRecentToggle[aria-expanded=true] svg { transform: rotate(90deg); }
-    #wbResultsTitle { padding-left: 10px; }
+    .wb-section-label { justify-content: space-between; margin: 16px 0 2px; padding: 0 4px 0 9px; min-height: 35px; }
+    .wb-section-label, .wb-section-label h3 { font: 500 15px/1.5 var(--wb-font); color: var(--wb-secondary); }
+    #wbRecentHeader, #wbProjectsHeader { padding-left: 0; }
+    .wb-section-label h3 { flex: 1; min-width: 0; }
+    .wb-section-toggle { display: flex; align-items: center; gap: 5px; width: 100%; min-height: 34px; padding: 0 9px; color: inherit; font: inherit; }
+    .wb-section-toggle svg { width: 14px; height: 14px; stroke-width: 2; }
+    .wb-section-toggle[aria-expanded=true] svg { transform: rotate(90deg); }
+    #wbHistory .wb-section-toggle:hover { color: inherit; background: transparent; }
+    #wbResultsTitle { padding-left: 9px; }
+    .wb-section-label .wb-icon { width: 30px; height: 30px; }
+    .wb-section-label .wb-icon[aria-expanded=true] { background: var(--wb-hover); }
+    #wbSidebarMenu[data-kind=projects] .wb-divider { margin-top: 9px; position: relative; }
+    #wbSidebarMenu[data-kind=projects] .wb-divider::before { content: ""; position: absolute; top: -5px; inset-inline: 5px; border-top: 1px solid var(--wb-line); }
+    #wbSidebarMenu[data-kind=project] small { overflow-wrap: anywhere; }
     .wb-rail-row { position: relative; border-radius: 10px; transition: background-color 140ms; }
     .wb-rail-row > button:first-child { flex: 1; padding-right: 1px; }
     .wb-history button:hover:not(:disabled) { color: inherit; background: color-mix(in srgb, currentColor 6%, transparent); }
@@ -587,6 +596,7 @@
     .wb-rail-row:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
     .wb-rail-row:has([aria-current]), .wb-project-row[data-draft] { background: color-mix(in srgb, currentColor 10%, transparent); }
     .wb-rail-row span, #wbName, #wbTitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wb-rail-row span { min-width: 0; }
     .wb-thread[data-processing]::after { content: ""; width: 10px; height: 10px; border: 2px solid var(--wb-line, #dedede); border-right-color: currentColor; border-radius: 50%; margin-left: auto; flex: none; animation: spin 900ms linear infinite; }
     .wb-rail-row small { font-size: 12px; color: var(--wb-muted, #676767); flex: none; margin-left: auto; }
     .wb-rail-row small.wb-failed { color: light-dark(#ab352a, #ff9388); }
@@ -594,15 +604,37 @@
     .wb-project-tree { display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: 1fr; transition: grid-template-rows 200ms var(--ease), opacity 140ms; }
     .wb-project-tree[inert] { grid-template-rows: 0fr; opacity: 0; }
     .wb-project-items { min-height: 0; overflow: clip; overflow-clip-margin: 2px; }
-    .wb-project-items .wb-rail-row > button:first-child { padding-left: 35px; }
+    .wb-project-items .wb-thread:first-child { padding-left: 35px; }
     .wb-rail-row:has([aria-current]) { border-radius: 12px; }
     .wb-rail-row .wb-thread[data-processing]::after { width: 9px; height: 9px; border-color: color-mix(in srgb,currentColor 8%,transparent); border-right-color: var(--wb-secondary); }
     #wbHistoryScroll .wb-project-row .wb-icon { color: var(--wb-secondary); }
-    .wb-history .wb-rail-action { width: 30px; height: 30px; margin-right: 2px; }
+    .wb-history .wb-rail-action { width: 30px; height: 30px; }
+    .wb-history .wb-rail-action:last-child { margin-right: 4px; }
     .wb-history .wb-rail-action svg { width: 16px; height: 16px; }
+    #wbProjectPreview {
+      position: fixed; z-index: 15; width: min(368px, 100vw - 32px); max-height: calc(100dvh - 16px);
+      padding: 7px 8px 5px; border-radius: 12px; background: var(--wb-pop); color: var(--wb-ink);
+      box-shadow: var(--wb-menu-shadow); overflow-y: auto; overscroll-behavior: contain; font-size: 14px;
+    }
+    #wbProjectPreview > div, #wbProjectPreview > button { display: flex; gap: 7px; align-items: center; padding: 4px 2px; min-height: 28px; }
+    #wbProjectPreview > button { width: 100%; text-align: left; border-radius: 6px; }
+    #wbProjectPreview strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; font-weight: 600; }
+    #wbProjectPreview svg { width: 16px; height: 16px; stroke-width: 1.5; }
+    #wbProjectPreview .wb-icon { width: 26px; height: 26px; margin-left: auto; color: var(--wb-secondary); }
+    #wbProjectPreview .wb-icon[aria-pressed=true] svg { fill: currentColor; }
+    #wbProjectPreview hr { margin: 4px 0; border: 0; border-top: 1px solid var(--wb-line); }
+    #wbProjectPreview:not([hidden]) { animation: wb-preview-in 150ms var(--ease); }
+    @keyframes wb-preview-in { from { opacity: 0; transform: translateX(-3px) scale(.985); } }
     @media (min-width:851px) and (hover:hover) and (pointer:fine) {
-      .wb-rail-action, #wbRefresh { transition: opacity 130ms, background-color 140ms, transform 120ms var(--ease); }
-      .wb-rail-row:not(:hover):not(:focus-within) .wb-rail-action:last-child, .wb-project-row:not(:hover):not(:focus-within) .wb-rail-action, .wb-section-label:not(:hover):not(:focus-within) #wbRefresh { opacity: 0; }
+      .wb-rail-row, .wb-section-label { --rail-actions: 0; }
+      :is(.wb-rail-row,.wb-section-label):is(:hover,[data-preview],:has(:focus-visible,[aria-haspopup][aria-expanded=true])) { --rail-actions: 1; }
+      .wb-section-label .wb-icon, .wb-rail-row .wb-rail-action:last-child, .wb-project-row .wb-rail-action { opacity: var(--rail-actions); }
+      .wb-rail-row:has(> .wb-rail-action:nth-child(2):last-child) > button:first-child { margin-right: calc((var(--rail-actions) - 1) * 24px); }
+      .wb-project-row:has(> .wb-rail-action) > button:first-child { margin-right: calc((var(--rail-actions) - 1) * 54px); }
+      .wb-rail-row > button:first-child span { text-overflow: clip; mask-image: linear-gradient(to right,black calc(100% - 12px),transparent); flex: 1; }
+      .wb-rail-row .wb-rail-action { position: relative; }
+      #wbHistory .wb-project-row:not([data-draft]):hover { background: transparent; }
+      #wbHistory .wb-project-row .wb-rail-action:hover { background: var(--wb-hover); color: var(--wb-nav); }
     }
     #wbSearchBox { display: flex; gap: 2px; align-items: center; }
     #wbSearch { min-width: 0; min-height: 36px; font-size: 14px; padding: 6px 9px; border-color: var(--wb-line, #e5e5e5); color: inherit; background: var(--wb-surface, #fff); }
@@ -665,7 +697,8 @@
     #wbCloseDrawer { position: absolute; right: 10px; top: calc(max(8px,env(safe-area-inset-top)) + 4px); width: 44px; height: 44px; color: var(--wb-muted, #676767); }
     #wbDrawer .wb-rail-top { padding-right: 43px; }
     #wbDrawer .wb-rail-top .wb-icon { width: 40px; height: 44px; }
-    #wbDrawer .wb-rail-row button, #wbDrawer .wb-shortcuts button, #wbDrawer #wbSearch, #wbDrawer #wbRecentToggle { min-height: 44px; }
+    #wbDrawer .wb-rail-row button, #wbDrawer .wb-shortcuts button, #wbDrawer #wbSearch, #wbDrawer .wb-section-toggle, #wbDrawer .wb-section-label .wb-icon { min-height: 44px; }
+    #wbDrawer .wb-section-label .wb-icon { width: 40px; }
     #wbDrawer #wbSearch { font-size: 16px; }
     #wbDrawer .wb-rail-action { width: 40px; }
     #wbSidebarMenu { position: fixed; width: min(206px,calc(100vw - 20px)); inset: auto; margin: 0; padding: 5px; border-radius: 14px; background: var(--wb-surface, #fff); border-color: var(--wb-line, #e5e5e5); box-shadow: 0 5px 25px #101d3021; }
@@ -1170,11 +1203,12 @@
       #workbenchView #wbChoices .wb-choice-row { min-height: 44px; }
       #wbChoices .wb-strength-label, #wbChoices .wb-current-model { min-height: 36px; }
     }
-    #wbAttach { left: 0; }
+    #wbAttach { left: 0; width: min(222px,100%); padding: 5px; gap: 0; border-radius: 13px; box-shadow: var(--wb-menu-shadow); }
     #workbenchView .wb-pop button { display: flex; align-items: center; gap: 10px; padding: 8px 10px; text-align: left; overflow-wrap: anywhere; }
     #workbenchView .wb-pop button:is(:hover,[aria-pressed=true]) { background: #f2f4f6; }
     .wb-pop [aria-pressed=true]::after { content: "✓"; margin-left: auto; }
-    .wb-pop small, #wbLimit { display: block; padding: 4px 10px; color: var(--ink-soft); font-size: 12px; }
+    #wbAttach svg { width: 17px; height: 17px; }
+    @media (pointer:coarse) { #wbAttach button { min-height: 44px; } }
     .wb-upload { display: flex; align-items: center; gap: 8px; padding: 2px 8px 7px; color: var(--ink-soft); font-size: 12px; }
     #wbProgressText { min-width: 0; overflow-wrap: anywhere; }
     .wb-upload progress { flex: 1; min-width: 30px; height: 5px; accent-color: var(--ink); }
@@ -1330,7 +1364,6 @@
       #workbenchView[data-empty]::after { flex: 1.35; }
       #wbForm { padding: 6px; border-radius: 18px; }
       .wb-icon { width: 40px; height: 40px; }
-      #wbLimit { font-size: 11px; }
       .wb-tools { gap: 1px; }
       #wbForm #wbInput { font-size: 16px; }
       #wbOptions { font-size: 12px; padding: 0 4px; }
@@ -1341,7 +1374,7 @@
     /* Keep appearance changes within the workbench, including its top-layer dialogs. */
     #wbTranscript { color: var(--wb-ink); }
     #appShell.workbench-active .sidebar, #wbDrawer { background: var(--wb-rail); }
-    #wbHistory :is(.wb-rail-row:has([aria-current]), .wb-project-row[data-draft], .wb-rail-row:hover, #wbAccount:hover, #wbNew:hover) { background: var(--wb-hover); }
+    #wbHistory :is(.wb-rail-row:has([aria-current]), .wb-project-row[data-draft], .wb-rail-row:hover), #wbAccount:hover, #wbNew:hover { background: var(--wb-hover); }
     [data-wb-dark] #wbHistory { color: var(--wb-ink); }
     #wbDrawer, #wbSidebarMenu, #wbEdit, #wbConfirm, .wb-sheet { color: var(--wb-ink); border-color: var(--wb-line); }
     #wbSidebarMenu, #wbEdit, #wbConfirm, .wb-sheet, .wb-pop, .wb-quota-panel, .wb-file {
@@ -1349,7 +1382,8 @@
     }
     #wbSidebarMenu button { color: var(--wb-ink); }
     #wbSidebarMenu button:hover, #workbenchView .wb-pop button:is(:hover,[aria-pressed=true]) { background: var(--wb-soft); }
-    #wbHistory :is(.wb-icon,.wb-section-label,.wb-rail-empty,.wb-rail-action), #wbQuotaTitle, #wbQuota > summary, .wb-reply-actions { color: var(--wb-muted); }
+    #wbHistory :is(.wb-icon,.wb-rail-empty,.wb-rail-action), #wbQuotaTitle, #wbQuota > summary, .wb-reply-actions { color: var(--wb-muted); }
+    #wbHistory .wb-section-label .wb-icon { color: var(--wb-secondary); }
     #workbenchView[data-empty] .wb-compose { width: min(100% - 42px, 744px); }
     #workbenchView[data-empty] #wbInput { min-height: 60px; }
     #wbChoices, #wbAttach { scrollbar-width: thin; }
@@ -1394,10 +1428,10 @@
         transition: opacity 150ms, background-color 150ms, transform 150ms var(--ease);
       }
       #wbDesktopBar button:active:not(:disabled), .wb-history .wb-icon:active, #workbenchView .wb-icon:active:not(:disabled) { transform: scale(.91); }
-      .wb-quota-panel, #wbAttach, #wbHistoryList, .wb-question { animation: wb-surface-in 200ms var(--ease); }
+      .wb-quota-panel, #wbHistoryList, .wb-question { animation: wb-surface-in 200ms var(--ease); }
       #wbDrawer { transition: transform 260ms var(--ease), opacity 175ms, display 260ms allow-discrete, overlay 260ms allow-discrete; }
       #wbViewer[open]:not(:modal) { animation: wb-slide-in 250ms var(--ease); }
-      .wb-project-row svg, #wbRecentToggle svg, #wbQuotaDetails svg { transition: transform 150ms var(--ease); }
+      .wb-project-row svg, .wb-section-toggle svg, #wbQuotaDetails svg { transition: transform 150ms var(--ease); }
       .wb-live > .wb-prose > :not(:empty), .wb-live .wb-commentary, .wb-live .wb-event-group, .wb-live .wb-signals { animation: wb-stream-in 260ms ease-out; }
       @keyframes wb-stream-in { from { opacity: .22; } }
       @keyframes wb-slide-in { from { translate: 16px 0; opacity: .2; } }
@@ -1486,28 +1520,31 @@
             <div id="wbProcessing"></div>
             <h3 class="wb-section-label" id="wbPinnedTitle" hidden>置顶</h3>
             <div id="wbPinned"></div>
-            <div class="wb-section-label">
-              <h3>项目</h3>
+            <div class="wb-section-label" id="wbProjectsHeader">
+              <h3><button type="button" class="wb-section-toggle" id="wbProjectsToggle" aria-expanded="true" aria-controls="wbProjects">项目<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></h3>
+              <button type="button" class="wb-icon" id="wbProjectOptions" aria-label="项目显示选项" title="项目显示选项" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h8m6 0h4M3 18h4m6 0h8"/><circle cx="14" cy="6" r="3"/><circle cx="10" cy="18" r="3"/></svg></button>
               <button type="button" class="wb-icon" id="wbCreateProject" aria-label="新建项目" title="新建项目"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg></button>
             </div>
-            <div id="wbProjects">
-              <div id="wbUserProjects"></div>
-              <div id="wbArchiveProject" hidden>
-                <div class="wb-rail-row wb-project-row">
-                  <button type="button" id="wbArchive" aria-expanded="false" aria-controls="wbArchiveTree">已归档</button>
-                </div>
-                <div id="wbArchiveTree" class="wb-project-tree" inert>
-                  <div class="wb-project-items">
-                    <div id="wbArchiveThreads" aria-labelledby="wbArchive"></div>
-                    <button type="button" id="wbArchiveMore" hidden>加载更多归档聊天</button>
-                    <p id="wbArchiveNote" role="status"></p>
+            <div id="wbProjects" class="wb-project-tree">
+              <div class="wb-project-items">
+                <div id="wbUserProjects"></div>
+                <div id="wbArchiveProject" hidden>
+                  <div class="wb-rail-row wb-project-row">
+                    <button type="button" id="wbArchive" aria-expanded="false" aria-controls="wbArchiveTree">已归档</button>
+                  </div>
+                  <div id="wbArchiveTree" class="wb-project-tree" inert>
+                    <div class="wb-project-items">
+                      <div id="wbArchiveThreads" aria-labelledby="wbArchive"></div>
+                      <button type="button" id="wbArchiveMore" hidden>加载更多归档聊天</button>
+                      <p id="wbArchiveNote" role="status"></p>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
           </div>
           <div class="wb-section-label" id="wbRecentHeader">
-            <h3 id="wbRecentTitle"><button type="button" id="wbRecentToggle" aria-expanded="false" aria-controls="wbHistoryList">最近<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></h3>
+            <h3 id="wbRecentTitle"><button type="button" class="wb-section-toggle" id="wbRecentToggle" aria-expanded="false" aria-controls="wbHistoryList">最近<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></h3>
             <h3 id="wbResultsTitle" hidden></h3>
             <button type="button" id="wbRefresh" class="wb-icon" aria-label="刷新聊天列表" title="刷新聊天列表"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-.4 5M20 4v6h-6"/></svg></button>
           </div>
@@ -1551,6 +1588,7 @@
           </details>
         </div>
         <div id="wbRailSize" role="separator" tabindex="0" aria-label="调整侧栏宽度" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="520" aria-valuenow="264"></div>
+        <div id="wbProjectPreview" role="group" aria-label="项目信息" hidden></div>
       </section>
       <div class="side-note"><span>资料有序，教学有据。</span><p>学校资料 · 网络资料<br>教学诊断</p></div>
       <span class="mobile-context">目标学校A · 学校画像</span>
@@ -1965,6 +2003,7 @@
             <div class="wb-tools">
               <input type="file" id="wbFiles" multiple hidden>
               <input type="file" id="wbCamera" accept="image/png,image/jpeg,image/webp" capture="environment" hidden>
+              <span id="wbLimit" hidden></span>
               <button type="button" id="wbAdd" class="wb-icon" aria-label="添加附件" aria-controls="wbAttach" aria-expanded="false" title="添加附件"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg></button>
               <textarea id="wbInput" rows="1" aria-label="消息内容" aria-describedby="wbLimit" placeholder="询问 Codex 或制定计划" autocomplete="off"></textarea>
               <button type="button" id="wbAccess" aria-label="完全访问" aria-haspopup="dialog" title="查看工作台权限" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 3v6c0 5-3.5 8-8 11-4.5-3-8-6-8-11V5Z"/><path d="M12 7v5m0 3v.2"/></svg>完全访问</button>
@@ -1982,8 +2021,6 @@
             <div id="wbAttach" class="wb-pop" role="group" aria-label="附件来源" hidden>
               <button id="wbBrowse" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 13 7-7a2.5 2.5 0 0 1 3.5 3.5l-9 9a4.5 4.5 0 0 1-6.4-6.4l9-9"/></svg>添加照片和文件</button>
               <button id="wbShoot" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h5l2-3h4l2 3h5v14H3Z"/><circle cx="12" cy="13" r="4"/></svg>拍照或选择图片</button>
-              <span id="wbLimit"></span>
-              <small>也可以直接粘贴图片或拖入文件。</small>
             </div>
             <div id="wbChoices" class="wb-pop" role="group" aria-label="模型和推理强度" hidden></div>
             <template id="wbStrength">
@@ -5166,6 +5203,7 @@
         el('SearchButton').hidden = false;
         renderQuota(null);
         el('SearchButton').setAttribute('aria-expanded', 'false');
+        setProjectsOpen(true);
         el('RecentToggle').setAttribute('aria-expanded', 'false');
         el('HistoryList').hidden = el('ResultsTitle').hidden = true;
         el('RecentTitle').hidden = false;
@@ -5201,7 +5239,7 @@
           tab, model: choice?.model, effort: choice?.effort, routes: new WeakSet(),
           userId, controller: new AbortController(), status: null, id: '', detail: null,
           initialized: false, checking: false, receiptIndex: 0, deletedFiles: new Set(),
-          projectId: '', projectDrafts: new Map(), projects: [], folded: new Set(), recentIds: new Set(),
+          projectId: '', projectDrafts: new Map(), projects: [], projectOrder: 'created', folded: new Set(), recentIds: new Set(),
           query: '', archive: false, matches: { threads: [] }, unread: [], finished: new Set(),
           positions: new Map(), writing: new Set(), acknowledging: new Set(),
           threads: [], drafts: new Map(), listRevision: 0, detailRevision: 0, pollRevision: 0
@@ -6958,7 +6996,11 @@
           open: 'M3 17V6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2M3 19l3-8h16l-3 9H5a2 2 0 0 1-2-2v-1Z',
           files: 'M8 6V4a1 1 0 0 1 1-1h7l4 4v10a1 1 0 0 1-1 1h-2M4 7h8l4 4v10H4ZM11 7v5h5',
           restore: 'M4 11h10a6 6 0 0 1 0 12M10 5l-6 6 6 6',
-          more: 'M5 12h.1M12 12h.1M19 12h.1', add: 'M5 12h14M12 5v14'
+          more: 'M5 12h.1M12 12h.1M19 12h.1',
+          compose: 'M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M10 14l1-4 8-8 3 3-8 8-4 1Z',
+          pin: 'm14 3 7 7-3 1-4 4-1 5-9-9 5-1 4-4ZM8 16l-5 5',
+          chat: 'M21 11.5a9 9 0 0 1-13 8L3 21l1.5-5A9 9 0 1 1 21 11.5Z',
+          settings: 'M9.5 4 10 2h4l.5 2 3 1.8 2-.5 2 3.4-1.5 1.6v3.4l1.5 1.6-2 3.4-2-.5-3 1.8-.5 2h-4l-.5-2-3-1.8-2 .5-2-3.4L4 13.7v-3.4L2.5 8.7l2-3.4 2 .5ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z'
         }[kind]);
         if (kind === 'more') path.setAttribute('stroke-width', '3');
         svg.append(path);
@@ -7004,6 +7046,66 @@
         return row;
       }
 
+      const projectPreview = el('ProjectPreview');
+      let previewTimer, previewRow;
+      function hideProjectPreview() {
+        clearTimeout(previewTimer);
+        if (!previewRow) return;
+        previewRow.removeAttribute('data-preview');
+        previewRow = null;
+        projectPreview.hidden = true;
+        projectPreview.replaceChildren();
+      }
+      function leaveProjectPreview() {
+        clearTimeout(previewTimer);
+        previewTimer = setTimeout(hideProjectPreview, 150);
+      }
+      projectPreview.addEventListener('pointerenter', () => clearTimeout(previewTimer));
+      projectPreview.addEventListener('pointerleave', leaveProjectPreview);
+      el('HistoryScroll').addEventListener('scroll', hideProjectPreview);
+      window.addEventListener('resize', hideProjectPreview);
+      window.addEventListener('blur', hideProjectPreview);
+      document.addEventListener('pointerdown', event => {
+        if (!projectPreview.contains(event.target)) hideProjectPreview();
+      });
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Escape') hideProjectPreview();
+      });
+
+      function showProjectPreview(row, project, count) {
+        if (!visible() || state.checking || mobile.matches || !row.matches(':hover') ||
+            !row.isConnected || row.closest('[inert]') || document.querySelector('dialog[open]')) return;
+        const rect = row.getBoundingClientRect();
+        previewRow = row;
+        row.setAttribute('data-preview', '');
+        const heading = node('div');
+        const action = fn => () => { hideProjectPreview(); fn(); };
+        const pin = railButton('', action(() => saveSidebar('projects/' + project.id, { pinned: !project.pinned })), 'wb-icon');
+        pin.setAttribute('aria-pressed', String(Boolean(project.pinned)));
+        pin.title = project.pinned ? '取消置顶' : '置顶项目';
+        pin.setAttribute('aria-label', pin.title);
+        pin.append(railIcon('pin'));
+        heading.append(railIcon('folder'), node('strong', project.name), pin);
+        const chats = node('div');
+        chats.append(railIcon('chat'), count + ' 次聊天');
+        const files = railButton('项目说明与文件', action(() => openLibrary('project', project.id, project.name)));
+        files.prepend(railIcon('files'));
+        const edit = railButton('编辑项目', action(() => editItem('project', project)));
+        edit.prepend(railIcon('settings'));
+        projectPreview.replaceChildren(heading, chats, node('hr'), files, node('hr'), edit);
+        projectPreview.hidden = false;
+        projectPreview.style.left = Math.min(rect.right + 4, innerWidth - projectPreview.offsetWidth - 8) + 'px';
+        projectPreview.style.top = Math.max(8, Math.min(rect.top, innerHeight - projectPreview.offsetHeight - 8)) + 'px';
+        projectPreview.style.transformOrigin = 'left ' + (rect.top - projectPreview.offsetTop + rect.height / 2) + 'px';
+      }
+
+      function setProjectsOpen(open) {
+        hideProjectPreview();
+        el('ProjectsToggle').setAttribute('aria-expanded', String(open));
+        el('Projects').inert = !open;
+        if (!open && state?.archive) searchChats(false, false);
+      }
+
       function projectRow(project, items) {
         const group = node('div');
         const row = node('div', '', 'wb-rail-row wb-project-row');
@@ -7014,7 +7116,6 @@
         function setOpen(open) {
           if (items.length) toggle.setAttribute('aria-expanded', String(open));
           toggle.replaceChildren(railIcon(open && items.length ? 'open' : 'folder'), node('span', project.name));
-          if (!open && items.length) toggle.append(node('small', String(items.length)));
           tree.inert = !open;
           if (open && !children.childElementCount) children.append(...items.map(threadRow));
         }
@@ -7024,17 +7125,25 @@
           else state.folded.add(project.id);
           setOpen(!state.folded.has(project.id));
         });
-        toggle.title = items.length ? project.name + ' · ' + items.length + ' 个聊天' : '在“' + project.name + '”中新建聊天';
+        toggle.setAttribute('aria-description', items.length ? items.length + ' 次聊天' : '在此项目中新建聊天');
         toggle.dataset.id = project.id;
         setOpen(!state.folded.has(project.id));
-        row.append(toggle, railAction('在“' + project.name + '”中新建聊天', 'add', () => select('', true, project.id)),
+        row.addEventListener('pointerenter', event => {
+          if (event.pointerType !== 'mouse' || mobile.matches) return;
+          if (row === previewRow) return clearTimeout(previewTimer);
+          hideProjectPreview();
+          previewTimer = setTimeout(() => showProjectPreview(row, project, items.length), 400);
+        });
+        row.addEventListener('pointerleave', leaveProjectPreview);
+        row.append(toggle,
           railAction('项目选项 · ' + project.name, 'more', anchor => openMenu(anchor, [
             ['在项目中新建聊天', () => select('', true, project.id)],
             ['项目说明与文件', () => openLibrary('project',project.id,project.name)],
             [project.pinned ? '取消置顶' : '置顶项目', () => saveSidebar('projects/' + project.id, { pinned: !project.pinned })],
             ['重命名项目', () => editItem('project', project)],
             ['删除项目', () => confirmDeletion(null, null, project), 'danger']
-          ])));
+          ], 'project', project.name + ' · ' + items.length + ' 次聊天')),
+          railAction('在“' + project.name + '”中新建聊天', 'compose', () => select('', true, project.id)));
         group.append(row);
         if (items.length) group.append(tree);
         return group;
@@ -7084,6 +7193,7 @@
       }
 
       function renderHistory() {
+        hideProjectPreview();
         renderNavigation();
         const scroll = el('HistoryScroll');
         const active = document.activeElement;
@@ -7114,7 +7224,14 @@
           el('Processing').replaceChildren(...sections.processing.map(threadRow));
           el('Pinned').replaceChildren(...sections.pinnedProjects.map(folder), ...sections.pinned.map(threadRow));
           el('PinnedTitle').hidden = !el('Pinned').childElementCount;
-          el('UserProjects').replaceChildren(...sections.otherProjects.map(folder));
+          const projects = sections.otherProjects;
+          if (state.projectOrder === 'name') projects.sort((a,b) => a.name.localeCompare(b.name, 'zh-CN', { numeric:true }));
+          if (state.projectOrder === 'active') {
+            const last = new Map(projects.map(p => [p.id, sections.projects.get(p.id)
+              .reduce((time, t) => Math.max(time, Date.parse(t.updated_at) || 0), 0)]));
+            projects.sort((a,b) => last.get(b.id) - last.get(a.id));
+          }
+          el('UserProjects').replaceChildren(...projects.map(folder));
         }
         const archiveOpen = state.archive && !searching;
         el('ArchiveThreads').replaceChildren(...(archiveOpen ? state.matches.threads.map(threadRow) : []));
@@ -7235,6 +7352,7 @@
 
       function openMenu(anchor, items, kind = '', caption = '') {
         if (!state || state.checking) return;
+        hideProjectPreview();
         const menu = el('SidebarMenu');
         el('Logout').hidden = kind !== 'account';
         el('DeleteAction').hidden = kind !== 'current';
@@ -7248,12 +7366,13 @@
         anchor.setAttribute('aria-expanded', 'true');
         menu.addEventListener('close', () => anchor.removeAttribute('aria-expanded'), { once:true });
         const width = menu.offsetWidth, height = menu.offsetHeight;
-        const x = Math.max(8, Math.min(rect.left, innerWidth - width - 8));
+        const side = kind === 'project' && !mobile.matches && rect.right + 42 + width <= innerWidth;
+        const x = side ? anchor.parentElement.getBoundingClientRect().right + 4 : Math.max(8, Math.min(rect.left, innerWidth - width - 8));
         const above = rect.bottom + height + 12 > innerHeight && rect.top > innerHeight - rect.bottom;
-        const y = above ? rect.top - height - 4 : rect.bottom + 4;
+        const y = side ? anchor.parentElement.getBoundingClientRect().top : above ? rect.top - height - 4 : rect.bottom + 4;
         menu.style.left = x + 'px';
         menu.style.top = Math.max(8, Math.min(y, innerHeight - height - 8)) + 'px';
-        menu.style.transformOrigin = Math.min(width, rect.left + rect.width / 2 - x) + 'px ' + (above ? 'bottom' : 'top');
+        menu.style.transformOrigin = side ? 'left top' : Math.min(width, rect.left + rect.width / 2 - x) + 'px ' + (above ? 'bottom' : 'top');
       }
 
       function threadMenu(anchor, thread) {
@@ -7328,6 +7447,7 @@
           const result = await request(path, jsonRequest(path === 'projects' ? 'POST' : 'PATCH', data));
           if (state !== owner) return;
           const thread = result.thread;
+          if ((result.project && !result.project.pinned) || data.project_id) setProjectsOpen(true);
           if (thread) {
             if (thread.project_id) owner.folded.delete(thread.project_id);
             for (const row of [...owner.threads, ...owner.matches.threads]) {
@@ -9169,6 +9289,7 @@
       }
 
       function setSidebar(collapsed = appShell.classList.contains('wb-collapsed'), animate = false) {
+        hideProjectPreview();
         appShell.classList.toggle('wb-rail-motion', animate);
         appShell.classList.toggle('wb-collapsed', collapsed);
         sidebar.inert = collapsed && !mobile.matches && !view.hidden;
@@ -9492,6 +9613,24 @@
         if (quotaBox.open && !quotaBox.contains(event.target)) quotaBox.open = false;
       });
       el('Account').addEventListener('click', event => openMenu(event.currentTarget, [], 'account'));
+      el('ProjectsToggle').addEventListener('click', () => setProjectsOpen(el('Projects').inert));
+      el('ProjectOptions').addEventListener('click', event => {
+        const order = (key, label) => [label, () => {
+          state.projectOrder = key;
+          setProjectsOpen(true);
+          renderHistory();
+        }, state.projectOrder === key ? 'wb-current' : ''];
+        const fold = collapse => {
+          setProjectsOpen(true);
+          const selector = '.wb-project-row > button[aria-expanded="' + collapse + '"]';
+          for (const toggle of el('UserProjects').querySelectorAll(selector)) toggle.click();
+        };
+        openMenu(event.currentTarget, [
+          order('created', '按创建时间排序'), order('active', '按最近活动排序'), order('name', '按名称排序'),
+          ['展开所有项目', () => fold(false), 'wb-divider'], ['收起所有项目', () => fold(true)]
+        ], 'projects');
+        el('MenuItems').querySelector('.wb-current')?.setAttribute('aria-current', 'true');
+      });
       el('CreateProject').addEventListener('click', () => editItem('project'));
       el('CancelEdit').addEventListener('click', () => el('Edit').close());
       el('Edit').addEventListener('cancel', event => { if (state?.saving) event.preventDefault(); });

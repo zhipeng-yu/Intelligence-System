@@ -125,6 +125,79 @@ test('desktop controls, apps, outline and responsive navigation', async t => {
   assert.deepEqual(errors,[]);
 });
 
+test('project controls, hover details and the compact attachment menu', async t => {
+  const { sql, env, project } = await setup(t);
+  sql.prepare("INSERT INTO workbench_projects(id,user_id,name) VALUES(?,'u0','备课 2')").run(id());
+  sql.prepare("INSERT INTO workbench_projects(id,user_id,name) VALUES(?,'u0','备课 10')").run(id());
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:1099,height:888}});
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror', err => errors.push(err.message));
+  await serve(page,env,0);
+  const loc = selector => page.locator(selector);
+  const toggle = loc('#wbProjectsToggle'), options = loc('#wbProjectOptions');
+  const row = loc('#wbUserProjects .wb-project-row').filter({hasText:'阅读小组'});
+  const actions = row.locator('.wb-rail-action'), card = loc('#wbProjectPreview');
+  const choose = async text => {
+    await options.click();
+    await loc('#wbMenuItems').getByText(text,{exact:true}).click();
+  };
+  const names = () => loc('#wbUserProjects .wb-project-row span').allTextContents();
+  const opacity = target => target.evaluate(async el => {
+    await Promise.all(el.getAnimations().map(a => a.finished.catch(()=>{})));
+    return getComputedStyle(el).opacity;
+  });
+  await page.goto(origin);
+  await row.waitFor();
+  assert.equal(await opacity(options),'0');
+  await toggle.hover();
+  assert.equal(await opacity(options),'1');
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+  assert.equal(await loc('#wbProjects').evaluate(el => el.inert),true);
+  await toggle.press('Enter');
+  await loc('#wbCreateProject').click();
+  await loc('#wbCancelEdit').click();
+  assert.deepEqual(await names(),['备课 10','备课 2','阅读小组']);
+  await choose('按名称排序');
+  assert.deepEqual(await names(),['备课 2','备课 10','阅读小组']);
+  await choose('按最近活动排序');
+  assert.equal((await names())[0],'阅读小组');
+  await choose('收起所有项目');
+  assert.equal(await row.locator('button').first().getAttribute('aria-expanded'),'false');
+  assert.equal(await row.textContent(),'阅读小组');
+  assert.equal(await opacity(actions.first()),'0');
+  await row.hover();
+  await card.waitFor();
+  assert.equal(await opacity(actions.first()),'1');
+  assert.deepEqual(await actions.evaluateAll(els=>els.map(el=>el.ariaLabel)),['项目选项 · 阅读小组','在“阅读小组”中新建聊天']);
+  const box = await row.boundingBox(), preview = await card.boundingBox();
+  assert.equal(preview.x,box.x+box.width+4);
+  assert.equal(preview.y,box.y);
+  assert.match(await card.textContent(),/阅读小组1 次聊天/);
+  await card.getByText('编辑项目').hover();
+  assert.equal(await opacity(actions.first()),'1');
+  await card.getByText('编辑项目').click();
+  assert.equal(await loc('#wbEditName').inputValue(),'阅读小组');
+  await loc('#wbCancelEdit').click();
+  await choose('展开所有项目');
+  assert.equal(await row.locator('button').first().getAttribute('aria-expanded'),'true');
+  await row.hover();
+  await card.waitFor();
+  await page.keyboard.press('Escape');
+  assert.ok(await card.isHidden());
+  await actions.last().click();
+  assert.equal(await loc('#wbTitle').textContent(),'阅读小组 · 新聊天');
+  assert.equal(await loc('#wbUserProjects [data-draft] button').first().getAttribute('data-id'),project);
+  await loc('#wbAdd').click();
+  assert.deepEqual(await loc('#wbAttach > *').allTextContents(),['添加照片和文件','拍照或选择图片']);
+  await page.keyboard.press('Escape');
+  assert.equal(await loc('#wbAdd').getAttribute('aria-expanded'),'false');
+  assert.deepEqual(errors,[]);
+});
+
 for (const [width,height] of [[1440,900],[390,844]]) test('navigation at ' + width, {timeout:60000}, async t => {
   const { sql, env, first, second, pending, slow, seed } = await setup(t);
   const markArchived = sql.prepare(`UPDATE workbench_threads SET archived=1,
@@ -159,6 +232,18 @@ for (const [width,height] of [[1440,900],[390,844]]) test('navigation at ' + wid
   await page.goto(origin);
   await open();
   await loc('#wbProcessing .wb-thread').waitFor();
+  if (mobile) {
+    const tools = loc('#wbUserProjects .wb-project-row .wb-rail-action');
+    assert.equal(await tools.count(),2);
+    assert.equal(await tools.last().evaluate(el=>getComputedStyle(el).opacity),'1');
+    await loc('#wbProjectsToggle').tap();
+    assert.equal(await loc('#wbProjectsToggle').getAttribute('aria-expanded'),'false');
+    await loc('#wbProjectsToggle').tap();
+    await tools.first().tap();
+    await loc('#wbMenuItems').getByText('阅读小组 · 1 次聊天').waitFor();
+    assert.ok(await loc('#wbProjectPreview').isHidden());
+    await page.keyboard.press('Escape');
+  }
   assert.equal(await loc('#wbDrawerButton').getAttribute('data-count'),'1');
   assert.equal(await loc('#wbProcessing .wb-thread').count(),1);
   assert.equal(await loc('#wbProcessing .wb-thread').textContent(),'处理中的旧聊天');
