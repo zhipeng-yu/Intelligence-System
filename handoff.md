@@ -1,6 +1,6 @@
 # 乐读内部资料库运维交接
 
-2026-12-29 [正式站](https://ledu-school-archive.pages.dev/) Pages `1415a96a`，网页及 Functions `1ffc9dd`，处理器 [`52575c8`](artifacts/workbench-host/network-52575c8.md)，D1 至 `0037`（34 项）。[历次验收](artifacts/workbench-host/report.md)
+2026-12-29 [正式站](https://ledu-school-archive.pages.dev/) Pages `1415a96a`，网页及 Functions `1ffc9dd`，处理器 `32054e8`，D1 至 `0037`（34 项）。[历次验收](artifacts/workbench-host/report.md)
 
 [性能与上线验收](artifacts/workbench-host/performance-604bb33.md) · [原生能力验收](artifacts/workbench-host/native-audit-20261225.md)
 
@@ -11,11 +11,12 @@
 遵守[硬性规则](AGENTS.md)。需 Windows 登录会话、Conda base、pywin32、PyMuPDF、Pillow、defusedxml 及已登录的官方 Codex。成品存 R2。勿在桌面续写工作台线程或记录凭据、手机号。
 
 ```powershell
-Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\52575c8"
+Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\32054e8"
 .\automation\start-workbench.ps1 -Status
 ```
 
-- 无参数启动，`-Install` 登录自启，均用 `NativeCurrentLogin`，可显式加 `-NativeCurrentLogin`，异常不回退。`-Stop` 停机。升级 Codex 先验空线程、固定回包、Work 指引和交付上下文。
+- 默认启动和 `-Install` 自启均用 `NativeCurrentLogin`，可显式加 `-NativeCurrentLogin`，异常不回退。`-Stop` 停机。升级 Codex 先验空线程、固定回包及文件交付。
+- `turn/start.additionalContext={}` 清空应用附加指令。省略该字段会沿用旧值。旧线程及其分支仍可能携带历史指令。教师自填项目说明随原文传入。
 - 心跳 5 秒，失联 20 秒停收。租约 90 秒，每 20 秒续租，75 秒未确认即停。静默 60 秒探测，再等 60 秒无响应即中断。追问占一席。卸载线程后 App Server 空闲复用 180 秒。
 - 追加用 `turn/steer`，停止用 `turn/interrupt`。回执不明查原聊天，勿重派。停止与原生中断匹配才续用原线程。分支按官方轮次定位。按账号、聊天分工作目录，每轮更新 `in`，停止及冷恢复可读 `in/000000.txt`。
 - `activity` 记录公开事件、命令及输出，凭据脱敏，不传内部推理。浏览器快照用 `browser-preview.png`。模型与强度取自 `status.catalog`，失效须重选。
