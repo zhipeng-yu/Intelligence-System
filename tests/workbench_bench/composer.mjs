@@ -155,6 +155,19 @@ try {
     const errors = [];
     page.on('pageerror', e=>errors.push(e.message));
     page.setDefaultTimeout(12000);
+    // Supply a silent stream without accessing a physical microphone.
+    await page.addInitScript(() => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        const context = new AudioContext();
+        const stream = context.createMediaStreamDestination();
+        const source = context.createConstantSource();
+        source.offset.value = 0;
+        source.connect(stream);
+        source.start();
+        window.testAudio = { context, stream:stream.stream };
+        return stream.stream;
+      };
+    });
     await page.goto(url);
     const input = page.locator('#wbInput');
     const send = page.locator('#wbSend');
@@ -164,6 +177,27 @@ try {
     };
     await input.waitFor();
     await page.locator('#wbModelLabel').filter({hasText:'GPT-6.2 Sol'}).waitFor();
+    if (width === 1440 || width === 390) {
+      const record = page.locator('#wbRecord');
+      await record.click();
+      await page.locator('#wbRecordTime').filter({hasText:'录音中'}).waitFor();
+      await page.keyboard.press('Escape');
+      assert.equal(await page.evaluate(() => window.testAudio.stream.active),false);
+      await page.evaluate(() => window.testAudio.context.close());
+      assert.equal(await page.locator('#wbDrafts .wb-file').count(),0);
+      await record.click();
+      await page.locator('#wbRecordTime').filter({hasText:'0:01'}).waitFor();
+      assert.ok(await send.isHidden());
+      await page.locator('#wbSaveRecording').click();
+      await page.locator('#wbDrafts .wb-file-name').filter({hasText:/录音-.*\.webm/}).waitFor();
+      assert.equal(await page.evaluate(() => window.testAudio.stream.active),false);
+      await page.evaluate(() => window.testAudio.context.close());
+      await page.locator('#wbDrafts .wb-file-info').click();
+      await page.locator('#wbViewer audio').waitFor();
+      await page.locator('#wbViewer').getByRole('button',{name:'关闭',exact:true}).click();
+      await page.locator('#wbDrafts .wb-remove').click();
+      assert.ok(await send.isDisabled());
+    }
     const large = '全文'.repeat(10001)+'🙂';
     await input.fill(large);
     assert.equal(await input.inputValue(),large);

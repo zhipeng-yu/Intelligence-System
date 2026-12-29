@@ -71,6 +71,60 @@ async function serve(page, env, user, beforeReply) {
   });
 }
 
+test('desktop controls, apps, outline and responsive navigation', async t => {
+  const { env, first, second } = await setup(t);
+  const browser = await chromium.launch({channel:'chrome',headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:923,height:1032}});
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.setDefaultTimeout(5000);
+  await serve(page,env,0);
+  const loc = selector => page.locator(selector);
+  const menu = name => loc('#wbSidebarMenu').getByRole('button',{name,exact:true});
+  const select = item => loc('#wbHistory .wb-thread[data-id="'+item.chat+'"]').first().click();
+  await page.goto(origin);
+  await loc('#wbAccount').waitFor();
+  assert.ok(await loc('#wbBack').isDisabled());
+  assert.equal((await loc('.sidebar').boundingBox()).width,264);
+  await loc('#wbHelpMenu').click();
+  await loc('#wbHelp').waitFor();
+  await page.keyboard.press('Escape');
+  await loc('#wbApps').click();
+  await menu('学校资料').click();
+  await loc('#moduleNotice').filter({hasText:'正在开发'}).waitFor();
+  assert.ok(await loc('#workbenchView').isVisible());
+  await loc('#wbFileMenu').click();
+  await menu('新建项目').click();
+  await loc('#wbCancelEdit').click();
+  await loc('#wbRailSize').press('ArrowRight');
+  assert.equal((await loc('.sidebar').boundingBox()).width,276);
+  await loc('#wbRailSize').press('Enter');
+  await loc('#wbRecentToggle').click();
+  await select(first);
+  await loc('#wbOutline').click();
+  await loc('#wbMenuItems button').last().click();
+  await select(second);
+  await loc('#wbTitle').filter({hasText:'对照聊天'}).waitFor();
+  await loc('#wbBack').click();
+  await loc('#wbTitle').filter({hasText:'长对话'}).waitFor();
+  await loc('#wbForward').click();
+  await loc('#wbTitle').filter({hasText:'对照聊天'}).waitFor();
+  await loc('#wbEditMenu').click();
+  await menu('搜索聊天').click();
+  await loc('#wbSearch').press('Escape');
+  await loc('#wbViewMenu').click();
+  await menu('深色').click();
+  await loc('body[data-wb-dark]').waitFor();
+  await page.setViewportSize({width:320,height:650});
+  assert.ok(await loc('#wbDesktopBar').isHidden());
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+  await loc('#wbDrawerButton').click();
+  await loc('#wbApps').click();
+  assert.ok(await menu('辅助批改').isVisible());
+  assert.deepEqual(errors,[]);
+});
+
 for (const [width,height] of [[1440,900],[390,844]]) test('navigation at ' + width, {timeout:60000}, async t => {
   const { sql, env, first, second, pending, slow, seed } = await setup(t);
   const markArchived = sql.prepare(`UPDATE workbench_threads SET archived=1,

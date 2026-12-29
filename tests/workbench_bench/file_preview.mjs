@@ -373,8 +373,12 @@ try {
       await view.getByText('new-version').waitFor();
       await button(view,'关闭').click();
       await button(library,'批量加入草稿').click();
-      await page.locator('#wbDrafts .wb-file').nth(2).waitFor();
-      await page.locator('#wbDrafts .wb-remove').last().click();
+      // The old version is already in the draft. Add only the other selected version.
+      await page.locator('#wbDrafts .wb-file').nth(1).waitFor();
+      assert.equal(await page.locator('#wbDrafts .wb-file').count(),2);
+      await button(page.locator('#wbDrafts'),'预览 list.txt').last().click();
+      await view.getByText('new-version').waitFor();
+      await button(view,'关闭').click();
       await page.locator('#wbDrafts .wb-remove').last().click();
       await open('list.txt');
       await view.getByText('new-version').waitFor();

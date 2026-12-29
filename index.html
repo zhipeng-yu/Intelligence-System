@@ -516,8 +516,13 @@
     }
     /* AI 工作台 uses the existing navigation rail for conversation history. */
     .workbench-active, dialog[id^="wb"] {
-      --wb-surface: #fff; --wb-rail: #f9f9f9; --wb-ink: #202123; --wb-muted: #676767;
-      --wb-soft: #f4f4f4; --wb-hover: #ebebeb; --wb-line: #e5e5e5; --wb-pop: #fff;
+      --wb-surface: #fff; --wb-rail: #f6f9fc; --wb-ink: #1a1c1f; --wb-muted: #73777b;
+      --wb-soft: #f3f3f3; --wb-hover: #e9ecef; --wb-line: #e5e7e9; --wb-pop: #fff;
+      --wb-nav: #43474c; --wb-secondary: #8b9095; --wb-edge: #d9dfe4;
+      --ease: cubic-bezier(.19,1,.22,1); --wb-snap: cubic-bezier(.23,1,.32,1);
+      --wb-menu-shadow: 0 0 0 1px #00000005,0 2px 6px #00000006,0 8px 24px #00000012;
+      --wb-font: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+      font: 14px/1.5 var(--wb-font);
       --ink: var(--wb-ink); --ink-soft: var(--wb-muted); --line: var(--wb-line);
       --paper: var(--wb-soft); --white: var(--wb-surface); --paper-deep: var(--wb-hover);
       color: var(--wb-ink);
@@ -526,34 +531,48 @@
       color-scheme: dark;
       --wb-surface: #212121; --wb-rail: #181818; --wb-ink: #ececec; --wb-muted: #b4b4b4;
       --wb-soft: #303030; --wb-hover: #3b3b3b; --wb-line: #454545; --wb-pop: #2f2f2f;
+      --wb-nav: #dbdde0; --wb-secondary: #a4a5aa; --wb-edge: #383a3e;
+      --wb-menu-shadow: 0 1px 3px #0002,0 10px 32px #0003;
       --red-dark: #ffafa7; --tint: #432926; --yellow: #82bfff;
     }
-    #appShell.workbench-active { min-height: 0; height: var(--wb-height,100dvh); grid-template-rows: minmax(0,1fr); background: var(--wb-surface); }
+    #appShell.workbench-active { min-height: 0; height: var(--wb-height,100dvh); grid-template-rows: minmax(0,1fr); background: var(--wb-rail); }
+    #wbDesktopBar, .workbench-active .side-nav, #wbDrawer #wbRailSize { display: none; }
+    #wbDesktopBar { grid-column: 1 / -1; align-items: center; padding: 0 5px; gap: 4px; color: var(--wb-secondary); }
+    #wbDesktopBar button { height: 30px; padding: 0 12px; border: none; border-radius: 7px; background: transparent; font-size: 14px; }
+    #wbDesktopBar button:has(svg) { width: 34px; padding: 0; align-items: center; }
+    #wbDesktopBar svg { width: 16px; height: 16px; display: block; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linecap: round; }
+    #wbDesktopBar button:not(:disabled):hover, #wbDesktopBar button[aria-expanded=true], .wb-header button[aria-expanded=true] { color: var(--wb-ink); background: var(--wb-hover); }
+    #wbDesktopBar button:disabled { opacity: .35; cursor: default; }
+    #wbDesktopBar button:focus-visible { outline-offset: -2px; }
+    #wbDesktopBar #wbFileMenu { margin-left: 1px; }
+    .wb-collapsed #wbCollapse { display: none; }
     .workbench-active main { padding: 0; max-width: none; min-height: 0; }
     .workbench-active :is(.topbar,.footer,.side-note,.side-label) { display: none; }
-    .workbench-active .sidebar { min-height: 0; height: auto; padding: 20px 14px 14px; background: #f3f3f5; overflow-y: auto; }
-    .workbench-active .brand { margin: 0 10px 22px; }
-    .workbench-active .side-nav { gap: 3px; }
-    .workbench-active .side-nav button { min-height: 42px; padding: 8px 12px; font-size: 14px; }
+    .workbench-active .sidebar { min-height: 0; height: auto; }
     :where(#workbenchView,.wb-history,#wbDrawer) svg { display: block; flex: none; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
     :where(#workbenchView,.wb-history,#wbDrawer) button { border: 0; border-radius: 9px; background: transparent; padding: 0; }
     :where(#workbenchView,.wb-history,#wbDrawer) button:hover:not(:disabled), .wb-icon:hover { color: var(--ink); background: var(--paper-deep); }
     :is(#workbenchView,.wb-history,#wbDrawer) :focus-visible { outline-width: 2px; outline-offset: 1px; }
     .wb-icon { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 9px; color: var(--ink-soft); }
-    .wb-history { display: contents; font-size: 14px; line-height: 1.55; color: var(--wb-ink, #202123); }
+    .wb-history { display: contents; font-size: 14px; line-height: 1.5; color: var(--wb-nav); }
     .wb-rail-top, .wb-shortcuts > button, #wbAccount, .wb-section-label, .wb-rail-row, .wb-rail-row > button:first-child { display: flex; align-items: center; min-width: 0; }
-    .wb-rail-top { height: 52px; padding: 0 8px 0 10px; margin-bottom: 6px; gap: 4px; }
+    .wb-rail-top { height: 50px; padding: 0 8px 0 2px; margin-bottom: 8px; gap: 4px; }
+    #wbWorkspace { display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; margin-right: auto; height: 34px; }
+    #wbWorkspace svg { width: 14px; color: var(--wb-muted); }
+    #wbWorkspace strong { color: var(--wb-nav); }
+    #wbHistory .wb-rail-top .wb-icon { color: var(--wb-secondary); }
     .wb-rail-top strong { font-size: 20px; letter-spacing: -.03em; margin-right: auto; }
     .wb-history .wb-icon { width: 32px; height: 32px; color: var(--wb-muted, #676767); }
     .wb-history svg { width: 17px; height: 17px; stroke-width: 1.55; }
-    .wb-shortcuts { display: grid; grid-template-columns: minmax(0,1fr); margin-right: 8px; }
-    .wb-shortcuts > button, .wb-rail-row > button:first-child { min-height: 36px; gap: 9px; padding: 4px 10px; text-align: left; }
+    .wb-shortcuts { display: grid; grid-template-columns: minmax(0,1fr); padding-bottom: 4px; border-bottom: 1px solid var(--wb-line); }
+    .wb-shortcuts > button { border-radius: 11px; }
+    .wb-shortcuts > button, .wb-rail-row > button:first-child { min-height: 34px; gap: 9px; padding: 4px 10px; text-align: left; }
     .wb-history #wbNew { font-weight: 500; }
     #wbHistory .wb-unread { color: var(--wb-ink); font-weight: 500; }
     #wbHistory .wb-unread::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%; background: #3693ec; }
-    #wbSearchButton kbd { margin-left: auto; color: var(--wb-muted, #676767); font: inherit; font-size: 12px; }
-    .wb-history-scroll { overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px 2px; margin: 0 -4px 0 -2px; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--wb-line, #dadee3) transparent; }
-    .wb-section-label { justify-content: space-between; margin: 12px 0 2px; padding-left: 10px; min-height: 32px; }
+    .wb-history-scroll { overflow-y: auto; overscroll-behavior: contain; padding: 0 0 8px 2px; margin: 0 -6px 0 -2px; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: transparent transparent; }
+    .wb-history-scroll:hover { scrollbar-color: var(--wb-edge) transparent; }
+    .wb-section-label { justify-content: space-between; margin: 8px 0 0; padding-left: 10px; min-height: 30px; }
     .wb-section-label, .wb-section-label h3 { font-size: 13px; font-weight: 500; color: var(--wb-muted, #676767); }
     #wbRecentHeader { padding-left: 0; }
     #wbRecentTitle { flex: 1; }
@@ -574,7 +593,11 @@
     .wb-thread span small { display: block; overflow: hidden; text-overflow: ellipsis; }
     .wb-project-tree { display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: 1fr; transition: grid-template-rows 200ms var(--ease), opacity 140ms; }
     .wb-project-tree[inert] { grid-template-rows: 0fr; opacity: 0; }
-    .wb-project-items { min-height: 0; overflow: clip; overflow-clip-margin: 3px; margin-left: 17px; padding-left: 5px; border-left: 1px solid var(--wb-line, #e5e5e5); }
+    .wb-project-items { min-height: 0; overflow: clip; overflow-clip-margin: 2px; }
+    .wb-project-items .wb-rail-row > button:first-child { padding-left: 35px; }
+    .wb-rail-row:has([aria-current]) { border-radius: 12px; }
+    .wb-rail-row .wb-thread[data-processing]::after { width: 9px; height: 9px; border-color: color-mix(in srgb,currentColor 8%,transparent); border-right-color: var(--wb-secondary); }
+    #wbHistoryScroll .wb-project-row .wb-icon { color: var(--wb-secondary); }
     .wb-history .wb-rail-action { width: 30px; height: 30px; margin-right: 2px; }
     .wb-history .wb-rail-action svg { width: 16px; height: 16px; }
     @media (min-width:851px) and (hover:hover) and (pointer:fine) {
@@ -594,9 +617,9 @@
       border-radius: 10px; font-size: 10px; line-height: 15px; background: var(--wb-ink, #202123); color: var(--wb-surface, #fff);
     }
     .wb-footer { position: relative; display: grid; grid-template-columns: minmax(0,1fr) 40px 38px; align-items: center; margin: 4px 6px 0 0; }
-    #wbAccount { grid-area: 1 / 1 / 2 / -1; padding: 8px 10px; gap: 8px; min-height: 40px; }
+    #wbAccount { grid-area: 1 / 1 / 2 / -1; padding: 5px 10px; gap: 8px; min-height: 38px; }
     #wbName { margin-right: 42px; }
-    #wbAvatar { display: grid; place-items: center; flex: none; width: 21px; height: 21px; border-radius: 50%; background: #23875f; color: white; font: 600 11px/1 var(--body); }
+    #wbAvatar { display: grid; place-items: center; flex: none; width: 21px; height: 21px; border-radius: 50%; background: #21bc79; color: white; font: 550 10px/1 var(--wb-font); }
     #wbAccount svg { margin-left: auto; color: #7a8189; }
     #wbQuota { grid-area: 1 / 2; position: relative; margin: 0; font-variant-numeric: tabular-nums; }
     #wbQuota summary { display: flex; align-items: center; min-height: 0; color: inherit; list-style: none; }
@@ -640,8 +663,8 @@
     #wbDrawer:not([open]) { pointer-events: none; }
     @starting-style { #wbDrawer[open] { transform: translateX(-100%); } }
     #wbCloseDrawer { position: absolute; right: 10px; top: calc(max(8px,env(safe-area-inset-top)) + 4px); width: 44px; height: 44px; color: var(--wb-muted, #676767); }
-    #wbDrawer #wbCollapse, #wbDrawer kbd { display: none; }
     #wbDrawer .wb-rail-top { padding-right: 43px; }
+    #wbDrawer .wb-rail-top .wb-icon { width: 40px; height: 44px; }
     #wbDrawer .wb-rail-row button, #wbDrawer .wb-shortcuts button, #wbDrawer #wbSearch, #wbDrawer #wbRecentToggle { min-height: 44px; }
     #wbDrawer #wbSearch { font-size: 16px; }
     #wbDrawer .wb-rail-action { width: 40px; }
@@ -657,38 +680,60 @@
     #wbEdit { width: min(400px,calc(100% - 32px)); }
     #wbEdit h2 { font-size: 19px; margin-bottom: 14px; }
     #wbEdit .wb-delete-actions { margin-top: 18px; }
-    .wb-header, .wb-tools, .wb-file, .wb-delete-actions { display: flex; align-items: center; gap: 8px; }
-    .wb-header { padding: 8px 16px; min-height: 50px; }
+    .wb-header, .wb-file, .wb-delete-actions { display: flex; align-items: center; gap: 8px; }
+    .wb-header { padding: 0 8px 0 16px; min-height: 50px; gap: 2px; border-bottom: 1px solid var(--wb-line); }
+    .wb-header .wb-icon { width: 34px; height: 34px; color: var(--wb-ink); }
+    .wb-header svg { width: 16px; height: 16px; stroke-width: 1.55; }
+    .wb-header .wb-title { margin-right: auto; }
+    .wb-header #wbDemo { margin-inline: 4px; }
+    #workbenchView:not([data-empty]) .wb-header #wbProjectSwitch { order: 1; max-width: 34px; padding: 8px; gap: 0; }
+    #workbenchView:not([data-empty]) #wbProjectSwitch span { display: none; }
+    #wbThreadFiles, #wbOutline, #wbMobileNew { order: 2; }
+    #wbOutline { flex: none; }
+    #wbTitle::after { transition: transform 150ms var(--ease); }
+    #wbTitle[aria-expanded=true]::after { transform: rotate(225deg); }
     .wb-title { min-width: 0; line-height: 1; font-size: 14px; }
     #workbenchView #wbTitle { position: relative; display: block; max-width: 100%; font-size: 14px; line-height: 1.55; font-weight: 600; padding: 5px 26px 5px 7px; }
     #wbTitle::after { content: ""; position: absolute; right: 10px; top: calc(50% - 4px); border-right: 1px solid; border-bottom: 1px solid; width: 5px; height: 5px; transform: rotate(45deg); }
     #wbTitle[data-archived]::before { content: "已归档 · "; font-weight: 400; color: var(--wb-muted); }
-    #wbMobileNew, #wbUpdates { margin-left: auto; }
     #workbenchView #wbProjectSwitch, #workbenchView #wbUpdates {
       display: flex; align-items: center; gap: 6px; padding: 6px 8px; font-size: 13px; color: var(--wb-muted); max-width: 28%;
     }
     #wbProjectSwitch span, #wbUpdates span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #workbenchView #wbUpdates { background: var(--wb-soft); color: var(--wb-ink); }
     #wbUpdates b { font-weight: 600; }
-    #wbUpdates:not([hidden]) ~ #wbMobileNew { margin-left: 0; }
     #wbSidebarMenu .wb-current { background: var(--wb-soft); font-weight: 600; }
-    #wbSidebarMenu { max-height: 75dvh; }
+    #wbSidebarMenu { max-height: 75dvh; box-shadow: var(--wb-menu-shadow); }
+    #wbSidebarMenu[data-kind=outline] { width: min(318px,calc(100vw - 20px)); }
+    #wbMenuItems > small { display: block; padding: 6px 10px; font-size: 12px; color: var(--wb-muted); border-bottom: 1px solid var(--wb-line); }
+    #wbSidebarMenu[data-kind=outline] button { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+    #wbSidebarMenu .wb-current::after { content: '✓'; float: right; font-size: 12px; }
+    #wbSidebarMenu:not([open]) { pointer-events: none; }
+    #wbSidebarMenu #wbDeleteAction:not([hidden]) { border-top: 1px solid var(--wb-line); padding-top: 4px; margin-top: 4px; }
+    #wbHelp { width: min(430px,92vw); font-size: 14px; line-height: 1.6; }
+    #wbHelp h3 { font: 600 14px/1.6 var(--wb-font); margin: 0 0 8px; }
+    #wbHelp section { padding: 18px 22px; }
+    #wbHelp p { color: var(--wb-nav); }
+    #wbHelp p:last-child { margin-bottom: 0; }
+    #wbHelp dl { display: grid; grid-template-columns: 1fr auto; row-gap: 7px; }
+    #wbHelp dd { text-align: right; margin: 0; }
+    #wbHelp kbd { font: 12px var(--wb-font); padding: 2px 6px; background: var(--wb-soft); border: 1px solid var(--wb-line); border-radius: 5px; }
     @media (max-width: 680px) {
       #wbProjectSwitch span, #wbUpdates span { display: none; }
       #workbenchView #wbUpdates, #workbenchView #wbProjectSwitch { flex: none; padding: 6px; }
     }
     .wb-checking :is(#wbSidebarMenu,#wbEdit,#wbProjectSwitch,#wbUpdates) { visibility: hidden; }
     @media (min-width: 851px) {
-      #appShell.workbench-active { grid-template-columns: 264px minmax(0,1fr); }
-      .workbench-active main { border-left: 1px solid color-mix(in srgb,var(--wb-line) 60%,transparent); background: var(--wb-surface); }
-      .workbench-active .sidebar { display: grid; width: 264px; grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto auto minmax(0,1fr) auto; padding: 0 9px 6px 8px; background: var(--wb-rail); border: 0; overflow: hidden; }
+      #appShell.workbench-active { --wb-rail-width: 264px; grid-template-columns: var(--wb-rail-width) minmax(0,1fr); grid-template-rows: 40px minmax(0,1fr); }
+      .workbench-active #wbDesktopBar { display: flex; }
+      .workbench-active main { position: relative; border-radius: 14px 0 0; box-shadow: 0 0 0 1px var(--wb-edge); overflow: clip; background: var(--wb-surface); }
+      .workbench-active .sidebar { position: relative; display: grid; width: var(--wb-rail-width); grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto minmax(0,1fr) auto; padding: 0 10px 6px 9px; background: var(--wb-rail); border: 0; overflow: hidden; }
+      #wbRailSize { position: absolute; inset: 0 0 0 auto; width: 6px; cursor: col-resize; touch-action: none; outline-offset: -2px; }
+      #wbRailSize::after { content: ''; position: absolute; inset: 0 0 0 auto; width: 2px; background: var(--wb-secondary); opacity: 0; transition: opacity 150ms; }
+      #wbRailSize:hover::after, .wb-sizing #wbRailSize::after { opacity: .55; }
+      .wb-sizing { cursor: col-resize; user-select: none; }
       .workbench-active .sidebar:has(#wbQuota[open]) { overflow: visible; z-index: 5; }
       .workbench-active .sidebar > .brand { display: none; }
-      .workbench-active .side-nav { grid-row: 3; gap: 0; margin-right: 8px; }
-      .workbench-active .side-nav button { min-height: 34px; padding: 4px 10px; color: var(--wb-ink, #41464c); gap: 9px; border: none; }
-      .workbench-active .side-nav .nav-icon { width: 17px; height: 17px; stroke-width: 1.5; }
-      .workbench-active .side-nav button.active { background: transparent; box-shadow: none; font-weight: 500; }
-      .workbench-active .side-nav button:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
       #appShell.workbench-active.wb-collapsed { grid-template-columns: 0px minmax(0,1fr); }
       .workbench-active.wb-collapsed .sidebar { transform: translateX(-100%); visibility: hidden; }
       .workbench-active.wb-collapsed #wbExpand { display: inline-grid; }
@@ -701,32 +746,34 @@
     .wb-checking :is(#wbHistory,#wbTitle,#wbDeleteThread,#wbStream,#wbForm,#wbLatest,#wbNotice,#wbQuotaNotice,#wbConfirm,#imagePreviewDialog) { visibility: hidden; }
     .wb-stream { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; scroll-padding: 20px; }
     #workbenchView #wbLatest {
-      position: absolute; bottom: calc(100% + 10px); left: 50%; translate: -50% 0;
-      border-radius: 50%; background: var(--white); border: 1px solid #dedfe3; color: var(--ink);
-      box-shadow: 0 2px 8px #19203312; animation: appear 180ms var(--ease);
+      position: absolute; bottom: calc(100% + 17px); left: 50%; translate: -50% 0;
+      width: 34px; height: 34px; border-radius: 50%; background: var(--wb-pop);
+      border: 1px solid var(--wb-line); color: var(--wb-ink); box-shadow: 0 2px 5px #0001;
+      animation: appear 180ms var(--ease);
     }
     #workbenchView #wbLatest:hover { background: var(--paper); }
-    .wb-column { width: min(100% - 56px,808px); margin-inline: auto; }
+    .wb-column { width: min(100% - 58px,768px); margin-inline: auto; }
+    .wb-stream { scrollbar-width: thin; scrollbar-color: var(--wb-edge) transparent; }
+    .wb-stream:focus-visible { outline-offset: -2px; }
     #wbOutgoing { padding: 18px 0; display: grid; gap: 8px; justify-items: end; }
     #wbOutgoing small { color: var(--wb-muted); }
     #wbDraftNote { font-size: 13px; margin: 0 10px 6px; color: var(--wb-muted); }
     #wbDraftNote button { margin-left: 8px; text-decoration: underline; text-underline-offset: 3px; }
     .wb-checking #wbDraftNote { visibility: hidden; }
-    #wbTranscript { padding: 28px 0 10px; display: grid; grid-template-columns: minmax(0,1fr); gap: 28px; font-size: 15px; color: #202327; }
+    #wbTranscript { padding: 18px 0 16px; display: grid; grid-template-columns: minmax(0,1fr); gap: 26px; font-size: 15px; }
     #wbTranscript:empty { display: none; }
     #wbEarlier { display: block; margin: 18px auto 0; color: var(--wb-muted, #676767); padding: 7px 14px; font-size: 13px; }
     #wbReading { margin: 28px auto; text-align: center; font-size: 14px; color: var(--wb-muted, #676767); animation: appear 160ms ease 240ms backwards; }
     .wb-entry { min-width: 0; overflow-wrap: anywhere; line-height: 25px; }
     #workbenchView { --wb-accent: var(--wb-ink); --wb-alert: #a44120; }
     [data-wb-dark] #workbenchView { --wb-alert: #ffb594; }
-    #wbThreadFiles { margin-left: auto; color: var(--wb-muted); }
-    #wbThreadFiles:not([hidden]) ~ :is(#wbUpdates,#wbMobileNew) { margin-left: 0; }
     .wb-user { position: relative; justify-self: end; max-width: 70%; display: flex; flex-direction: column; align-items: end; gap: 9px; }
-    .wb-text { display: block; max-width: 100%; margin: 0; padding: 11px 17px; white-space: pre-wrap; overflow-wrap: anywhere;
-      background: var(--wb-soft); color: var(--wb-ink); border-radius: 23px; }
+    .wb-text { display: block; max-width: 100%; margin: 0; padding: 12px 16px; white-space: pre-wrap; overflow-wrap: anywhere;
+      background: var(--wb-soft); color: var(--wb-ink); border-radius: 24px; }
     .wb-quoted { display: block; margin: 0 0 4px; color: var(--wb-muted); }
     #wbTranscript time { font-size: 12px; font-weight: 400; color: var(--wb-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .wb-user:has(.wb-user-actions:not([hidden])) { margin-bottom: 18px; }
+    .wb-user:has(.wb-user-actions:not([hidden])) { margin-bottom: 12px; }
+    .wb-user-actions, .wb-reply-actions { transition: opacity 150ms; }
     .wb-user-actions { position: absolute; top: 100%; right: 0; display: flex; align-items: center; gap: 3px; padding-top: 2px; color: var(--wb-muted); }
     .wb-user-actions .wb-icon, .wb-signals .wb-icon { width: 30px; height: 30px; color: inherit; }
     .wb-image-strip { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; max-width: 100%; }
@@ -747,7 +794,8 @@
     .wb-user .wb-file + .wb-file { margin-top: 0; }
     .wb-user .wb-file:not(.wb-image-tile) { width: min(360px,100%); }
     @media (hover:hover) and (pointer:fine) {
-      .wb-user:not(:hover,:focus-within) .wb-user-actions .wb-icon,
+      .wb-user:not(:hover,:focus-within) .wb-user-actions,
+      .wb-entry:not(:hover,:focus-within) .wb-reply-actions:not(:has(.wb-reply-more:not([hidden]),[role=status]:not(:empty))),
       .wb-image-strip .wb-image-tile:not(:hover,:focus-within) .wb-icon,
       .wb-signals:not(:hover,:focus-within) .wb-icon { opacity: 0; }
     }
@@ -875,7 +923,7 @@
       cursor: pointer; list-style: none; line-height: 1.5; padding: 4px 0; }
     .wb-execution summary::-webkit-details-marker { display: none; }
     .wb-execution summary:hover { color: var(--wb-ink); }
-    .wb-execution summary::after { content: ''; width: 6px; height: 6px; flex: none; margin: 0 3px 1px 0;
+    .wb-execution summary::after { content: ''; transition: transform 150ms var(--ease); width: 6px; height: 6px; flex: none; margin: 0 3px 1px 0;
       border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
     .wb-execution details[open] > summary::after { transform: rotate(45deg); margin-bottom: 4px; }
     .wb-execution summary:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 2px; border-radius: 5px; }
@@ -888,7 +936,7 @@
     [data-kind=imageView] .wb-event-icon { border-radius: 4px; }
     [data-kind=imageView] .wb-event-icon::after { transform: rotate(135deg); top: 6px; left: 3px; width: 6px; height: 6px; }
     .wb-step [data-state=failed], .wb-signals [data-outcome=missed] small { color: var(--wb-alert); }
-    .wb-event-group[data-status=running] > summary { color: var(--wb-accent); }
+    .wb-event-group[data-status=running] > summary { color: var(--wb-muted); }
     .wb-log { display: grid; grid-template-columns: minmax(0,1fr); gap: 3px; margin: 1px 0 9px 7px;
       border-inline-start: 1px solid var(--wb-line); padding-inline-start: 17px; }
     .wb-step { min-width: 0; margin-top: 0; line-height: 1.6; font-size: 13px; }
@@ -928,19 +976,32 @@
     .wb-signals p.wb-stop-receipt { display: block; grid-column: 1 / -1; justify-self: start; margin: 0; }
     .wb-meter { display: block; margin-block: 8px 0; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--wb-muted); }
     .wb-meter:empty { display:none; }
-    #workbenchView #wbInterrupt { display: flex; flex: none; align-items: center; gap: 6px; height: 36px; padding: 0 10px;
-      border-radius: 10px; color: var(--wb-ink); background: var(--wb-soft); font-size: 13px; }
+    #workbenchView #wbInterrupt { display: grid; place-items: center; flex: none; width: 32px; height: 32px;
+      border-radius: 50%; color: var(--wb-surface); background: var(--wb-accent); }
+    #workbenchView #wbInterrupt[aria-busy=true]::before { border: 2px solid; border-top-color: transparent; background: none; border-radius: 50%; animation: spin 750ms linear infinite; }
+    #wbForm:has(#wbInterrupt:not([hidden])) #wbSend:disabled { display:none; }
+    #wbForm #wbAccess { display: flex; align-items: center; gap: 5px; height: 32px; padding: 0 7px; color: #dc5707; font-size: 13px; white-space: nowrap; }
+    #wbAccess svg { width: 17px; height: 17px; }
+    [data-wb-dark] #wbForm #wbAccess { color: #ffa05c; }
+    #workbenchView { container: chat / inline-size; }
+    @container chat (max-width: 540px) {
+      #wbForm #wbAccess { font-size: 0; gap: 0; justify-content: center; }
+    }
+    @container chat (max-width: 365px) {
+      #wbForm #wbAccess { display: none; }
+      #workbenchView .wb-header #wbProjectSwitch { display: none; }
+      .wb-header #wbDemo { padding: 2px; font-size: 10px; }
+    }
     #wbInterrupt::before { content: ''; width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
     #workbenchView #wbInterrupt:disabled { opacity:.6; }
     #wbForm:has(#wbInterrupt:not([hidden])) #wbOptions { display:none; }
-    #wbRunningModel { margin-inline: auto 5px; color: var(--wb-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    #wbRunningModel { margin-inline: auto 6px; min-width: 0; text-align: right; color: var(--wb-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
     .wb-wait { justify-self: start; display: flex; gap: 9px; align-items: center; color: var(--wb-muted); font-size: 14px; }
     .wb-question { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--wb-line,#e5e5e5); border-radius: 16px; color:var(--wb-ink,#202123); background:var(--wb-surface,#fff); overflow-wrap: anywhere; }
     .wb-question label { display: grid; gap: 8px; min-width: 0; font-weight: 500; }
     .wb-context-line { display:flex; align-items:center; gap:8px; justify-content:space-between; flex-wrap:wrap; color:var(--wb-muted); font-size:13px; padding:4px 8px; }
     .wb-context-line button,.wb-signals .wb-restore { font:inherit; padding:6px 10px; background:var(--wb-pop); color:var(--wb-ink); border:1px solid var(--wb-line); border-radius:16px; }
     #wbOverflow { color:var(--wb-ink); }
-    .wb-strength-label::after {content:"全部"; margin-left:6px; font-size:11px; font-weight:400}
     .wb-raw-answer { padding:12px; border-radius:12px; background:var(--wb-soft); white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; }
     .wb-context-line span { min-width:0; overflow-wrap:anywhere; }
     .wb-question textarea { font-size:16px!important; resize:vertical; max-height:24dvh; }
@@ -986,33 +1047,54 @@
     .wb-file img { object-fit: cover; }
     #workbenchView .wb-file-delete:hover:not(:disabled), #wbDeleteThread:hover:not(:disabled) { color: var(--red-dark); background: var(--tint); }
     #workbenchView .wb-file-delete svg { width: 16px; height: 16px; }
-    .wb-compose { position: relative; padding-block: 6px max(13px,env(safe-area-inset-bottom)); }
-    #workbenchView[data-empty]::after { content: ""; flex: .72; }
+    .wb-compose { position: relative; width: min(100% - 42px, 784px); padding-block: 6px max(17px,env(safe-area-inset-bottom)); }
+    #workbenchView:not([data-empty]) .wb-compose::before { content: ''; position: absolute; pointer-events: none; inset: -18px 0 auto; height: 18px; background: linear-gradient(transparent,var(--wb-surface)); }
+    #workbenchView:not([data-empty]) .wb-stream { padding-bottom: 6px; }
+    #wbLatest svg { width: 16px; height: 16px; }
+    #workbenchView[data-empty]::after { content: ""; flex: 1.55; }
     #workbenchView:not([data-empty]) #wbWelcome { display: none; }
-    #wbWelcome { text-align: center; margin-bottom: 26px; font-size: clamp(23px,3vw,30px); font-weight: 550; letter-spacing: -.03em; }
-    #wbForm { position: relative; padding: 10px; border-radius: 20px; background: var(--wb-pop); border: 1px solid var(--wb-line); box-shadow: 0 2px 6px #00000008,0 5px 24px #0000000b; transition: border-color 180ms, box-shadow 200ms; }
-    #wbForm:focus-within:not(:has(#wbOptions[aria-expanded=true])) { border-color: color-mix(in srgb,var(--wb-line) 45%,var(--wb-accent)); box-shadow: 0 3px 10px #0000000a,0 6px 28px #0000000c; }
+    #wbWelcome { text-align: center; margin-bottom: 24px; font: 550 clamp(23px,3vw,28px)/1.25 var(--wb-font); letter-spacing: -.035em; }
+    #wbForm { position: relative; padding: 8px; border-radius: 23px; background: var(--wb-pop); border: 1px solid color-mix(in srgb,var(--wb-line) 60%,transparent);
+      box-shadow: 0 2px 8px #00000009,0 4px 40px 8px #00000006; transition: border-color 150ms, box-shadow 200ms var(--ease); }
+    #wbForm:focus-within { border-color: var(--wb-line); box-shadow: 0 2px 8px #0000000b,0 4px 48px 8px #00000009; }
+    [data-wb-dark] #wbForm { border-color: var(--wb-line); box-shadow: 0 4px 24px #0001; }
     #workbenchView.dragging #wbForm { outline: 2px dashed var(--red); outline-offset: 4px; }
-    #wbInput { display: block; flex: 1; min-width: 32px; width: 0; border: 0; background: transparent; border-radius: 5px; resize: none; padding: 5px 4px; min-height: 34px; max-height: min(24dvh,200px); font-size: 16px; line-height: 1.5; color: var(--wb-ink); scrollbar-width: thin; }
-    #wbInput::placeholder { color: var(--wb-muted); }
+    #wbInput { display: block; min-width: 32px; border: 0; background: transparent; border-radius: 5px; resize: none; min-height: 34px; max-height: min(24dvh,200px); color: var(--wb-ink); scrollbar-width: thin; }
+    #wbInput::placeholder { color: color-mix(in srgb,var(--wb-ink) 25%,transparent); }
+    [data-wb-dark] #wbInput::placeholder { color: var(--wb-muted); }
     #wbInput:focus { outline: none; box-shadow: none; }
-    .wb-tools { align-items: center; flex-wrap: wrap; gap: 6px; }
-    #wbForm #wbInput { order: -1; flex: 0 0 100%; padding: 5px 9px 8px; field-sizing: content; }
-    #wbForm #wbOptions { margin-left: auto; max-width: calc(100% - 94px); }
-    .wb-tools .wb-icon { height: 34px; width: 34px; }
-    #wbAdd { color: var(--ink); }
-    #wbAdd svg { width: 23px; height: 23px; transition: transform 180ms var(--ease); }
+    .wb-tools { display: grid; grid-template-columns: auto auto minmax(0,1fr) auto auto; align-items: center; gap: 4px; }
+    #wbForm #wbInput { grid-column: 1 / -1; order: -1; width: 100%; padding: 7px 10px 13px; font-size: 15px; line-height: 24px; field-sizing: content; }
+    #wbForm #wbOptions { margin-left: auto; min-width: 0; }
+    #wbForm #wbRecord { border-radius: 50%; color: var(--wb-muted); }
+    #wbRecord svg { width: 17px; height: 17px; }
+    #wbRecording { display: flex; align-items: center; gap: 8px; min-height: 36px; padding-left: 9px; }
+    #wbRecording span { color: var(--wb-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+    #wbRecording::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
+    #wbRecording #wbCancelRecording { margin-left: auto; }
+    #wbRecording button { width: 32px; height: 32px; border-radius: 50%; }
+    #wbRecording #wbSaveRecording { color: var(--wb-surface); background: var(--wb-ink); }
+    #wbForm:has(#wbRecording:not([hidden])) .wb-tools > button { display: none; }
+    #wbForm:has(#wbRecording:not([hidden])) #wbInput { padding-bottom: 4px; }
+    #wbForm :is(#wbOptions,#wbRunningModel) { grid-column: 3; justify-self: end; max-width: 100%; }
+    #wbForm #wbAccess { grid-column: 2; }
+    #wbForm :is(#wbRecord,#wbInterrupt) { grid-column: 4; }
+    #wbForm #wbSend { grid-column: 5; }
+    .wb-tools .wb-icon { height: 32px; width: 32px; }
+    #wbAdd { color: var(--wb-muted); border-radius: 50%; }
+    #wbAdd svg { width: 19px; height: 19px; transition: transform 180ms var(--ease); }
     #wbAdd[aria-expanded=true] svg { transform: rotate(45deg); }
     #wbSend { background: var(--wb-accent); border-radius: 50%; color: var(--wb-surface); margin-left: 2px; transition: opacity 160ms, background-color 140ms, transform 180ms var(--ease); }
-    #wbSend:hover:not(:disabled) { background: color-mix(in srgb,var(--wb-accent) 85%,var(--wb-ink)); color: var(--wb-surface); }
-    #wbSend:disabled { opacity: .38; }
+    #wbSend:hover:not(:disabled) { background: color-mix(in srgb,var(--wb-accent) 85%,var(--wb-pop)); color: var(--wb-surface); }
+    #wbSend:disabled { opacity: .16; }
+    #wbSend svg { width: 17px; height: 17px; stroke-width: 2; }
     #wbSend:active:not(:disabled) { transform: scale(.9); }
     #wbForm[aria-busy=true] #wbSend svg { display: none; }
     #wbForm[aria-busy=true] #wbSend::after { content: ""; width: 13px; height: 13px; border: 2px solid #ffffff80; border-top-color: white; border-radius: 50%; animation: spin 750ms linear infinite; }
-    #wbOptions { display: flex; align-items: center; column-gap: 4px; height: 32px; border-radius: 16px; white-space: nowrap; padding: 0 10px; font-size: 14px; overflow: hidden; }
+    #wbOptions { display: flex; align-items: center; column-gap: 4px; height: 32px; border-radius: 16px; white-space: nowrap; padding: 0 8px; font-size: 13px; overflow: hidden; }
     #wbOptions[aria-expanded=true] { background: color-mix(in srgb,var(--wb-ink) 6%,var(--wb-pop)); }
     #wbOptions span { overflow: hidden; text-overflow: ellipsis; }
-    #wbEffortLabel { flex: none; max-width: 45%; color: var(--wb-muted); }
+    #wbEffortLabel { flex: none; max-width: 45%; color: var(--wb-secondary); }
     #wbEffortLabel:empty { display: none; }
     .wb-pop { position: absolute; bottom: calc(100% + 7px); z-index: 4; display: grid; gap: 3px; max-height: min(430px,var(--wb-room,53dvh)); overflow-y: auto; width: min(294px,100%); padding: 7px; background: white; border: 1px solid #e5e7ea; border-radius: 17px; box-shadow: 0 8px 36px #1523371f; text-align: left; font-size: 14px; }
     .wb-pop { --wb-anchor: left; transform-origin: var(--wb-anchor) bottom; animation: wb-pop-in 170ms var(--ease); }
@@ -1104,9 +1186,9 @@
     .wb-prose > :first-child { margin-top: 0; }
     .wb-prose > :last-child { margin-bottom: 0; }
     .wb-prose :is(ul,ol) { padding-inline-start: 1.65em; }
-    .wb-prose li { padding-inline-start: .3em; margin: .35em 0; }
+    .wb-prose li { padding-inline-start: .18em; margin: .18em 0; }
     .wb-prose li :is(ul,ol) { margin-block: .35em; }
-    .wb-prose h3 { font-size: 1.22em; }
+    .wb-prose h3 { font-size: 1.25em; letter-spacing: -.015em; }
     .wb-prose h4 { font-size: 1.08em; }
     .wb-prose hr { margin-block: 1.5em; border: 0; border-top: 1px solid var(--wb-line, #e5e5e5); }
     .wb-prose :is(code,pre) { border-radius: 5px; background: var(--wb-soft, #f4f4f4); font: .9em/1.6 Consolas,monospace; }
@@ -1127,6 +1209,9 @@
     .wb-prose math { font-family: "Cambria Math","STIX Two Math",math; }
     .wb-table { overflow-x: auto; max-width: 100%; font-size: .94em; }
     .wb-table table { width: 100%; border-collapse: collapse; }
+    .wb-table :is(th,td) { background: transparent; }
+    .wb-table td { color: var(--wb-ink); }
+    .wb-table tbody tr:hover td { background: color-mix(in srgb,var(--wb-ink) 2%,transparent); }
     .wb-table :is(th,td) { min-width: 6em; padding: .65em .85em; border-bottom: 1px solid var(--wb-line, #e5e5e5);
       text-align: start; vertical-align: top; line-height: 1.55; }
     .wb-table th { font-weight: 600; }
@@ -1169,9 +1254,24 @@
     .wb-map > div:first-child::after { content: ""; position: absolute; top: 100%; left: 50%; height: 21px; border-left: 2px solid #aabdb7; }
     .wb-bars > div { display: grid; grid-template-columns: minmax(55px,24%) 1fr; align-items: center; gap: 10px; margin-block: 8px; }
     .wb-bars span { display: block; padding-left: 7px; background: linear-gradient(to right,#c6e7df var(--amount),transparent var(--amount)); }
-    .wb-entry:not(.wb-user) .wb-file { width: min(528px,100%); border-radius: 17px; padding: 12px; }
+    .wb-entry:not(.wb-user) .wb-file { width: 100%; border-radius: 17px; padding: 12px; }
     .wb-entry:not(.wb-user) .wb-file-name { font-size: 14px; }
     .wb-entry:not(.wb-user) .wb-file img { object-fit: contain; }
+    .wb-entry:not(.wb-user) .wb-delivery { min-height: 60px; gap: 0; margin-top: 12px; padding: 9px 12px 9px 16px; border-radius: 15px; }
+    .wb-delivery .wb-file-info { gap: 14px; }
+    .wb-delivery .wb-file-info > span:nth-child(2) { flex: 1; }
+    .wb-delivery .wb-file-info small { display: none; }
+    .wb-delivery .wb-format { position: relative; width: 20px; height: 24px; border: 1.5px solid currentColor; border-radius: 4px; background: transparent; font-size: 8px; padding-top: 6px; }
+    .wb-delivery .wb-format::before { content: ''; position: absolute; inset: -1px -1px auto auto; width: 6px; height: 6px;
+      border-bottom: 1px solid; border-left: 1px solid; border-radius: 0 4px 0 2px; background: var(--wb-pop); }
+    .wb-delivery .wb-file-info::after, #workbenchView .wb-file-actions { flex: none; height: 32px; border: 1px solid var(--wb-line); box-shadow: 0 1px 3px #00000005; }
+    .wb-delivery .wb-file-info::after { content: '打开'; padding: 0 11px; display: grid; place-items: center; border-radius: 18px 0 0 18px; font-size: 13px; }
+    #workbenchView .wb-file-actions { display: grid; place-items: center; width: 28px; border-left: none; border-radius: 0 18px 18px 0; }
+    .wb-file-actions::after { content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1px 1px 0; transform: translate(-1px,-1px) rotate(45deg); }
+    #workbenchView .wb-delivery .wb-file-info:hover { background: transparent; }
+    .wb-delivery .wb-file-info:hover::after { background: var(--wb-soft); }
+    .wb-delivery .wb-file-info:focus-visible { outline-offset: 2px; }
+    [data-wb-dark] .wb-delivery .wb-format { color: var(--wb-nav); }
     .wb-reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 7px 0 0 -5px; color: var(--wb-muted, #676767); }
     .wb-reply-actions .wb-icon { width: 29px; height: 30px; color: inherit; }
     .wb-reply-actions .wb-icon[aria-pressed=true] { color: var(--wb-ink, #202123); background: var(--wb-soft, #f4f4f4); }
@@ -1202,20 +1302,18 @@
     #wbConfirm p { margin: 12px 0 20px; overflow-wrap: anywhere; color: var(--ink-soft); font-size: 14px; }
     .wb-delete-actions { justify-content: flex-end; }
     @media (max-width: 850px) {
-      .workbench-active .sidebar { padding: 20px 12px; }
-      .workbench-active .brand { margin: 0 auto 24px; }
-      .workbench-active .side-nav button { padding-inline: 8px; }
-      .sidebar .wb-history { display: none; }
+      #appShell.workbench-active { display: grid; grid-template-columns: minmax(0,1fr); background: var(--wb-surface); }
+      #appShell.workbench-active .sidebar { display: none; }
       #wbDrawerButton, #wbMobileNew { display: inline-grid; }
     }
     @media (max-width: 680px) {
-      #appShell.workbench-active { display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr); }
       #appShell:not(.grading-active) .sidebar { gap: 6px; padding: 6px 10px; }
       #appShell:not(.grading-active) .brand { margin: 0; }
       #appShell:not(.grading-active) .brand-mark { width: 29px; height: 29px; border-radius: 8px; font-size: 16px; }
       #appShell .side-nav { gap: 1px; }
       #appShell .side-nav button { font-size: clamp(11px,3.15vw,13px); padding: 5px 1px; min-height: 44px; justify-content: center; }
       .wb-column { width: calc(100% - 28px); }
+      .wb-header .wb-icon { width: 34px; height: 40px; }
       .wb-header { padding: 5px 9px; gap: 2px; }
       #wbTitle { font-size: 15px; margin-left: 4px; }
       #wbLogout { padding: 6px; }
@@ -1226,26 +1324,25 @@
       .wb-image-strip { --tile: clamp(66px, 23vw, 84px); }
       .wb-user .wb-file:not(.wb-image-tile) { width: 100%; }
       .wb-log { padding-inline-start: 10px; }
-      #wbRunningModel { font-size: 12px; flex: 1; text-align: right; }
+      #wbRunningModel { font-size: 12px; }
       .wb-execution summary, #workbenchView #wbInterrupt { min-height: 44px; }
       .wb-compose { padding-block: 10px max(8px,env(safe-area-inset-bottom)); }
-      #workbenchView[data-empty]::after { flex: .47; }
+      #workbenchView[data-empty]::after { flex: 1.35; }
       #wbForm { padding: 6px; border-radius: 18px; }
       .wb-icon { width: 40px; height: 40px; }
       #wbLimit { font-size: 11px; }
       .wb-tools { gap: 1px; }
-      #wbForm .wb-tools { flex-wrap: wrap; }
-      #wbForm #wbInput { order: -1; flex: 0 0 100%; padding-inline: 10px; }
-      #wbOptions { margin-left: auto; max-width: calc(100% - 84px); font-size: 12px; padding: 0 4px; }
+      #wbForm #wbInput { font-size: 16px; }
+      #wbOptions { font-size: 12px; padding: 0 4px; }
       .wb-reply-actions .wb-icon { width: 35px; height: 35px; }
       .wb-entry:not(.wb-user) .wb-file { padding: 8px 5px 8px 9px; }
-      #wbInput { min-height: 36px; font-size: 16px; }
+      #wbInput { min-height: 36px; }
     }
     /* Keep appearance changes within the workbench, including its top-layer dialogs. */
-    #wbTranscript, #wbHistory, .wb-rail-top strong, .workbench-active .side-nav button { color: var(--wb-ink); }
+    #wbTranscript { color: var(--wb-ink); }
     #appShell.workbench-active .sidebar, #wbDrawer { background: var(--wb-rail); }
-    #wbHistory :is(.wb-rail-row:has([aria-current]), .wb-project-row[data-draft], .wb-rail-row:hover, #wbAccount:hover, #wbNew:hover),
-    .workbench-active .side-nav button:hover { background: var(--wb-hover); color: var(--wb-ink); }
+    #wbHistory :is(.wb-rail-row:has([aria-current]), .wb-project-row[data-draft], .wb-rail-row:hover, #wbAccount:hover, #wbNew:hover) { background: var(--wb-hover); }
+    [data-wb-dark] #wbHistory { color: var(--wb-ink); }
     #wbDrawer, #wbSidebarMenu, #wbEdit, #wbConfirm, .wb-sheet { color: var(--wb-ink); border-color: var(--wb-line); }
     #wbSidebarMenu, #wbEdit, #wbConfirm, .wb-sheet, .wb-pop, .wb-quota-panel, .wb-file {
       color: var(--wb-ink); background: var(--wb-pop); border-color: var(--wb-line);
@@ -1253,12 +1350,8 @@
     #wbSidebarMenu button { color: var(--wb-ink); }
     #wbSidebarMenu button:hover, #workbenchView .wb-pop button:is(:hover,[aria-pressed=true]) { background: var(--wb-soft); }
     #wbHistory :is(.wb-icon,.wb-section-label,.wb-rail-empty,.wb-rail-action), #wbQuotaTitle, #wbQuota > summary, .wb-reply-actions { color: var(--wb-muted); }
-    #wbRunningModel[hidden] + #wbInterrupt { margin-left: auto; }
-    #workbenchView[data-empty]::after { flex: 1.35; }
-    #workbenchView[data-empty] .wb-compose { width: min(100% - 40px,740px); }
-    #workbenchView[data-empty] .wb-tools { flex-wrap: wrap; row-gap: 8px; }
-    #workbenchView[data-empty] #wbInput { order: -1; flex: 0 0 100%; padding-inline: 10px; }
-    #workbenchView[data-empty] #wbOptions { margin-left: auto; max-width: calc(100% - 84px); }
+    #workbenchView[data-empty] .wb-compose { width: min(100% - 42px, 744px); }
+    #workbenchView[data-empty] #wbInput { min-height: 60px; }
     #wbChoices, #wbAttach { scrollbar-width: thin; }
     [data-wb-dark] :is(.wb-rail-empty,.wb-meter,.wb-log strong,.wb-icon,.wb-file small,.wb-sheet small,.wb-reply-model) { color: var(--wb-muted); }
     [data-wb-dark] :is(#wbSearch,#wbEditName,#wbMoveTo,.wb-question textarea,.wb-sheet textarea,.wb-format,.wb-reply-more,.wb-lesson) {
@@ -1268,12 +1361,14 @@
     [data-wb-dark] .wb-step [data-state=completed] { color: #79d9bd; }
     [data-wb-dark] .wb-step [data-state=inProgress] { color: #96cfff; }
     [data-wb-dark] #wbSidebarMenu :is(.danger,#wbDeleteThread), [data-wb-dark] .wb-step :is([data-state=failed],[data-state=interrupted]) { color: var(--red-dark); }
-    [data-wb-dark] .workbench-active .side-nav button.active { background: var(--wb-soft); border-color: var(--wb-line); }
     @media (pointer:coarse) {
       .wb-user:has(.wb-user-actions:not([hidden])) { margin-bottom: 31px; }
       #wbForm .wb-tools button, #wbTranscript :is(.wb-user-actions,.wb-reply-actions,.wb-signals) .wb-icon,
       #wbThreadFiles, #wbDrafts .wb-image-tile .wb-remove { min-height: 44px; min-width: 44px; }
-      #wbForm .wb-tools #wbOptions { max-width: calc(100% - 100px); }
+      #wbRecording button { min-height: 44px; min-width: 44px; }
+      #wbForm #wbInterrupt { width: 44px; height: 44px; }
+      #wbForm #wbInput { font-size: 16px; }
+      #wbForm #wbAccess { justify-content: center; }
     }
     @media (prefers-reduced-motion: reduce) {
       .wb-wait { animation: none; }
@@ -1282,8 +1377,7 @@
       #workbenchView[data-empty] .wb-compose { width: calc(100% - 28px); }
       .workbench-active:has(#workbenchView:not([data-empty])) #wbForm { padding: 7px; }
       #wbHistory #wbSearch { font-size: 16px; }
-      #appShell.workbench-active.wb-keyboard { grid-template-rows: minmax(0,1fr); }
-      #appShell.workbench-active.wb-keyboard .sidebar, .wb-keyboard #wbWelcome, .wb-keyboard #workbenchView[data-empty]::after { display: none; }
+      .wb-keyboard #wbWelcome, .wb-keyboard #workbenchView[data-empty]::after { display: none; }
       .wb-keyboard #wbInput { max-height: min(24dvh,calc(var(--wb-height,100dvh) * .29)); }
     }
     @media (max-width: 359px) {
@@ -1296,8 +1390,29 @@
       #wbInput { max-height: 15dvh; }
     }
     @media (prefers-reduced-motion: no-preference) {
+      #wbDesktopBar button, .wb-history button, #workbenchView button:not(#wbSend), #wbSidebarMenu button {
+        transition: opacity 150ms, background-color 150ms, transform 150ms var(--ease);
+      }
+      #wbDesktopBar button:active:not(:disabled), .wb-history .wb-icon:active, #workbenchView .wb-icon:active:not(:disabled) { transform: scale(.91); }
+      .wb-quota-panel, #wbAttach, #wbHistoryList, .wb-question { animation: wb-surface-in 200ms var(--ease); }
+      #wbDrawer { transition: transform 260ms var(--ease), opacity 175ms, display 260ms allow-discrete, overlay 260ms allow-discrete; }
+      #wbViewer[open]:not(:modal) { animation: wb-slide-in 250ms var(--ease); }
+      .wb-project-row svg, #wbRecentToggle svg, #wbQuotaDetails svg { transition: transform 150ms var(--ease); }
+      .wb-live > .wb-prose > :not(:empty), .wb-live .wb-commentary, .wb-live .wb-event-group, .wb-live .wb-signals { animation: wb-stream-in 260ms ease-out; }
+      @keyframes wb-stream-in { from { opacity: .22; } }
+      @keyframes wb-slide-in { from { translate: 16px 0; opacity: .2; } }
+      @keyframes wb-surface-in { from { translate: 0 4px; opacity: 0; } }
+      @supports selector(details::details-content) {
+        .wb-execution details::details-content, #wbQuotaDetails::details-content {
+          interpolate-size: allow-keywords; height: 0; overflow: clip; opacity: 0;
+          transition: height 200ms var(--ease), opacity 150ms, content-visibility 200ms allow-discrete;
+        }
+        .wb-execution details[open]::details-content, #wbQuotaDetails[open]::details-content { height: auto; opacity: 1; }
+      }
       #wbWelcome { animation: appear 280ms var(--ease) 55ms backwards; }
-      #wbSend:disabled { transform: scale(.92); }
+      #wbSend:disabled { transform: scale(.97); }
+      #wbSend:not(:disabled) svg, #wbInterrupt:not([hidden])::before { animation: wb-control-in 200ms var(--wb-snap); }
+      @keyframes wb-control-in { from { opacity: .4; transform: scale(.73); } }
       #wbSearchBox, .wb-reply-more { animation: appear 160ms var(--ease); }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -1328,6 +1443,16 @@
 
   <div class="app-shell" id="appShell" hidden>
     <div id="moduleNotice" role="status" aria-atomic="true"></div>
+    <div id="wbDesktopBar" role="group" aria-label="工作台菜单">
+      <button type="button" id="wbCollapse" aria-controls="wbHistory" aria-label="收起侧栏" title="收起侧栏"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></svg></button>
+      <button type="button" id="wbExpand" aria-controls="wbHistory" aria-label="展开侧栏" title="展开侧栏"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></svg></button>
+      <button type="button" id="wbBack" aria-label="后退" title="后退" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+      <button type="button" id="wbForward" aria-label="前进" title="前进" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+      <button type="button" id="wbFileMenu" aria-haspopup="dialog">文件</button>
+      <button type="button" id="wbEditMenu" aria-haspopup="dialog">编辑</button>
+      <button type="button" id="wbViewMenu" aria-haspopup="dialog">视图</button>
+      <button type="button" id="wbHelpMenu" aria-haspopup="dialog">帮助</button>
+    </div>
     <aside class="sidebar" aria-label="主导航">
       <div class="brand">
         <div class="brand-mark">乐</div>
@@ -1343,12 +1468,13 @@
       </nav>
       <section id="wbHistory" class="wb-history" aria-label="工作台侧栏" hidden>
         <div class="wb-rail-top">
-          <strong>乐读</strong>
-          <button type="button" id="wbCollapse" class="wb-icon" aria-label="收起侧栏" title="收起侧栏"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></svg></button>
+          <button type="button" id="wbWorkspace" aria-haspopup="dialog"><strong>乐读</strong><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+          <button type="button" id="wbRailMenu" class="wb-icon" aria-label="侧栏选项" title="侧栏选项" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M6 12h12M9 18h6"/></svg></button>
+          <button type="button" id="wbSearchButton" class="wb-icon" title="搜索聊天 (Ctrl K)" aria-expanded="false" aria-controls="wbSearchBox" aria-label="搜索聊天" aria-keyshortcuts="Control+k Meta+k"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg></button>
         </div>
         <div class="wb-shortcuts">
           <button type="button" id="wbNew"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M10 14l1-4 8-8 3 3-8 8-4 1Z"/></svg>新聊天</button>
-          <button type="button" id="wbSearchButton" aria-expanded="false" aria-controls="wbSearchBox" aria-label="搜索聊天" aria-keyshortcuts="Control+k Meta+k"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>搜索聊天<kbd aria-hidden="true">Ctrl K</kbd></button>
+          <button type="button" id="wbApps" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>乐读应用</button>
           <div id="wbSearchBox" hidden>
             <input id="wbSearch" type="search" aria-label="搜索聊天和项目" placeholder="搜索聊天、文件名或项目" aria-controls="wbThreads" maxlength="100" autocomplete="off" enterkeyhint="search">
             <button type="button" id="wbCloseSearch" aria-label="关闭搜索">取消</button>
@@ -1418,13 +1544,13 @@
                   <dt>已使用</dt><dd><span id="wbQuotaUsed"></span> 点</dd>
                 </dl>
                 <p id="wbQuotaReset"></p>
-                <p>北京时间周一 00:00 重置，余额不结转。按各模型新增 Token × 倍率扣点，含子任务，失败或删除仍计已上报用量。</p>
-                <p>Plus 每周 4,000 万点，Pro 2 亿，Max 8 亿。超过 80% 可申请，12 小时后生效。前两档长期升级，Max 临时升至 Ultra 20 亿，生效当周结束后恢复 Max。手动改档取消待处理申请。</p>
+                <p>北京时间周一 00:00 重置，余额不结转。</p>
                 <button type="button" id="wbQuotaAdmin" hidden>调整教师额度</button>
               </details>
             </div>
           </details>
         </div>
+        <div id="wbRailSize" role="separator" tabindex="0" aria-label="调整侧栏宽度" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="520" aria-valuenow="264"></div>
       </section>
       <div class="side-note"><span>资料有序，教学有据。</span><p>学校资料 · 网络资料<br>教学诊断</p></div>
       <span class="mobile-context">目标学校A · 学校画像</span>
@@ -1807,13 +1933,13 @@
       <section id="workbenchView" aria-labelledby="wbTitle" data-empty hidden>
         <header class="wb-header">
           <button type="button" id="wbDrawerButton" class="wb-icon" aria-haspopup="dialog" aria-expanded="false" aria-controls="wbDrawer" aria-label="对话历史"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
-          <button type="button" class="wb-icon" id="wbExpand" aria-label="展开侧栏" title="展开侧栏"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></svg></button>
-          <button type="button" id="wbProjectSwitch" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 11h18"/></svg><span></span></button>
+          <button type="button" id="wbProjectSwitch" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9l-5 3v-3a2 2 0 0 1-1-2ZM8 18h8l4 3v-3a2 2 0 0 0 1-2V8"/></svg><span></span></button>
           <h2 class="wb-title"><button type="button" id="wbTitle" aria-haspopup="dialog">新聊天</button></h2>
+          <span id="wbDemo" hidden>本地模拟</span>
           <button type="button" id="wbThreadFiles" class="wb-icon" aria-label="查看本次聊天的文件与版本" title="文件与版本" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7zm0 3h18"/></svg>
           </button>
-          <span id="wbDemo" hidden>本地模拟</span>
+          <button type="button" id="wbOutline" class="wb-icon" aria-haspopup="dialog" title="对话大纲" aria-label="对话大纲" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="7" r="2.5"/><circle cx="5" cy="17" r="2.5"/><path d="M12 7h9M12 17h9"/></svg></button>
           <button type="button" id="wbUpdates" aria-live="polite" aria-atomic="true" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10a7 7 0 1 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7M10 20q2 3 4 0"/></svg><span></span><b></b></button>
           <button type="button" class="wb-icon" id="wbMobileNew" aria-label="新聊天" title="新聊天"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M10 14l1-4 8-8 3 3-8 8-4 1Z"/></svg></button>
         </header>
@@ -1830,7 +1956,6 @@
           <div id="wbQuotaNotice" role="status" hidden></div>
           <div id="wbModelNotice" role="status" hidden></div>
           <div id="wbNotice" role="status"></div>
-          <div id="wbCarry" class="wb-context-line" hidden><span></span><button type="button">沿用上轮</button></div>
           <div id="wbOverflow" class="wb-context-line" hidden><span role="status"></span><button type="button">全文转为 TXT 附件</button></div>
           <div id="wbPending" class="wb-context-line" hidden></div>
           <div id="wbDraftNote" role="status" hidden><span></span><button type="button" id="wbDismissNote">知道了</button></div>
@@ -1841,11 +1966,18 @@
               <input type="file" id="wbFiles" multiple hidden>
               <input type="file" id="wbCamera" accept="image/png,image/jpeg,image/webp" capture="environment" hidden>
               <button type="button" id="wbAdd" class="wb-icon" aria-label="添加附件" aria-controls="wbAttach" aria-expanded="false" title="添加附件"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg></button>
-              <textarea id="wbInput" rows="1" aria-label="消息内容" aria-describedby="wbLimit" placeholder="询问 Codex" autocomplete="off"></textarea>
+              <textarea id="wbInput" rows="1" aria-label="消息内容" aria-describedby="wbLimit" placeholder="询问 Codex 或制定计划" autocomplete="off"></textarea>
+              <button type="button" id="wbAccess" aria-label="完全访问" aria-haspopup="dialog" title="查看工作台权限" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 3v6c0 5-3.5 8-8 11-4.5-3-8-6-8-11V5Z"/><path d="M12 7v5m0 3v.2"/></svg>完全访问</button>
               <button type="button" id="wbOptions" aria-controls="wbChoices" aria-expanded="false" aria-label="选择模型和推理强度"><span id="wbModelLabel">Codex</span><span id="wbEffortLabel">默认</span></button>
+              <button type="button" id="wbRecord" class="wb-icon" title="录音并添加为附件" aria-label="录音并添加为附件" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
               <button type="button" id="wbRunningModel" title="本轮模型与推理强度" hidden></button>
-              <button type="button" id="wbInterrupt" aria-label="停止任务" hidden>停止</button>
+              <button type="button" id="wbInterrupt" aria-label="停止任务" title="停止任务" hidden></button>
               <button type="submit" class="wb-icon" id="wbSend" aria-label="发送" title="发送" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+            </div>
+            <div id="wbRecording" hidden>
+              <span id="wbRecordTime"></span>
+              <button type="button" id="wbCancelRecording" class="wb-icon" aria-label="取消录音" title="取消录音"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+              <button type="button" id="wbSaveRecording" class="wb-icon" aria-label="结束录音并加入草稿" title="结束录音并加入草稿"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5 11-11"/></svg></button>
             </div>
             <div id="wbAttach" class="wb-pop" role="group" aria-label="附件来源" hidden>
               <button id="wbBrowse" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 13 7-7a2.5 2.5 0 0 1 3.5 3.5l-9 9a4.5 4.5 0 0 1-6.4-6.4l9-9"/></svg>添加照片和文件</button>
@@ -1879,6 +2011,17 @@
     </main>
   </div>
 
+  <dialog id="wbHelp" class="wb-sheet" aria-labelledby="wbHelpTitle">
+    <header><strong id="wbHelpTitle">乐读 AI 工作台</strong><form method="dialog"><button class="wb-icon" aria-label="关闭帮助"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button></form></header>
+    <section>
+      <h3>工作台权限</h3>
+      <p id="wbAccessInfo"></p>
+      <p>请遮挡学生和家长的个人信息，勿提交密码、验证码或保密资料。聊天与附件按网站账号归属，共用电脑的 Codex 账号持有人可能看到会话或图片。</p>
+      <h3>常用操作</h3>
+      <dl><dt>搜索聊天</dt><dd><kbd id="wbSearchKey">Ctrl K</kbd></dd><dt>发送或追加</dt><dd><kbd>Enter</kbd></dd><dt>换行</dt><dd><kbd>Shift Enter</kbd></dd><dt>关闭菜单</dt><dd><kbd>Esc</kbd></dd></dl>
+      <p>点击模型名切换模型，拖动滑杆调整推理强度。点击强度名称可查看所有档位。</p>
+    </section>
+  </dialog>
   <dialog id="wbLibrary" class="wb-sheet wb-scope"></dialog>
   <dialog id="wbSidebarMenu" aria-label="操作">
     <label class="wb-theme">外观<select id="wbTheme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
@@ -4996,7 +5139,7 @@
         clearTimeout(state?.backgroundTimer);
         document.title = originalTitle;
         state?.tab.clear();
-        el('Carry').hidden = el('Overflow').hidden = true;
+        el('Overflow').hidden = true;
         showOutgoing();
         if (history.state?.workbench) history.replaceState(null, '');
         composerMove?.cancel();
@@ -5007,6 +5150,8 @@
         setSidebar(false);
         el('SidebarMenu').close();
         el('SidebarMenu').setAttribute('aria-label', '操作');
+        el('Help').close();
+        el('Outline').hidden = el('Access').hidden = true;
         el('Edit').close();
         el('EditForm').onsubmit = null;
         el('MoveTo').onchange = null;
@@ -5053,7 +5198,7 @@
         });
         const choice = tab.choice;
         state = {
-          tab, model: choice?.model, effort: choice?.effort,
+          tab, model: choice?.model, effort: choice?.effort, routes: new WeakSet(),
           userId, controller: new AbortController(), status: null, id: '', detail: null,
           initialized: false, checking: false, receiptIndex: 0, deletedFiles: new Set(),
           projectId: '', projectDrafts: new Map(), projects: [], folded: new Set(), recentIds: new Set(),
@@ -5343,6 +5488,7 @@
         }
       }
       function resetComposer() {
+        cancelRecording();
         closePopups();
         stopReading();
         state?.transfer?.abort();
@@ -5361,6 +5507,7 @@
       el('Form').addEventListener('keydown', event => {
         const panel = el('Choices');
         if (event.key === 'Escape') {
+          if (recording) return cancelRecording();
           if (!panel.hidden && panel.dataset.page !== 'slider') {
             const { selected, error } = workbenchModelChoice(state);
             if (!error && selected?.efforts.length) return syncComposer('slider');
@@ -5395,27 +5542,22 @@
           ? '暂时不能发送新消息，仍可查看进度和回答问题。' : '当前服务离线';
         el('ModelNotice').hidden = !status?.online || !el('ModelNotice').textContent;
         const running = liveReply && detail?.thread.status === 'processing';
+        el('Record').hidden = Boolean(running || posting || !audioFormat || !status?.extensions?.includes(audioFormat.extension));
         el('Interrupt').hidden = !running;
         el('Interrupt').disabled = Boolean(liveReply?.busy || liveReply?.stopping || state.checking || deleting);
-        el('Interrupt').textContent = liveReply?.stopping ? '停止中…' : '停止';
+        el('Interrupt').title = liveReply?.stopping ? '停止中…' : '停止任务';
+        el('Interrupt').setAttribute('aria-busy', String(Boolean(liveReply?.stopping)));
+        el('Access').hidden = !status?.online || Boolean(status.demo);
+        el('Outline').hidden = !detail?.messages.some(message => message.role === 'user');
         const runningModel = running && turnModel(detail.messages.at(-1));
         el('RunningModel').hidden = !runningModel;
         el('RunningModel').textContent = runningModel || '';
         el('RunningModel').title = '本轮 ' + (runningModel || '');
-        const last = detail?.messages.at(-1);
-        const carry = el('Carry');
-        const next = turnModel({model:state.model,effort:state.effort});
-        const prior = turnModel(last);
-        carry.hidden = Boolean(!id || running || !prior || !next || prior === next || posting);
-        if (!carry.hidden) {
-          carry.firstElementChild.textContent = '上轮 ' + prior + '　下轮 ' + next;
-          carry.lastElementChild.disabled = Boolean(workbenchModelChoice({...state,model:last.model,effort:last.effort}).error);
-        }
         el('ThreadFiles').hidden = !detail?.messages.some(message => message.files.length);
         const send = el('Send');
         send.title = running ? '追加要求或纠正方向' : '发送';
         send.setAttribute('aria-label', send.title);
-        input.placeholder = running ? '追加要求或纠正方向…' : id ? '继续对话' : '有问题，尽管问';
+        input.placeholder = running ? '追加要求或纠正方向…' : id ? '询问 Codex 后续操作' : '询问 Codex 或制定计划';
         updateDraftControls(draft());
         form.setAttribute('aria-busy', String(Boolean(posting || (state.sentId && state.loading))));
         el('DeleteThread').hidden = !id;
@@ -5426,6 +5568,7 @@
         for (const button of el('Drafts').querySelectorAll('.wb-remove')) button.disabled = Boolean(posting);
         const branchBusy = Boolean(!status?.online || status.quota?.remaining === 0 || state.checking ||
           posting || deleting || workbenchModelChoice(state).error || detail?.thread.status === 'processing');
+        const next = turnModel(state);
         for (const button of transcript.querySelectorAll('[data-branch]')) {
           button.hidden = !status?.branch;
           button.disabled = branchBusy;
@@ -5455,7 +5598,7 @@
         }
         const pending = item.steer?.requestId === liveReply?.requestId && item.steer?.message === input.value && item.steer?.queued;
         el('Send').disabled = running ? pending || el('Interrupt').disabled || !input.value.trim() || !!item.files.length || !!item.restoring || !overflow.hidden
-          : !workbenchCanSend(state, item);
+          : Boolean(recording) || !workbenchCanSend(state, item);
       }
 
       function resizeInput() {
@@ -5482,6 +5625,71 @@
         el('Drafts').replaceChildren();
         urls.splice(0).forEach(url => URL.revokeObjectURL(url));
       }
+
+      // A recording is a local draft attachment. Only the regular Send action uploads it.
+      const audioFormat = navigator.mediaDevices?.getUserMedia && window.MediaRecorder?.isTypeSupported
+        ? [{ type:'audio/webm', extension:'webm' }, { type:'audio/mp4', extension:'m4a' }, { type:'audio/ogg', extension:'ogg' }]
+          .find(format => MediaRecorder.isTypeSupported(format.type)) : null;
+      let recording;
+      function cancelRecording() {
+        const take = recording;
+        if (!take) return;
+        recording = null;
+        clearInterval(take.timer);
+        if (take.recorder?.state === 'recording') take.recorder.stop();
+        take.stream?.getTracks().forEach(track => track.stop());
+        el('Recording').hidden = true;
+        if (state && !view.hidden) updateDraftControls(draft());
+      }
+      el('Record').addEventListener('click', async () => {
+        if (recording || !audioFormat || !visible() || liveReply || state.posting) return;
+        closePopups();
+        const take = recording = { owner:state, target:draft() };
+        el('Recording').hidden = false;
+        el('RecordTime').textContent = '正在连接麦克风…';
+        el('SaveRecording').disabled = true;
+        el('CancelRecording').focus();
+        updateDraftControls(take.target);
+        const fail = () => {
+          if (recording !== take) return;
+          cancelRecording();
+          notice('无法录音，请检查麦克风和浏览器权限。');
+        };
+        try {
+          take.stream = await navigator.mediaDevices.getUserMedia({ audio:true });
+          if (recording !== take) return take.stream.getTracks().forEach(track => track.stop());
+          const chunks = [];
+          const recorder = take.recorder = new MediaRecorder(take.stream, {mimeType:audioFormat.type});
+          recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+          recorder.onerror = fail;
+          recorder.onstop = () => {
+            if (recording !== take) return;
+            cancelRecording();
+            if (take.owner !== state || take.target !== draft()) return;
+            if (!chunks.length) return notice('没有录到声音，请重试。');
+            addFiles([new File(chunks, '录音-' + Date.now() + '.' + audioFormat.extension, {type:audioFormat.type})]);
+          };
+          recorder.start();
+          const start = performance.now();
+          const tick = () => {
+            const seconds = Math.floor((performance.now() - start) / 1000);
+            el('RecordTime').textContent = '录音中　' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2,'0');
+          };
+          tick();
+          take.timer = setInterval(tick, 1000);
+          el('SaveRecording').disabled = false;
+        } catch { fail(); }
+      });
+      el('CancelRecording').addEventListener('click', () => { cancelRecording(); input.focus(); });
+      el('SaveRecording').addEventListener('click', () => {
+        if (recording?.recorder?.state === 'recording') recording.recorder.stop();
+      });
+      window.addEventListener('pagehide', cancelRecording);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden || !recording) return;
+        if (recording.recorder?.state === 'recording') recording.recorder.stop();
+        else if (!recording.recorder) cancelRecording();
+      });
 
       function iconButton(label, type, onClick) {
         const button = node(onClick ? 'button' : 'a', '', 'wb-icon');
@@ -5672,7 +5880,10 @@
           load();
         };
         async function batch(zip) {
-          const target = draft(), items = [...selected], collected = [];
+          const target = draft(), collected = [];
+          const attached = new Set(target.files.map(file => file.sourceId));
+          const items = [...selected].filter(file => zip || !attached.has(file.id));
+          if (!items.length) { count.textContent = '所选版本已在草稿中'; return; }
           const error = !zip && workbenchAttachmentError([...target.files,...items],owner.status);
           if (error) { count.textContent = error; return; }
           busy = true;
@@ -6625,6 +6836,21 @@
           const link = iconButton('下载 ' + file.name, 'download');
           link.href = fileUrl(file.id);
           link.download = file.name;
+          if (createdAt && !image && !libraryFiles) {
+            card.classList.add('wb-delivery');
+            info.title = file.name + ' · ' + metadata;
+            const actions = railButton('', event => openMenu(event.currentTarget, [
+              ['下载原件', () => link.click()],
+              ['加入草稿', () => addFiles([referenceFile(file)])],
+              ['文件与版本', () => el('ThreadFiles').click()],
+              ['删除文件', () => confirmDeletion(file), 'danger']
+            ], 'file', metadata), 'wb-file-actions');
+            actions.setAttribute('aria-label', '文件操作 ' + file.name);
+            actions.setAttribute('aria-haspopup', 'dialog');
+            actions.title = '文件操作';
+            card.append(actions);
+            return card;
+          }
           const remove = iconButton('删除文件 ' + file.name, 'delete', () => confirmDeletion(file));
           remove.classList.add('wb-file-delete');
           card.append(link, remove);
@@ -7007,20 +7233,27 @@
         }
       }
 
-      function openMenu(anchor, items, kind = '') {
+      function openMenu(anchor, items, kind = '', caption = '') {
         if (!state || state.checking) return;
         const menu = el('SidebarMenu');
         el('Logout').hidden = kind !== 'account';
         el('DeleteAction').hidden = kind !== 'current';
         el('MenuItems').replaceChildren(...items.map(([text, action, style]) =>
           railButton(text, () => { menu.close(); action(); }, style)));
-        menu.setAttribute('aria-label', anchor.getAttribute('aria-label') || '操作');
+        menu.setAttribute('aria-label', anchor.getAttribute('aria-label') || anchor.textContent.trim() || '操作');
+        menu.dataset.kind = kind;
+        if (caption) el('MenuItems').prepend(node('small', caption));
         const rect = anchor.getBoundingClientRect();
         menu.showModal();
+        anchor.setAttribute('aria-expanded', 'true');
+        menu.addEventListener('close', () => anchor.removeAttribute('aria-expanded'), { once:true });
         const width = menu.offsetWidth, height = menu.offsetHeight;
-        const x = kind === 'account' ? rect.left : Math.min(rect.left, innerWidth - width - 8);
-        menu.style.left = Math.max(8, x) + 'px';
-        menu.style.top = Math.max(8, rect.bottom + height + 12 <= innerHeight ? rect.bottom + 4 : rect.top - height - 4) + 'px';
+        const x = Math.max(8, Math.min(rect.left, innerWidth - width - 8));
+        const above = rect.bottom + height + 12 > innerHeight && rect.top > innerHeight - rect.bottom;
+        const y = above ? rect.top - height - 4 : rect.bottom + 4;
+        menu.style.left = x + 'px';
+        menu.style.top = Math.max(8, Math.min(y, innerHeight - height - 8)) + 'px';
+        menu.style.transformOrigin = Math.min(width, rect.left + rect.width / 2 - x) + 'px ' + (above ? 'bottom' : 'top');
       }
 
       function threadMenu(anchor, thread) {
@@ -8559,7 +8792,7 @@
           return;
         }
         state.pendingRoute = null;
-        for (const dialog of [el('SidebarMenu'), el('Edit'), confirmDialog, viewer, library, imagePreviewDialog]) {
+        for (const dialog of [el('SidebarMenu'), el('Edit'), el('Help'), confirmDialog, viewer, library, imagePreviewDialog]) {
           if (dialog.open) dialog.close();
         }
         const valid = id => /^[\da-f-]{36}$/i.test(id);
@@ -8569,6 +8802,7 @@
 
       function select(id, focus = true, projectId = '', sentId = '', replace = false) {
         if (!state || state.posting || state.deleting) return;
+        cancelRecording();
         if (!sentId && !el('Outgoing').hidden) showOutgoing();
         if (state.projectsLoaded && projectId && !state.projects.some(p => p.id === projectId)) projectId = '';
         const changed = id !== state.id || projectId !== state.projectId;
@@ -8598,7 +8832,11 @@
         state.openReceipt = '';
         const route = { user: state.userId, thread: id, project: state.projectId };
         const method = replace || !changed ? 'replaceState' : 'pushState';
-        if (!state.pendingRoute) history[method]({ ...history.state, workbench: route }, '');
+        if (!state.pendingRoute) {
+          history[method]({ ...history.state, workbench: route }, '');
+          if (window.navigation?.currentEntry) state.routes.add(window.navigation.currentEntry);
+          updateArrows();
+        }
         state.sentId = sentId;
         state.loading = false;
         state.detail = null;
@@ -8615,7 +8853,6 @@
         latest.hidden = true;
         notice();
         input.value = draft().text;
-        input.placeholder = id ? '继续对话' : '询问 Codex';
         renderDraftFiles();
         renderHistory();
         resizeInput();
@@ -8627,6 +8864,7 @@
       }
 
       async function send() {
+        if (recording) return;
         if (liveReply) return sendSignal('steer');
         const owner = state;
         if (!owner || !workbenchCanSend(owner, draft())) return;
@@ -8937,7 +9175,133 @@
         if (animate && reducedMotion.matches) resizeInput();
       }
 
+      const railSize = el('RailSize');
+      function sizeRail(width) {
+        const max = Math.min(520, Math.max(264, innerWidth - 480));
+        width = Math.round(Math.max(220, Math.min(max, width)));
+        appShell.classList.remove('wb-rail-motion');
+        appShell.style.setProperty('--wb-rail-width', width + 'px');
+        railSize.setAttribute('aria-valuemax', max);
+        railSize.setAttribute('aria-valuenow', width);
+      }
+      railSize.addEventListener('pointerdown', event => {
+        if (event.button !== 0) return;
+        railSize.setPointerCapture(event.pointerId);
+        appShell.classList.add('wb-sizing');
+      });
+      railSize.addEventListener('pointermove', event => {
+        if (railSize.hasPointerCapture(event.pointerId)) sizeRail(event.clientX);
+      });
+      railSize.addEventListener('lostpointercapture', () => {
+        appShell.classList.remove('wb-sizing');
+        resizeInput();
+      });
+      railSize.addEventListener('dblclick', () => sizeRail(264));
+      railSize.addEventListener('keydown', event => {
+        const width = sidebar.offsetWidth;
+        const next = { ArrowLeft: width - 12, ArrowRight: width + 12, Home: 220, End: 520, Enter: 264 }[event.key];
+        if (next == null) return;
+        event.preventDefault();
+        sizeRail(next);
+      });
+      window.addEventListener('resize', () => {
+        if (!view.hidden && !mobile.matches) sizeRail(Number(railSize.getAttribute('aria-valuenow')));
+      });
+
+      // Use the browser's existing entries. Never navigate out of this account's workbench.
+      function adjacentChat(delta) {
+        const navigation = window.navigation;
+        if (!state || !navigation?.currentEntry) return false;
+        const entry = navigation.entries()[navigation.currentEntry.index + delta];
+        return Boolean(entry?.sameDocument && state.routes.has(entry));
+      }
+      function updateArrows() {
+        el('Back').disabled = !adjacentChat(-1);
+        el('Forward').disabled = !adjacentChat(1);
+      }
+      if (!window.navigation) el('Back').hidden = el('Forward').hidden = true;
+      window.navigation?.addEventListener('currententrychange', updateArrows);
+      for (const [name, delta] of [['Back', -1], ['Forward', 1]]) {
+        el(name).addEventListener('click', () => {
+          if (adjacentChat(delta)) history.go(delta);
+        });
+      }
+
+      function showHelp() {
+        const status = state?.status;
+        el('AccessInfo').textContent = status?.native_paid ? '本机实测会调用真实模型并消耗额度。'
+          : status?.demo ? '本地模拟使用固定样例，不调用模型。'
+          : '正式工作台由学校电脑上登录的 Codex 处理，具备当前 Windows 用户的完整访问权限，可使用本机软件和网络。资料可能发送至 OpenAI 或任务使用的外部服务。';
+        el('Help').showModal();
+      }
+      function showSearch() {
+        if (mobile.matches) openDrawer();
+        else setSidebar(false);
+        searchChats(true);
+      }
+      const appLinks = () => [...document.querySelectorAll('.side-nav button[data-view]')].map(button => [
+        button.getAttribute('aria-label'), () => {
+          drawer.close();
+          button.click();
+        }, button.dataset.view === 'workbench' ? 'wb-current' : ''
+      ]);
+      el('Access').addEventListener('click', showHelp);
+      el('Apps').addEventListener('click', event => openMenu(event.currentTarget, appLinks(), 'apps'));
+      el('Workspace').addEventListener('click', event => openMenu(event.currentTarget, [
+        ['新建项目', () => editItem('project')], ['工作台帮助', showHelp]
+      ], 'account'));
+      el('RailMenu').addEventListener('click', event => openMenu(event.currentTarget, [
+        ['新建项目', () => editItem('project')],
+        [el('HistoryList').hidden ? '展开最近聊天' : '收起最近聊天', () => el('RecentToggle').click()],
+        ['刷新聊天列表', () => loadHistory()]
+      ]));
+      el('FileMenu').addEventListener('click', event => openMenu(event.currentTarget, [
+        ['新聊天', () => select('')], ['新建项目', () => editItem('project')],
+        ['添加照片和文件', () => picker.click()],
+        ...(!el('ThreadFiles').hidden ? [['文件与版本', () => el('ThreadFiles').click()]] : [])
+      ]));
+      el('EditMenu').addEventListener('click', event => openMenu(event.currentTarget, [
+        ['搜索聊天', showSearch], ['聚焦输入框', () => input.focus()],
+        ['全选输入内容', () => { input.focus(); input.select(); }],
+        ...(state.detail?.thread ? [['重命名聊天', () => editItem('thread', state.detail.thread)]] : [])
+      ]));
+      el('ViewMenu').addEventListener('click', event => {
+        const collapsed = appShell.classList.contains('wb-collapsed');
+        openMenu(event.currentTarget, [
+          [collapsed ? '展开侧栏' : '收起侧栏', () => setSidebar(!collapsed, true)],
+          ['还原侧栏宽度', () => sizeRail(264)],
+          ...[...theme.options].map(option => [option.textContent, () => {
+            theme.value = option.value;
+            theme.dispatchEvent(new Event('change'));
+          }, option.selected ? 'wb-current' : ''])
+        ]);
+      });
+      el('HelpMenu').addEventListener('click', () => showHelp());
+      el('Outline').addEventListener('click', event => {
+        const rows = [...transcript.querySelectorAll(':scope > .wb-user')];
+        const items = rows.map((row, index) => {
+          const text = row.querySelector('.wb-text,.wb-file-name')?.textContent.trim() || '附件';
+          return [(index + 1) + '. ' + text.slice(0, 100), () => {
+            if (!transcript.contains(row)) return;
+            stream.focus({ preventScroll: true });
+            scrollToElement(row);
+          }];
+        });
+        if (!el('Earlier').hidden) items.unshift(['查看更早的消息', () => el('Earlier').click()]);
+        if (items.length) openMenu(event.currentTarget, items, 'outline');
+      });
+      el('SidebarMenu').addEventListener('keydown', event => {
+        if (event.target === theme || !['ArrowDown','ArrowUp','Home','End'].includes(event.key)) return;
+        const buttons = [...event.currentTarget.querySelectorAll('button:enabled')].filter(button => button.offsetHeight);
+        if (!buttons.length) return;
+        event.preventDefault();
+        const index = buttons.indexOf(document.activeElement);
+        const next = { Home:0, End:buttons.length-1, ArrowDown:index+1, ArrowUp:index-1 };
+        buttons[(next[event.key]+buttons.length)%buttons.length].focus();
+      });
+
       function display(active) {
+        if (!active) cancelRecording();
         if (!active && state) {
           rememberPosition();
           state.resumeReading = state.id;
@@ -8947,6 +9311,7 @@
         fitViewport();
         appShell.classList.toggle('workbench-active', active);
         setSidebar();
+        updateArrows();
         clearTimeout(pollTimer);
         if (!state) return;
         if (active && state.initialized && Date.now() - state.verifiedAt > 5000) state.checking = true;
@@ -8991,15 +9356,16 @@
         el('DrawerButton').setAttribute('aria-expanded', 'true');
         loadHistory();
       }
-      if (/Mac|iPhone|iPad/.test(navigator.platform)) el('SearchButton').querySelector('kbd').textContent = '⌘ K';
+      if (/Mac|iPhone|iPad/.test(navigator.platform)) {
+        el('SearchButton').title = '搜索聊天 (⌘ K)';
+        el('SearchKey').textContent = '⌘ K';
+      }
       document.addEventListener('keydown', event => {
         if (!visible() || state.checking || event.isComposing || event.altKey || event.shiftKey ||
             !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k' ||
             document.querySelector('dialog[open]:not(#wbDrawer)')) return;
         event.preventDefault();
-        if (mobile.matches) openDrawer();
-        else setSidebar(false);
-        searchChats(true);
+        showSearch();
       });
       el('SearchButton').addEventListener('click', () => searchChats(el('SearchBox').hidden));
       el('Archive').addEventListener('click', () => {
@@ -9189,13 +9555,6 @@
       el('Earlier').addEventListener('click', () => loadDetail('earlier'));
       el('Refresh').addEventListener('click', () => poll(true));
       el('Interrupt').addEventListener('click', () => sendSignal('stop'));
-      el('Carry').lastElementChild.onclick = () => {
-        const last = state?.detail?.messages.at(-1);
-        if (!last || workbenchModelChoice({...state,model:last.model,effort:last.effort}).error) return;
-        state.model = last.model;
-        state.effort = last.effort;
-        saveChoice();
-      };
       el('RunningModel').onclick = () => notice(el('RunningModel').title);
       el('Overflow').lastElementChild.onclick = () => {
         const file = new File([input.value], '消息全文.txt', {type:'text/plain'});

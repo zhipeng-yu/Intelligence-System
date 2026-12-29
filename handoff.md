@@ -37,7 +37,7 @@ Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\32054e8"
 
 [每周额度](readme.md#每周额度)按提交周核算，提交和领取时查余额，不预扣。原低、中档并入 Plus，高档转 Pro，原 8 亿点改称 Max。暂停和自定义额度不参与自助升级。
 
-[0036](migrations/0036_workbench_quota_upgrade.sql) 按已结算及在途用量判断是否超过 80%。每人一条申请，心跳处理满 12 小时的申请，查额度时补处理。改档清除申请。Plus、Pro 永久升一级，Max 的临时 Ultra 只记生效周，跨周任务仍按提交周结算。
+[0036](migrations/0036_workbench_quota_upgrade.sql) 按已结算及在途用量判断是否超过 80%。每人一条申请，满 12 小时由心跳处理，查额度时补处理。改档清除申请。Plus、Pro 永久升一级，Max 临时升 Ultra，仅限生效周。跨周任务按提交周结算。
 
 按官方各线程新增 Token 分模型计量，含子任务。进度、续租报累计值，按任务去重。失败、删聊、调额保留已报用量。并发可超额，回报不全须核对。
 
