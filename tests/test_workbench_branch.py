@@ -1,5 +1,6 @@
 """Fork real signed App Server threads with a temporary account and local replies."""
 import os
+import json
 import threading
 import unittest
 from unittest.mock import patch
@@ -62,6 +63,38 @@ class NativeBranch(unittest.TestCase):
         self.assertEqual(self.calls[-1], ["Q-ONE", "Q-EDIT", "Q-FOLLOW"])
         for chat in (first, edited, source):
             self.host.forget(chat.root, chat.binding(), lambda: False)
+
+    def test_mismatched_stop_resumes_once_and_repeated_failed_branches_use_only_their_prefix(self):
+        s = self.source
+        s.submit("Q-STOPPED")
+        old = s.binding()
+        changed = dict(old, interrupted=True, total=0, turn=uid())
+        (self.host.states / (s.scope + ".json")).write_text(json.dumps(changed))
+        s.rows[-1].update(content="stopped", system_status=True)
+        s.submit("Q-RESUME")
+        self.assertNotEqual(s.binding()["codex"], old["codex"])
+        self.assertEqual(s.binding()["workspace"], old["workspace"])
+        self.assertEqual(self.calls[-1], ["Q-RESUME"])
+        self.assertEqual(s.usage.snapshot()["tokens"], 150)
+        # The recovered thread starts after the website's first two turns.
+        b = Chat(self.host)
+        b.rows = s.rows[:4]
+        send(b, "Q-EDIT", branch=dict(point(s,2), verified_prefix=True))
+        self.assertEqual(self.calls[-1], ["Q-EDIT"])
+        for _ in range(2):
+            # A failed fork before turn/start never created a binding.
+            failed = Chat(self.host)
+            failed.rows = b.rows[:4] + [dict(id=uid()+"-user")]
+            retry = Chat(self.host)
+            retry.rows = failed.rows[:4]
+            send(retry, "Q-RETRY", branch=dict(point(failed, 2, "failed"), verified_prefix=True))
+            saved = retry.binding()
+            index = (self.host.workspaces / retry.scope / saved["workspace"] / "in/000000.txt").read_text(encoding="utf-8")
+            self.assertIn("Q-STOPPED", index)
+            self.assertNotIn("Q-RESUME", index)
+            self.assertEqual(self.calls[-1], ["Q-RETRY"])
+            b = retry
+        self.assertEqual(len(self.calls),6)
 
     def test_existing_branch_cold_recovery_uses_only_its_own_confirmed_transcript(self):
         source = self.source

@@ -269,6 +269,7 @@ function launchDemo() {
     : fixture ? ['tests.workbench_native_fixture', origin,
     ...(process.argv.includes('--fixture-parity') ? ['--parity'] : []),
     ...(process.argv.includes('--fixture-events') ? ['--events'] : []),
+    ...(process.argv.includes('--fixture-stream') ? ['--stream'] : []),
     ...(process.argv.includes('--fixture-branch') ? ['--branch'] : []),
     ...(process.argv.includes('--fixture-live') ? ['--live'] : []),
     ...(process.argv.includes('--fixture-question') ? ['--question'] : []),

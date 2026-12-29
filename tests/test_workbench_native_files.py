@@ -215,6 +215,29 @@ class NativeAttachments(unittest.TestCase):
         self.assertEqual([f.path.name for f in outputs],["good.txt"])
         self.assertEqual(item["issues"],["file:gone.png","file:broken.exe"])
 
+    def test_unlinked_office_and_plain_paths_survive_without_exposing_drafts(self):
+        import pptx
+        doc = pptx.Presentation()
+        doc.slides.add_slide(doc.slide_layouts[0])
+        doc.save(self.root / "old.pptx")
+        before = native.candidates(self.root)
+        deck = self.root / "out/课件.pptx"
+        doc.save(deck)
+        (self.root / "out/draft.txt").write_bytes(b"private")
+        self.png(self.root / "browser-preview.png")
+        self.png(self.root / "in/input.png")
+        (self.root / "package.json").write_bytes(b"{}")
+        for text in ("课件已经做好。", "[查看](out/课件.pptx#page=2)", ""):
+            issues = []
+            _, files = native.collect(self.root,text,[],before=before,issues=issues)
+            self.assertEqual(files,[deck])
+            self.assertEqual(issues,[])
+        folder = self.root / "另存"
+        folder.mkdir()
+        doc.save(folder / "新文件.pptx")
+        _, files = native.collect(self.root,"已保存到 另存/新文件.pptx。",[],before=before)
+        self.assertEqual(set(files),{deck,folder / "新文件.pptx"})
+
     def test_corrupt_office_never_reaches_upload(self):
         (self.root / "bad.pptx").write_bytes(b"fake deck")
         with self.assertRaises(execution.TaskError):

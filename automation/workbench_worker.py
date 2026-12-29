@@ -695,6 +695,7 @@ class Progress:
         self.site, self.lease = site, lease
         self.activity = lease.activity
         self.changed = threading.Event()
+        self.expedite = threading.Event()
         self.closed = threading.Event()
         self.snapshot = None
         self.first_text = self.first_public = False
@@ -713,6 +714,7 @@ class Progress:
                 if text and not self.first_text:
                     self.first_text = True
                     self.lease.event("first-text")
+                    self.expedite.set()
                 self.snapshot = (text, stage, draft_root)
                 self.changed.set()
 
@@ -721,6 +723,7 @@ class Progress:
         # the server's running-job, lease, owner and monotonic revision checks.
         with self.lock:
             self.closed.set()
+            self.expedite.set()
             self.snapshot = None
             self.changed.set()
 
@@ -729,9 +732,14 @@ class Progress:
         confirmed = None
         last_usage = failures = 0
         while self.changed.wait():
-            if self.closed.wait(max(0, next_at - time.monotonic())) or self.lease.cancelled():
+            # A stage or usage update just before the answer must not impose
+            # its idle cadence on the first text. Preserve transport backoff.
+            wake = self.closed if failures else self.expedite
+            wake.wait(max(0, next_at - time.monotonic()))
+            if self.closed.is_set() or self.lease.cancelled():
                 return
             with self.lock:
+                self.expedite.clear()
                 self.changed.clear()
                 snapshot = self.snapshot
             text, stage, draft_root = snapshot or ("", "正在处理", None)
@@ -759,7 +767,9 @@ class Progress:
             # idle tools, older servers and network retries on the old cadence.
             now = time.monotonic()
             streaming = self.activity and (text or now - self.activity.last_delta < PROGRESS_INTERVAL)
-            next_at = now + (0.20 if streaming else PROGRESS_INTERVAL)
+            # Only publish the newest real delta. Large transfers and slow
+            # connections still have a single in-flight request.
+            next_at = now + (0.09 if streaming else PROGRESS_INTERVAL)
             try:
                 payload = {**self.lease.ticket, "revision": revision, "stage": stage, "text": text}
                 if usage["tokens"] > last_usage:

@@ -46,8 +46,18 @@ class Responses(BaseHTTPRequestHandler):
                 emit("output_item.done", item=note)
             item = answer("    前文。https://example.org/lesson 后文仍应显示。"
                           "[参考](https://example.org/article) " + "文" * 60001 + "🙂END")
-        emit("output_item.added", item=item)
-        if item["type"] == "message":
+        stream = "--stream" in sys.argv
+        if stream:
+            label = req["input"][-1]["content"][0]["text"]
+            if "PAUSE" in label:
+                time.sleep(3.5)
+            item = answer("夏" * 12 if "SHORT" in label else ("秋" if "PAUSE" in label else "春") * 100)
+        emit("output_item.added", item=dict(item, content=[]) if stream else item)
+        if stream:
+            for letter in item["content"][0]["text"]:
+                emit("output_text.delta", item_id=item["id"], delta=letter)
+                time.sleep(.02 if letter == "夏" else .04)
+        elif item["type"] == "message":
             emit("output_text.delta", item_id=item["id"], delta=item["content"][0]["text"])
         if "--events" in sys.argv:
             time.sleep(4)  # inspect live DOM before the authoritative completion
@@ -211,6 +221,17 @@ if __name__ == "__main__":
     reply = question if "--question" in sys.argv else sample
     if "--events" in sys.argv:
         reply = lambda _: answer("")
+    if "--stream" in sys.argv:
+        from automation.workbench_worker import Lease
+        reply = lambda _: answer("")
+        record = Lease.event
+
+        def timed(lease, phase, **fields):
+            if phase == "first-text":
+                print("first-text", time.time_ns() // 1000000, file=sys.stderr, flush=True)
+            record(lease, phase, **fields)
+
+        Lease.event = timed
     if "--live" in sys.argv:
         from tests.workbench_bench.host_delivery import live
         reply = live

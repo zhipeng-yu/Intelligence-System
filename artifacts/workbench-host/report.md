@@ -1,3 +1,42 @@
+# 续聊、交付与交互优化 · 2026-12-29 本地验收
+
+基于 `ffab834`，仅在 Windows 合成账号、独立工作目录和回环固定回包下验收。未提交正式任务、调用真实模型、发布、切换正式处理器或推送 Git。正式版本见下一节。
+
+## 结果
+
+- Node 258 项、工作台 Python 368 项通过。Wrangler 4.164.0 本地编译 Pages Functions 成功。独立本地 D1 应用 36 项迁移至 [0039](../../migrations/0039_workbench_followups.sql)，核对附件移交、待结算记录、删除清理和外键。R2 用模拟存储。
+- [停止与分支](../../tests/test_workbench_branch.py) 注入停止回执失配，恢复后仅提交新问题。核对工作目录、计费基数、分支切点缺失及连续分支。另在 [接口测试](../../tests/workbench-native.test.mjs) 验证连续三次分支使用各自的有效副本，副本不全时不授予恢复标记。原生回执匹配时照常续聊或分支。无法复原正式站最初失配的原因，异常线程未删除。
+- [成品识别](../../tests/test_workbench_native_files.py) 验证未写链接的 PPTX、空正文、子目录明文路径、页码链接、草稿、旧件和单件损坏。明确链接优先，自动寻找本轮新增或变更的常见成品，范围为工作目录根部及 out、output、outputs、deliverables、成品、作品。其他目录需明确路径。文件名与位置只能帮助判断交付意图。
+- [八路与交付](../../tests/workbench_bench/host_delivery.mjs) 用官方 App Server 实跑 PowerShell、CMD、Python、Node 和 Chrome，八路结算 2,400 点。1440、390 两种视口各上传 2 件、查看 5 张过程图、下载并核验 8 件成品。另验文字追加、断网、重登、停止、待发附件预览、编辑、排序、删除、暂停、刷新和继续，实读下一轮附件并下载无链接 HTML。
+- 排队独立于本轮追加。文字可转为本轮追加，带附件的消息按下一轮交付。接口覆盖重复收件、三次并发领取、分片与同账号复用、跨账号拒绝、版本固定、余额不足和模型不可用。待发不占执行租约，转为正式任务时沿用原计量规则。
+- [过程与回复](../../tests/workbench_bench/conversation.mjs) 核验搜索外链、命令输出复制及主题。实时、完成、刷新均保留 70 条公开进展、两个链接与长回答。[文件预览](../../tests/workbench_bench/file_preview.mjs) 在 1440、1230、390 下验证自动预览开关、PDF 第 2 页选区 PNG 与引用、Office、放映和版本。宽度超过 1023 像素默认开启新成品预览，可在聊天标题菜单切换。导航、分支、输入法、断点续传及回复排版测试通过。
+
+## 流式计时
+
+从处理器收到 App Server 首段正文到 Chrome 首次写入回复 DOM，9 轮中位数 66 毫秒。下表每组重复 3 次。只呈现真实快照，未模拟逐字输入。
+
+| 固定回包 | 首段至网页（毫秒） | 可见更新次数 | 单轮更新间隔中位数（毫秒） |
+| --- | --- | --- | --- |
+| 100 字，每字 40 毫秒 | 92、98、117 | 41、41、40 | 100、100、100 |
+| 先静默 3.5 秒，再同速输出 100 字 | 22、10、10 | 42、42、42 | 100、100、100 |
+| 12 字，每字 20 毫秒 | 81、37、66 | 3、4、4 | 107、99、102 |
+
+审查基线中，连续 100 字约 20 次更新，静默后首段至网页约 1.27–1.36 秒。最终复测首轮从点击发送前至处理器首段另耗 4.41 秒，已启动且无人工静默的后续轮次为 0.39–0.60 秒。真实模型生成耗时、输出质量、正式网络、线上 D1/R2、公网搜索和实体手机未验。
+
+## 复测
+
+在项目根目录运行，`$qa` 指向已安装 playwright-core 的独立测试目录。计时模式仅使用固定回包。
+
+```powershell
+node --test tests/*.test.mjs
+python -B -X utf8 -m unittest discover -s tests -p "test_workbench*.py"
+node tests/workbench_bench/host_delivery.mjs $qa --live
+node tests/workbench_bench/public_events.mjs $qa --timing
+foreach ($test in 'public_events','parity','branch','composer','navigation','conversation','reply','file_preview','upload_retry') {
+  node "tests/workbench_bench/$test.mjs" $qa
+}
+```
+
 # 聊天进度与图片预览 · 2026-12-29
 
 北京时间 11:43:31 正式 D1 应用 `0038`，共 35 项。11:43:37 [正式站](https://ledu-school-archive.pages.dev/) Pages `9f11bc92-1d7f-4abd-881d-151dc94a30c2` 发布网页和 Functions。11:46:12 处理器从 `32054e8` 切至 `1181523`，与站点同版。

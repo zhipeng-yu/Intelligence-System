@@ -8,9 +8,40 @@ import { createInterface } from 'node:readline';
 import { setTimeout as wait } from 'node:timers/promises';
 
 const {chromium} = createRequire(join(resolve(process.argv[2]),'package.json'))('playwright-core');
+const timing = process.argv.includes('--timing');
 const server = spawn(process.execPath, ['tests/preview-server.mjs','--workbench-demo','--native-fixture',
-  '--fixture-events','--exit-on-stdin-close'], {windowsHide:true,stdio:['pipe','pipe','inherit'],
+  timing?'--fixture-stream':'--fixture-events','--exit-on-stdin-close'], {windowsHide:true,stdio:['pipe','pipe',timing?'pipe':'inherit'],
   env:{ ...process.env, LEDU_PREVIEW_PORT:'0' }});
+const arrivals = [];
+if (timing) createInterface({input:server.stderr}).on('line',line=>{
+  if (/^first-text \d+$/.test(line)) arrivals.push(Number(line.split(' ')[1]));
+  else console.error(line);
+});
+async function measure(page) {
+  for (let i=0;i<3;i++) for (const [label,letter,length] of [['LONG','春',100],['PAUSE','秋',100],['SHORT','夏',12]]) {
+    await page.evaluate(letter=>{
+      window.trace = [];
+      window.observer = new MutationObserver(()=>{
+        const text = document.querySelector('#wbTranscript article:last-child .wb-prose:not(.wb-commentary)')?.textContent;
+        if (text?.startsWith(letter) && window.trace.at(-1)?.[1]!==text.length) window.trace.push([Date.now(),text.length]);
+      });
+      window.observer.observe(document.body,{childList:true,subtree:true,characterData:true});
+    },letter);
+    await page.locator('#wbInput').fill(label);
+    const sent = Date.now();
+    await page.locator('#wbSend').click();
+    await page.waitForFunction(n=>window.trace.at(-1)?.[1]===n,length,{timeout:20000});
+    await page.locator('.wb-live').waitFor({state:'detached'});
+    const trace = await page.evaluate(()=>{ window.observer.disconnect(); return window.trace; });
+    assert.equal(await page.locator('#wbTranscript article:last-child .wb-prose').last().textContent(),letter.repeat(length));
+    assert.ok(trace.every((row,j)=>!j || row[1]>trace[j-1][1]));
+    const start = arrivals.shift();
+    assert.ok(start>=sent && start<=trace[0][0]);
+    const gaps = trace.slice(1).map(([at],j)=>at-trace[j][0]).sort((a,b)=>a-b);
+    console.log(JSON.stringify({label,sourceMs:start-sent,firstMs:trace[0][0]-start,firstChars:trace[0][1],
+      updates:trace.length,medianGapMs:gaps[Math.floor(gaps.length/2)]}));
+  }
+}
 const closed = once(server,'close');
 let browser;
 try {
@@ -24,6 +55,17 @@ try {
   const errors = [];
   page.on('pageerror', err=>errors.push(err.message));
   await page.goto(origin);
+  if (timing) await measure(page);
+  else await checkEvents(page,origin);
+  assert.deepEqual(errors,[]);
+} finally {
+  await browser?.close();
+  server.stdin.end();
+  if (!await Promise.race([closed,wait(12000,null,{ref:false})])) server.kill();
+  await closed;
+}
+
+async function checkEvents(page,origin) {
   await page.locator('#wbInput').fill('CHECK-EVENTS');
   const sent = page.waitForResponse(r=>r.url().endsWith('/workbench/messages'));
   await page.locator('#wbSend').click();
@@ -50,10 +92,4 @@ try {
   const detail = await (await page.request.get(origin+'/api/workbench/threads/'+receipt.thread_id,
     {headers:{'X-Workbench-User':'u0'}})).json();
   assert.ok(detail.messages.at(-1).content===expected.replace('参考','[参考](https://example.org/article)'));
-  assert.deepEqual(errors,[]);
-} finally {
-  await browser?.close();
-  server.stdin.end();
-  if (!await Promise.race([closed,wait(12000,null,{ref:false})])) server.kill();
-  await closed;
 }

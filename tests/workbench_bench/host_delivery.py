@@ -112,13 +112,18 @@ def delivery(req):
         return answer("固定回包未取得预期工具结果。")
     return answer("两班共 42 人。已核对文档、图片、音视频和浏览器操作。\n\n"
                   "[Word](out/report.docx) [Excel](out/totals.xlsx) [PPT](out/class.pptx) "
-                  "[PDF](out/handout.pdf) [视频](out/chart.mp4) [音频原件](out/sample.wav) "
+                  "[PDF](out/handout.pdf#page=1) [视频](out/chart.mp4) [音频原件](out/sample.wav) "
                   "[媒体](out/media.zip)\n\n![预览](out/page.png)")
 
 
 def live(req):
     # The synthetic teacher can only choose a canned scenario.
     text = str(req["input"])
+    if "QUEUED-FILE" in text:
+        if req["input"][-1].get("type") == "custom_tool_call_output":
+            return answer("下一轮附件已读取，成品已生成。" if "QUEUE-OK" in str(req["input"][-1]) else "附件未读取")
+        return command("if (Get-ChildItem in/*.txt | Select-String -SimpleMatch 'NEXT-BYTES') { "
+                       "Set-Content -Encoding ascii queued.html '<p>Next result</p>'; Write-Output QUEUE-OK }")
     if "RECOVER-DEMO" in text:
         if req["input"][-1].get("type") == "custom_tool_call_output":
             return answer("停止后工作目录已恢复" if "RECOVERED" in str(req["input"][-1]) else "未恢复")

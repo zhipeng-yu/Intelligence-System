@@ -147,6 +147,19 @@ class Transport(unittest.TestCase):
 
 
 class ProgressTests(unittest.TestCase):
+    def test_first_text_wakes_a_sender_already_waiting_on_an_idle_stage(self):
+        from queue import Queue
+        sent = Queue()
+        with patch.object(worker, "PROGRESS_INTERVAL", 5):
+            progress = worker.Progress(Mock(post=lambda action, data: sent.put(data)), worker.Lease(task(), threading.Event()))
+            self.addCleanup(progress.close)
+            progress("", "正在接收附件")
+            self.assertEqual(sent.get(timeout=2)["stage"], "正在接收附件")
+            progress("", "正在阅读附件")
+            time.sleep(.05)
+            progress("第一个字", "正在回答")
+            self.assertEqual(sent.get(timeout=1)["text"], "第一个字")
+
     def test_buffered_drafts_are_projected_before_transport_including_partial_paths(self):
         from queue import Queue
         sent = Queue()

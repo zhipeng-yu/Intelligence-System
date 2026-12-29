@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 
-from .workbench_appserver import MissingThread, Rpc, identifier, public_text
+from .workbench_appserver import MissingCut, MissingThread, Rpc, TurnMismatch, identifier, public_text
 from .workbench_desktop import WORKBENCH_DEFAULT, cli_environment, installed_cli
 from .workbench_execution import (
     Cancelled, ExecutorOffline, TaskError,
@@ -335,6 +335,14 @@ class Native:
                 args = cancelled, model, effort, history, progress, usage, job, verify, check, poll_question
                 try:
                     return self._execute(path, task, messages, *args)
+                except MissingCut:
+                    point = job.get("branch") or {}
+                    if not self.local or not point.get("verified_prefix"):
+                        raise
+                    # No turn/start has been sent. Re-read only the branch's
+                    # own authorized prefix. Never resume or delete its source.
+                    cold = [dict(m, files=[]) for m in messages]
+                    return self._execute(path, task, cold, *args, web_branch=True)
                 except MissingThread:
                     if job.get("branch"):
                         raise TaskError("未找到官方分支会话，无法继续。原聊天和网站记录已保留。") from None
@@ -378,7 +386,7 @@ class Native:
             if point["position"] == 0 and point["status"] == "failed":
                 # Submission failed before a first turn existed. No prefix to inherit.
                 return None
-            raise TaskError(error)
+            raise MissingCut(error)
         parent = json.loads(path.read_bytes())
         entry = {k: parent[k] for k in ("scope", "thread_id", "job_id", "files")}
         if (entry["scope"] != scope or entry["thread_id"] != point["thread_id"]
@@ -388,13 +396,15 @@ class Native:
             # A failed upload or admission may never have started a native turn.
             point = dict(point, through_prior=True, turns=point["position"])
         elif parent["job_id"] != point["head"]:
-            raise TaskError(error)
+            raise MissingCut(error)
         return dict(point, source=source), parent
 
-    def _execute(self, path, task, messages, cancelled, model, effort, history, progress, usage, job, verify, check, poll_question, *, recovered=None):
+    def _execute(self, path, task, messages, cancelled, model, effort, history, progress, usage, job, verify, check, poll_question, *, recovered=None, web_branch=False):
         root = Path(tempfile.mkdtemp(dir=task, prefix="work-"))
         previous = json.loads(path.read_bytes()) if path.exists() else None
-        branch = self.branch_source(job["branch"], check) if job.get("branch") else None
+        branch = self.branch_source(job["branch"], check) if job.get("branch") and not web_branch else None
+        if web_branch and previous:
+            raise ValueError
         # Creating a fork needs a verified official cut. An existing branch
         # already has its own account-scoped D1 transcript, like any other chat.
         if previous:
@@ -414,7 +424,13 @@ class Native:
                     entry = {k: previous[k] for k in ("scope", "thread_id", "job_id", "files")}
                     if check(entry, workspace=True)["keep"] == [entry["job_id"]]:
                         recovered = previous
-                self.forget(task, previous, cancelled, keep_workspace=bool(recovered))
+                try:
+                    self.forget(task, previous, cancelled, keep_workspace=bool(recovered))
+                except TurnMismatch:
+                    # A later failed submission can leave the old binding
+                    # behind. Never delete a rollout whose tail changed.
+                    if not self.local or not (interrupted or previous["total"] == 0):
+                        raise
                 path.unlink()
                 previous = None
 
@@ -427,7 +443,9 @@ class Native:
         prior_root = self.workspaces / job["native_scope"] / identifier(owner["workspace"]) if owner else None
         activity = getattr(progress, "activity", None)
         if activity:
-            if branch:
+            if web_branch:
+                activity.note("原生分支点不可用，已按本分支的网站历史和附件新建会话。")
+            elif branch:
                 activity.note("正在从所选轮次建立分支，仅带入分支点前的历史和本轮附件。")
             elif not resumed and (len(job["messages"]) > 1 or job.get("next_cursor")):
                 activity.note("停止后继续，已提供此前对话与附件索引。" if previous and previous.get("interrupted")
@@ -494,9 +512,24 @@ class Native:
             self.authenticate(rpc)
             rpc.poll_question = poll_question
             self.register(rpc, root)
-            tid, env = rpc.open(connection, root, self.server_home, self.provider, model, effort, previous,
-                                **({"branch": branch} if branch else {}),
-                                **({"source": self.thread_source(state["scope"])} if self.source else {}))
+            source = {"source": self.thread_source(state["scope"])} if self.source else {}
+            continuing = previous
+            try:
+                tid, env = rpc.open(connection, root, self.server_home, self.provider, model, effort, previous,
+                                    **({"branch": branch} if branch else {}), **source)
+            except TurnMismatch as exc:
+                if branch:
+                    raise MissingCut(str(exc)) from None
+                if not (self.local and previous and previous.get("interrupted")):
+                    raise
+                # The verified stop already supplied the entire website index.
+                # Preserve this chat's workspace but never use the changed rollout.
+                if activity:
+                    activity.note("停止回执与原生末轮不一致，已按本聊天的历史和附件新建会话。")
+                continuing = None
+                state.pop("forked_from", None)
+                state["agents"] = {}
+                tid, env = rpc.open(connection, root, self.server_home, self.provider, model, effort, None, **source)
             self.guard(rpc, tid)
             state["codex"] = tid
             # A crash must leave a recoverable tombstone, never a resumable
@@ -511,8 +544,8 @@ class Native:
 
             checkpoint()
             with self.image_scope(tid, child):
-                initial = previous["total"] if previous else 0
-                if previous and previous.get("interrupted") or branch and branch[0]["position"]:
+                initial = continuing["total"] if continuing else 0
+                if continuing and continuing.get("interrupted") or branch and branch[0]["position"]:
                     initial = None
                 if activity:
                     activity.lease.event("turn-start")

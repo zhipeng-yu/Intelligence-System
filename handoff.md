@@ -4,9 +4,9 @@
 
 [性能与上线验收](artifacts/workbench-host/performance-604bb33.md) · [原生能力验收](artifacts/workbench-host/native-audit-20261225.md)
 
-[0038](migrations/0038_workbench_viewed_images.sql) 记录工作目录图像的 R2 预览。按账号读取，分支共享，最后一个引用删除后清理。旧事件无图不补录。回退保留表和触发器。
+本地待发布 [0039](migrations/0039_workbench_followups.sql)。依次迁移、更新网页与 Functions、切处理器。待发消息按账号和聊天保存，固定提交周、模型、强度、倍率及版本。空闲聊天队首连同附件转入任务表。停止或失败暂停队列。回退保留表和触发器。
 
-回退须保留 `0037` 版本快照与同账号引用规则、`0033`、`0034` 表列、分段读取能力、`0036` 额度视图、触发器、接口、20 亿点续租支持和 `GRADING_PROVIDER=ark`。原低、中档已合并，无法仅凭现有额度区分。
+回退保留 `0038` 过程图及 R2 引用、`0037` 版本快照、`0033`、`0034` 表列及分段读取、`0036` 额度视图、触发器、接口、20 亿点续租支持和 `GRADING_PROVIDER=ark`。原低、中档已合并，无法仅凭现有额度区分。
 
 ## 运行
 
@@ -17,19 +17,19 @@ Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\1181523"
 .\automation\start-workbench.ps1 -Status
 ```
 
-- 默认启动和 `-Install` 自启均用 `NativeCurrentLogin`，可显式加 `-NativeCurrentLogin`，异常不回退。`-Stop` 停机。升级 Codex 先验空线程、固定回包及文件交付。
-- `turn/start.additionalContext={}` 清空应用附加指令。省略该字段会沿用旧值。旧线程及其分支仍可能携带历史指令。教师自填项目说明随原文传入。
+- 默认启动和 `-Install` 自启均用 `NativeCurrentLogin`，异常不回退。`-Stop` 停机。升级 Codex 先验空线程、固定回包及文件交付。
+- `turn/start.additionalContext={}` 清空应用附加指令，省略会沿用旧值。旧线程及分支可能含历史指令。教师项目说明随原文传入。
 - 心跳 5 秒，失联 20 秒停收。租约 90 秒，每 20 秒续租，75 秒未确认即停。静默 60 秒探测，再等 60 秒无响应即中断。追问占一席。卸载线程后 App Server 空闲复用 180 秒。
-- 追加用 `turn/steer`，停止用 `turn/interrupt`。回执不明查原聊天，勿重派。停止与原生中断匹配才续用原线程。分支按官方轮次定位。按账号、聊天分工作目录，每轮更新 `in`，停止及冷恢复可读 `in/000000.txt`。
+- `turn/steer` 追加，`turn/interrupt` 停止。回执不明查原聊天，勿重派。按账号、聊天分目录，每轮更新 `in`。已确认停止但原生末轮失配，或切点缺失且已核实分支副本时，用该聊天的 `in/000000.txt` 和附件新建官方线程，不接入异常线程。
 - `activity` 记录公开事件、命令及输出，凭据脱敏，不传内部推理。浏览器快照用 `browser-preview.png`。模型与强度取自 `status.catalog`，失效须重选。
 - 心跳唤醒本机 Word、Excel、PowerPoint 生成原版式预览。按版本缓存打印页，失败切内容模式。
-- [0037](migrations/0037_workbench_versions.sql) 入队时固定当前版。分支及复用共享不可变原件，各有独立 ID，删完引用才清理。每轮按租约核对历史文件，复制时验摘要和校验器版本，失配并行重取重验。
+- 同账号分支、排队、复用共享不可变原件，独立 ID，末次删除才清理。按租约核对历史文件，验摘要和校验器版本，失配并行重取重验。过程图单独授权，旧事件不补图。
 - 阶段耗时见 `%LOCALAPPDATA%\LeduWorkbench\worker-events.log`（仅阶段和数值，轮换一份）。仅交付文本有变时，`activity.original` 存公开原文。
 - 首字慢先查 WebSocket。App Server 沿用显式 `HTTPS_PROXY` 或 `ALL_PROXY`，否则继承 Windows 已启用的本机 HTTPS 代理。勿硬编码端口。
 
 ## 切换
 
-1. 排队、运行、待结算（`workbench_token_holds`）须清零。Pages 用核准提交的 Functions 和 `.assetsignore` 所列文件及路由，保留并核对包内绑定。PDF.js 6.5.438 脚本及许可来自 npm `pdfjs-dist`。
+1. 排队（含 `0039` 的 `workbench_followups`）、运行、待结算（`workbench_token_holds`）须清零。Pages 用核准提交的 Functions 和 `.assetsignore` 所列文件及路由，核对包内绑定。PDF.js 6.5.438 脚本及许可来自 npm `pdfjs-dist`。
 2. 仅改网页不停机。换处理器趁心跳刚更新，条件确认三项清零并置 `workbench_service.ready=0`。复核暂停和清零后立即停机，心跳可能恢复接单。
 3. 停机后、启动前复核三项。有新任务先恢复原服务核对，勿自动重派。旧目录 `-Uninstall`，新目录安装启动。核对唯一正式进程、自启、连续心跳、在线、非演示、8 路和 9 模型。保留旧版、数据和工作目录。
 

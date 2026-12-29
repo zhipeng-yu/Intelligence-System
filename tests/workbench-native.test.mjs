@@ -55,6 +55,120 @@ async function setup(t, questions = true) {
   return { db, env, call, send, claim, finish, check, remove, deleted };
 }
 
+test('follow-ups are durable, ordered, scoped, editable and leased exactly once after completion', async t => {
+  const {db,call,send,claim,finish,remove} = await setup(t);
+  const first = await send(), job = await claim();
+  const path = 'followups/'+first.thread_id;
+  const fields = content => ({thread_id:first.thread_id,after_request:first.request_id,request_id:id(),content});
+  const a = fields('附件'), b = fields('先做'), c = fields('取消');
+  const add = (item,file) => call('messages',form(item,file),{status:202});
+  const change = (item,action,more={},status=200) => call(path,{...item,action,...more},{method:'PATCH',status});
+  assert.equal((await add(a,'原件')).status,'waiting');
+  assert.equal((await call('messages',form(a))).status,'waiting');
+  await add(b); await add(c,'删除');
+  await call(path,null,{user:1,status:404});
+  await call('messages',form(fields('其他账号')),{user:1,status:404});
+  assert.equal((await call('requests/'+a.request_id)).status,'waiting');
+  const {items} = await call(path);
+  assert.deepEqual(items.map(i=>i.content),['附件','先做','取消']);
+  assert.deepEqual(items[0].files.map(f=>f.name),['同名.txt']);
+  assert.ok(!('object_key' in items[0].files[0]));
+  await call('files/'+items[0].files[0].id,null,{user:1,status:404});
+  await change(items[0],'steer',{active_id:first.request_id},409);
+  await change(items[2],'delete');
+  await call('requests/'+c.request_id,null,{status:410});
+  const moved = await change(items[1],'up');
+  assert.deepEqual(moved.items.map(i=>i.content),['先做','附件']);
+  await change(items[1],'delete',{},409);
+  await change(moved.items[0],'edit',{content:'改好'});
+  assert.equal(await claim(),null);
+  await finish(job);
+  await call('messages',form({thread_id:first.thread_id,request_id:id(),content:'抢先'}),{status:409});
+  const jobs = (await Promise.all([claim(),claim(),claim()])).filter(Boolean);
+  assert.equal(jobs.length,1);
+  assert.equal(jobs[0].messages.at(-1).content,'改好');
+  assert.equal((await call('requests/'+b.request_id)).status,'processing');
+  await finish(jobs[0]);
+  const last = await claim();
+  assert.equal(last.messages.at(-1).files[0].name,'同名.txt');
+  assert.equal(last.messages.at(-1).files[0].id,items[0].files[0].id);
+  assert.equal(last.model,'gpt-6.2-sol');
+  await finish(last);
+  assert.equal(db.sql.prepare('SELECT followup_count n FROM workbench_service').get().n,0);
+  assert.equal((await call(path)).items.length,0);
+  await remove('threads/'+first.thread_id);
+});
+
+test('stop pauses queued messages including late uploads, manual resume keeps shared bytes and steer is atomic', async t => {
+  const {db,call,send,claim,finish,remove,deleted} = await setup(t);
+  const source = await send('','版本'), sourceJob = await claim();
+  const file = sourceJob.messages.at(-1).files[0];
+  await finish(sourceJob);
+  const first = await send(), job = await claim(), path = 'followups/'+first.thread_id;
+  const queue = fields => call('messages',form({request_id:id(),after_request:first.request_id,thread_id:first.thread_id,...fields}),{status:202});
+  await queue({upload_ids:JSON.stringify(['ref:'+file.id])});
+  await remove('threads/'+source.thread_id);
+  assert.equal(deleted.length,0);
+  await finish(job,null,'failed');
+  await queue({content:'再补充'});
+  const {items} = await call(path);
+  assert.ok(items.every(i=>i.paused));
+  assert.equal(await claim(),null);
+  const resumed = await call(path,{...items[0],action:'resume'},{method:'PATCH'});
+  assert.ok(resumed.items.every(i=>!i.paused));
+  const next = await claim();
+  assert.equal(next.messages.at(-1).files[0].name,file.name);
+  const move = {...resumed.items[1],action:'steer',active_id:items[0].request_id};
+  await call(path,move,{method:'PATCH'});
+  await call(path,move,{method:'PATCH',status:409});
+  assert.equal(db.sql.prepare('SELECT message FROM workbench_signals WHERE job_id=?').get(next.id).message,'再补充');
+  await finish(next);
+  await remove('threads/'+first.thread_id);
+  assert.equal(deleted.length,1);
+});
+
+test('queued multipart files retain the selected version through admission changes, no hold before promotion', async t => {
+  const {call,db,send,claim,finish} = await setup(t);
+  const original = await send('','old');
+  await finish(await claim(),'new');
+  const thread = original.thread_id;
+  const [old,current] = (await call('threads/'+thread)).messages.map(m=>m.files[0].id);
+  await call('versions/'+old,{});
+  const first = await send(thread), running = await claim();
+  const uploads = [id(),id()];
+  for (const key of uploads) {
+    db.sql.prepare('INSERT INTO workbench_cleanup VALUES(?,?,1)').run(key,Date.now()+60000);
+    db.sql.prepare("INSERT INTO workbench_uploads(id,user_id,object_key,name,mime,size,ready) VALUES(?,'u0',?,?,'text/plain',6,1)")
+      .run(key,key,key+'.txt');
+  }
+  await call('messages',form({thread_id:thread,request_id:id(),after_request:first.request_id,
+    upload_ids:JSON.stringify([uploads[0],'ref:'+old,uploads[1]])}),{status:202});
+  await call('versions/'+current,{});
+  await finish(running);
+  const path = 'followups/'+thread;
+  const resume = async reason => {
+    const [item] = (await call(path)).items;
+    assert.match(item.paused,reason);
+    assert.equal(db.sql.prepare('SELECT count(*) AS n FROM workbench_token_holds').get().n,0);
+    await call(path,{...item,action:'resume'},{method:'PATCH'});
+  };
+  db.sql.exec("INSERT INTO workbench_token_limits VALUES('u0',0)");
+  assert.equal(await claim(),null);
+  db.sql.exec("DELETE FROM workbench_token_limits WHERE user_id='u0'");
+  await resume(/额度/);
+  const catalog = db.sql.prepare('SELECT catalog FROM workbench_service').get().catalog;
+  db.sql.exec("UPDATE workbench_service SET catalog='[]'");
+  assert.equal(await claim(),null);
+  db.sql.prepare('UPDATE workbench_service SET catalog=?').run(catalog);
+  await resume(/模型/);
+  const queued = await claim();
+  assert.deepEqual(queued.selected_files,[old]);
+  assert.equal(queued.effort,'medium');
+  assert.deepEqual(queued.messages.at(-1).files.map(f=>f.name),[uploads[0]+'.txt','同名.txt',uploads[1]+'.txt']);
+  await finish(queued);
+  assert.equal((await call('status')).quota.used,51);
+});
+
 test('working previews require a live lease, follow the owner and survive only while referenced', async t => {
   const {env, db, call, send, claim, finish, remove, deleted} = await setup(t);
   const objects = new Map();
@@ -187,6 +301,29 @@ test('authenticated detail reports queued work and expires a lost running lease 
   assert.equal((await call(path)).thread.status, 'failed');
 });
 
+test('successive failed branches verify only the immediately preceding source prefix', async t => {
+  const {db,call,send,claim,finish} = await setup(t);
+  const first = await send('','输入');
+  await finish(await claim(),'第一版');
+  let from = await send(first.thread_id,'第二轮输入');
+  await finish(await claim(),null,'failed');
+  for (let i=0;i<3;i++) {
+    const branch = await call('branches/'+from.request_id,{request_id:id(),content:'独立修改 '+i},{status:202});
+    const next = await claim();
+    assert.equal(next.branch.thread_id,from.thread_id);
+    assert.equal(next.branch.verified_prefix,true);
+    assert.deepEqual(next.messages.map(m=>m.content),['练习','答复','独立修改 '+i]);
+    assert.equal(next.native_files,3);
+    await finish(next,null,'failed');
+    from = branch;
+  }
+  const broken = await call('branches/'+from.request_id,{request_id:id()},{status:202});
+  db.sql.prepare('UPDATE workbench_jobs SET copied_from=NULL WHERE thread_id=? AND copied_from IS NOT NULL').run(broken.thread_id);
+  const job = await claim();
+  assert.equal(job.branch.verified_prefix,false);
+  await finish(job,null,'failed');
+});
+
 test('branches copy an authorized prefix and exact question inputs without new charges for history', async t => {
   const { db, call, send, claim, finish, remove, deleted } = await setup(t);
   const first = await send('', '源文件');
@@ -209,6 +346,7 @@ test('branches copy an authorized prefix and exact question inputs without new c
   assert.equal(fork.branch.scope, parent.native_scope);
   assert.equal(fork.branch.turns, 3);
   assert.equal(fork.branch.position, 1);
+  assert.equal(fork.branch.verified_prefix,true);
   assert.equal(fork.branch.head, head.id);
   assert.equal(fork.native_files, 3);
   assert.deepEqual(fork.messages.map(m => m.content), ['练习', '答复', data.content]);

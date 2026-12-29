@@ -31,10 +31,11 @@ export async function service(env, { worker = false } = {}) {
     : await env.DB.prepare('SELECT * FROM workbench_service WHERE singleton=1').first());
   if (!state || state.demo !== Number(demo)) return { online: false, demo, models: [], catalog: null };
   const online = Boolean(state.ready && state.seen_ms > Date.now() - 20000);
-  if (worker) return { online, parallel: state.parallel ?? 2, queued: state.queued, overdue: state.overdue };
+  if (worker) return { online, parallel: state.parallel ?? 2, queued: state.queued, overdue: state.overdue, waiting: state.followup_count };
   const catalog = pricedCatalog(JSON.parse(state.catalog), demo);
   return { online: online && (demo || catalog.some(item => item.is_default)), demo,
     ...(state.branch_ms === state.seen_ms && { branch: true }),
+    ...('followup_count' in state && { followups: true }),
     models: catalog?.map(item => item.id) ?? JSON.parse(state.models), catalog };
 }
 
@@ -123,22 +124,25 @@ export async function attachments(form, env, userId, jobId = null, rejected = nu
 export async function storeFiles(env, uploads, jobId, role, mutations, resultId = null) {
   const db = env.DB;
   if (!uploads.length) return db.batch(mutations());
+  const waiting = role === 'followup';
+  const target = waiting ? 'workbench_followup_files' : 'workbench_files';
+  const jobs = waiting ? 'workbench_followups' : 'workbench_jobs';
   if (uploads[0].staged) {
     // An expired, deleted, consumed or foreign id must abort the WHOLE turn.
     // LEFT JOIN deliberately produces a NOT NULL violation in that case.
     // A failed lease UPDATE selects no job, so it consumes no uploads.
-    if (role === 'user' && uploads.some(u => u.source)) {
+    if (waiting || (role === 'user' && uploads.some(u => u.source))) {
       // Resolve immutable sources again, inside the submission transaction. Never accept R2 keys.
       const manifest = JSON.stringify(uploads.map(u => [u.id, u.source || null]));
-      return db.batch([...mutations(), statement(db, `INSERT INTO workbench_files(id,job_id,role,name,mime,size,object_key)
+      return db.batch([...mutations(), statement(db, `INSERT INTO ${target}(id,job_id,role,name,mime,size,object_key)
         SELECT json_extract(a.value,'$[0]'),j.id,'user',coalesce(u.name,f.name),coalesce(u.mime,f.mime),
           coalesce(u.size,f.size),coalesce(u.object_key,f.object_key)
-        FROM workbench_jobs j CROSS JOIN json_each(?1) a
+        FROM ${jobs} j CROSS JOIN json_each(?1) a
         LEFT JOIN workbench_uploads u ON json_extract(a.value,'$[1]') IS NULL AND u.id=json_extract(a.value,'$[0]')
           AND u.user_id=j.user_id AND u.ready=1 AND u.job_id IS NULL
         LEFT JOIN workbench_files f ON f.id=json_extract(a.value,'$[1]')
           AND EXISTS(SELECT 1 FROM workbench_jobs s WHERE s.id=f.job_id AND s.user_id=j.user_id)
-        WHERE j.id=?2 AND j.status='queued' ORDER BY a.key`, manifest,jobId)]);
+        WHERE j.id=?2 ${waiting ? '' : "AND j.status='queued'"} ORDER BY a.key`, manifest,jobId)]);
     }
     const ids = JSON.stringify(uploads.map(u => u.id));
     return db.batch([...mutations(), statement(db, `INSERT INTO workbench_files(id,job_id,role,name,mime,size,object_key)
@@ -156,9 +160,9 @@ export async function storeFiles(env, uploads, jobId, role, mutations, resultId 
       env.BUCKET.put(u.key, u.file.stream(), { httpMetadata: { contentType: u.mime } })));
     const failed = writes.find(result => result.status === 'rejected');
     if (failed) throw failed.reason;
-    const files = uploads.map(u => statement(db, `INSERT INTO workbench_files(id,job_id,role,name,mime,size,object_key)
-      SELECT ?1,id,?3,?4,?5,?6,?7 FROM workbench_jobs WHERE id=?2 AND result_id IS ?8`,
-      u.id, jobId, role, u.name, u.mime, u.size, u.key, resultId));
+    const files = uploads.map(u => statement(db, `INSERT INTO ${target}(id,job_id,role,name,mime,size,object_key)
+      SELECT ?1,id,?3,?4,?5,?6,?7 FROM ${jobs} WHERE id=?2 AND ${waiting ? 'NULL' : 'result_id'} IS ?8`,
+      u.id, jobId, waiting ? 'user' : role, u.name, u.mime, u.size, u.key, resultId));
     const committed = await db.batch([...mutations(), ...files]);
     if (committed.at(-1).meta.changes) return committed;
     await discard(env, uploads);

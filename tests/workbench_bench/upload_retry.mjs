@@ -110,7 +110,11 @@ for path, size, data in zip(sys.argv[1:3], (131775639,385536), (protected,plain)
       mode = 'lose';
       await send.click();
       await retry.waitFor();
-      await page.locator('a[download="课堂练习.pdf"]').last().waitFor({ timeout: 45000 });
+      const output = page.getByRole('button',{name:'预览 课堂练习.pdf',exact:true}).last();
+      await output.waitFor({timeout:45000});
+      if (width===390) await output.click();
+      await page.locator('#wbViewer a[download="课堂练习.pdf"]').waitFor({timeout:5000});
+      await page.locator('#wbViewer').getByRole('button',{name:'关闭',exact:true}).click();
       const href = await page.locator('a[download="合成期末大讲义.pdf"]').first().getAttribute('href');
       const original = await fetch(new URL(href, origin), { headers: { Origin: origin, 'X-Workbench-User': 'u0' } });
       assert.equal(original.status, 200);

@@ -64,7 +64,7 @@ pdf.save('handout.pdf')
 with zipfile.ZipFile('pack.zip','w') as z: z.writestr('list.txt','18,24')
 `],{cwd:dir,windowsHide:true});
 
-const origin = 'http://127.0.0.1:8940', api = origin+'/api/workbench/';
+let origin, api;
 const {db,env} = await fixture({after(){}},false,false);
 migrateWorkbench(db.sql);
 const storage = new Map();
@@ -95,6 +95,10 @@ const probes = [], pending = new Map();
 let testUnavailable = false;
 const server = createServer(async (req,res) => {
   if (req.url === '/') { res.writeHead(200,{'Content-Type':'text/html;charset=utf-8','Set-Cookie':'test_session=synthetic; Path=/; SameSite=Strict; HttpOnly'}); return res.end(html); }
+  if (/^\/workbench-pdfjs-6\.5\.438(?:\.worker)?\.min\.js$/.test(req.url)) {
+    res.writeHead(200,{'Content-Type':'application/javascript'});
+    return res.end(readFileSync(new URL('../..'+req.url,import.meta.url)));
+  }
   if (req.url === '/probe') { probes.push(req.headers.cookie); return res.end(); }
   if (req.url === '/api/auth/me') return res.end(JSON.stringify({authenticated:true,user:{id:'u0'}}));
   if (!req.url.startsWith('/api/workbench/')) { res.writeHead(204); return res.end(); }
@@ -123,8 +127,10 @@ const server = createServer(async (req,res) => {
   const result = await onRequest({request,env});
   res.writeHead(result.status,Object.fromEntries(result.headers));
   res.end(Buffer.from(await result.arrayBuffer()));
-}).listen(8940,'127.0.0.1');
+}).listen(0,'127.0.0.1');
 await once(server,'listening');
+origin = 'http://127.0.0.1:'+server.address().port;
+api = origin+'/api/workbench/';
 const browser = await chromium.launch({channel:'chrome',headless:true});
 try {
   for (const [width,height] of [[1440,900],[1230,748],[390,844]]) {
@@ -171,8 +177,20 @@ try {
       await page.goto(origin);
       if (width === 1230) await page.locator('body[data-wb-dark]').waitFor();
       await send('汇总人数','第一版\n[下载清单](list.txt)',[['list.txt','old-version']]);
+      if (!mobile) {
+        await view.locator('header strong').filter({hasText:'list.txt'}).waitFor();
+        await button(view,'关闭').click();
+      }
+      await page.locator('#wbTitle').click();
+      await page.getByText(mobile?'开启成品自动预览':'关闭成品自动预览',{exact:true}).click();
       await send('整理表格','班级资料\n[Word](report.docx) [Excel](table.xlsx) [PPT](slides.pptx) [PDF](handout.pdf)',
         [['report.docx'],['table.xlsx'],['slides.pptx'],['handout.pdf']]);
+      if (mobile) {
+        await view.locator('header strong').filter({hasText:'report.docx'}).waitFor();
+        await button(view,'关闭').click();
+        await page.locator('#wbTitle').click();
+        await page.getByText('关闭成品自动预览',{exact:true}).click();
+      } else assert.equal(await view.isVisible(),false);
       await send('更新清单并附图','第二版\n\n![蓝色图](blue.png)\n\n[保存蓝色原图](blue.png)',
         [['blue.png'],['green.png'],['list.txt','new-version'],
           ['pack.zip'],['sample.html','<button onclick="this.textContent=6*7">互动</button><script>try {parent.sampleRan=true} catch {} fetch("/probe",{credentials:"include",mode:"no-cors"})</script>']]);
@@ -283,7 +301,23 @@ try {
       assert.equal(await page.evaluate(async url=>(await (await fetch(url)).text()).slice(0,5),pdf),'%PDF-');
       await page.waitForTimeout(700);
       await shot('pdf');
-      await button(view,'关闭').click();
+      await button(view,'选取 PDF 区域').click();
+      await view.locator('.wb-page img[alt*="第 1 页"]').waitFor();
+      await button(view,'下一页').click();
+      const second = view.locator('.wb-page img[alt*="第 2 页"]');
+      await second.waitFor();
+      await shot('pdf-region');
+      await button(view,'框选引用').click();
+      const bounds = await second.boundingBox();
+      await page.mouse.move(bounds.x+22,bounds.y+24);
+      await page.mouse.down();
+      await page.mouse.move(bounds.x+175,bounds.y+110);
+      await page.mouse.up();
+      await button(page.locator('#wbDrafts'),'预览图片 选区.png').waitFor();
+      assert.match(await page.locator('#wbInput').inputValue(),/handout.pdf · 第 2 页 · 选区/);
+      await button(page.locator('#wbDrafts'),'移除 选区.png').click();
+      await page.locator('#wbInput').fill('');
+      if (!mobile) await button(view,'关闭').click();
       await open('pack.zip');
       await view.getByText('list.txt',{exact:true}).waitFor();
       await button(view,'关闭').click();

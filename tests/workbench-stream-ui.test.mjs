@@ -245,7 +245,7 @@ function page(arrival = '') {
     return true;
   }};
   const state = { tab, id: 'chat', detail: { thread, messages: [question] }, threads: [], status: { online: true } };
-  Object.assign(ui, { node, state, stream, transcript, el: () => node('div'), visible: () => true,
+  Object.assign(ui, { node, state, stream, transcript, el: () => node('div'), visible: () => true, autoPreview:()=>false,
     document:{createElementNS:(_, tag) => node(tag)}, base:'/api/workbench/', fileUrl:id => '/api/workbench/files/' + id,
     requestAnimationFrame(fn) { return frames.push(fn); },
     reducedMotion: { matches: false },
@@ -426,6 +426,21 @@ test('a confirmed queued detail saves one poll and rechecks immediately on recon
   assert.equal(calls.length,2);
 });
 
+test('initial short answers have a fast polling window and no synthetic intermediate text', async () => {
+  const { calls, transcript, tick } = page();
+  const idle = { ...thread, queued:false, revision:0, signals:[] };
+  for (let i=0;i<5;i++) {
+    calls[i].resolve(idle);
+    await flush();
+    assert.equal(transcript.lastChild.childNodes[0].textContent,'');
+    tick(100);
+  }
+  calls[5].resolve({...packet(1,'夏夏'),queued:false,signals:[]});
+  await flush();
+  assert.equal(transcript.lastChild.childNodes[0].textContent,'夏夏');
+  tick(90);
+});
+
 test('live polls follow actual queue and tool events, slow down when idle and preserve the current question', async () => {
   const { calls, transcript, tick, ui } = page();
   const article = transcript.lastChild;
@@ -533,16 +548,16 @@ test('only rendered events are acknowledged and text-only updates preserve the v
   const activity = {plan:[],agents:[],steps:[{agent:0,title:'已执行',kind:'commentary',state:'update'}]};
   calls[0].resolve({...packet(1,'一'),queued:false,activity,snapshot:'first'});
   await flush();
-  tick(200);
+  tick(90);
   assert.match(calls[1].path, /snapshot=first/);
   calls[1].resolve({...packet(2,'一二'),queued:false,snapshot:'first'});
   await flush();
   assert.match(article.textContent,/已执行.*一二/);
-  tick(200);
+  tick(90);
   assert.match(calls[2].path, /snapshot=first/);
   calls[2].resolve({...packet(3,'一二三'),queued:false,activity:{plan:[],agents:[],steps:[]}});
   await flush();
-  tick(200);
+  tick(90);
   assert.doesNotMatch(calls[3].path, /snapshot=/);
   assert.doesNotMatch(article.textContent,/已执行/);
 });
@@ -559,22 +574,22 @@ test('live commentary updates in place, thinking requires a public event and the
   const note = article.childNodes[0].childNodes[0];
   assert.equal(note.textContent,'先看图');
   assert.equal(stage.textContent,'正在处理');
-  tick(200);
+  tick(90);
   calls[1].resolve(live(2,'先看图，再核对数据。','',true));
   await flush();
   assert.equal(article.childNodes[0].childNodes[0],note);
   assert.equal(note.textContent,'先看图，再核对数据。');
   assert.equal(stage.textContent,'正在思考');
   assert.equal(stage.hidden,false);
-  tick(200);
+  tick(90);
   calls[2].resolve(live(3,note.textContent,'**结果**'));
   await flush();
   assert.equal(article.childNodes[1].textContent,'结果');
   assert.equal(stage.hidden,true);
-  tick(200);
+  tick(90);
   calls[3].resolve({...thread,revision:3,queued:false});
   await flush();
-  tick(500);
+  tick(120);
 });
 
 test('history logs open on demand and unchanged articles survive paging while edits rebuild their actions', () => {
@@ -650,7 +665,7 @@ test('overlapping status refreshes share a request and recover once, with no off
   const ui = {
     state:current, visible:()=>true, pollTimer:null, clearTimeout(){}, setTimeout(){},
     request(path) { paths.push(path); return status.promise; },
-    el:()=>({}), picker:{}, renderAccount(){}, syncComposer(){}, updateControls(){},
+    el:()=>({}), picker:{}, renderAccount(){}, syncComposer(){}, syncQueue(){}, updateControls(){},
     loadHistory(){ paths.push('history'); }, loadDetail(){ paths.push('detail'); },
     workbenchReceipts:()=>[thread], liveReply:{ watch:{healthy:()=>true} }
   };

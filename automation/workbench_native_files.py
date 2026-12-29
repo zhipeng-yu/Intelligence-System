@@ -66,24 +66,62 @@ def validated_output(root, path):
     return _check(path)
 
 
+_OUTPUT_DIRS = {"out", "output", "outputs", "deliverables", "成品", "作品"}
+_DOCUMENTS = {"docx", "xlsx", "pptx", "pdf", "zip", "html", "htm", "csv", "tsv"}
+_SCRATCH = re.compile(r"^(?:~\$|(?:tmp|temp|draft|scratch|preview|thumb|check|render)(?:\d|[._ -]|$))"
+                      r"|(?:草稿|初稿|临时|预览|中间图|缩略图)", re.I)
+
+
 def candidates(root):
-    """Fingerprint only the two public output locations, never crawl a project."""
+    """Observe this chat's root and designated output trees, never project dependencies."""
     result = {}
-    for folder in (root, root / "out"):
+    pending = [root]
+    while pending:
+        folder = pending.pop()
         try:
             _check(folder, directory=True)
             for path in folder.iterdir():
-                if (path.name.startswith(".") or path.name.casefold() == "browser-preview.png"
-                        or path.suffix[1:].lower() not in FORMATS):
+                if path.name.startswith(".") or path.name.casefold() == "browser-preview.png":
                     continue
                 try:
-                    info = _check(path)
-                    result[path] = info.st_size, info.st_mtime_ns, info.st_ino
+                    if (folder == root and path.name.casefold() not in _OUTPUT_DIRS
+                            and path.suffix[1:].lower() not in FORMATS):
+                        continue
+                    info = safe_info(path)
+                    if stat.S_ISDIR(info.st_mode):
+                        if folder != root or path.name.casefold() in _OUTPUT_DIRS:
+                            pending.append(path)
+                    elif stat.S_ISREG(info.st_mode) and path.suffix[1:].lower() in FORMATS:
+                        result[path] = info.st_size, info.st_mtime_ns, info.st_ino
                 except (ValueError, OSError):
                     continue
         except (ValueError, OSError):
             continue
     return result
+
+
+def inferred_output(root, path):
+    if any(_SCRATCH.search(part) for part in path.relative_to(root).parts):
+        return False
+    ext = path.suffix[1:].lower()
+    return (ext in _DOCUMENTS or FORMATS[ext].startswith(("audio/", "video/", "image/"))
+            or path.parent != root and ext in ("txt", "md", "markdown"))
+
+
+def prose_paths(root, mentioned, quoted):
+    """Plain paths outside designated output folders need an exact mention."""
+    names = set(quoted)
+    names.update(re.findall(r'(?<![\w./\\:])(?:[\w.-]+[/\\])+[\w.-]+\.[a-zA-Z0-9]+', mentioned))
+    for name in sorted(names):
+        if "/" not in name and "\\" not in name:
+            continue
+        try:
+            path, _ = _local(root, name)
+            if len(path.relative_to(root).parts) > 1:
+                validated_output(root, path)
+                yield path
+        except (ValueError, OSError, TaskError):
+            continue
 
 
 def _rewrite(text, replace, cite, prose, quoted):
@@ -193,6 +231,9 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
             target = target[1:-1]
         if re.match(r"^(?:https?://|mailto:|#)", target, re.I):
             return match[0]
+        # A URI fragment or query belongs to the viewer, not the filename.
+        # Encoded literal '#' remains part of the filename.
+        target = re.split(r"[?#]", target, maxsplit=1)[0]
         path, bare = _local(root, target)
         try:
             name = select(path)
@@ -219,6 +260,14 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
         content = _rewrite(answer, replace, cite, prose, quoted)
         if before is not None:
             mentioned = re.sub(r"https?://\S+", "", "\n".join(prose))
+            for path in prose_paths(root, mentioned, quoted):
+                try:
+                    info = validated_output(root, path)
+                    if before.get(path) == (info.st_size, info.st_mtime_ns, info.st_ino):
+                        continue
+                    select(path)
+                except (ValueError, TaskError, OSError):
+                    issues.append("file:" + path.name)
             fresh = {}
             for path, stamp in candidates(root).items():
                 if before.get(path) != stamp:
@@ -231,6 +280,20 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
                 token = r"(?<![a-z0-9_./\\-])(?:out[/\\])?" if path.parent != root else r"(?<![a-z0-9_./\\-])"
                 if (path.name.casefold() in quoted or path.relative_to(root).as_posix().casefold() in quoted
                         or re.search(token + re.escape(path.name) + r"(?![a-z0-9_-]|\.[a-z0-9])", mentioned, re.I)):
+                    try:
+                        select(path)
+                    except (ValueError, TaskError, OSError):
+                        issues.append("file:" + path.name)
+            # Keep explicit links first. A final answer often omits some or
+            # all links. Only infer new/changed deliverables, never inputs,
+            # installation files, browser frames or an older version.
+            claimed = {p.name.casefold() for p in selected}
+            for name, paths in fresh.items():
+                if name in claimed:
+                    continue
+                choices = [p for p in paths if inferred_output(root, p)]
+                public = [p for p in choices if p.parent != root]
+                for path in sorted(public or choices):
                     try:
                         select(path)
                     except (ValueError, TaskError, OSError):

@@ -1,5 +1,6 @@
 import { json, randomToken, sameSecret, sha256Hex } from '../../_shared.js';
 import { upload } from './_uploads.js';
+import { promote } from './_followups.js';
 import { hasPreview, officeWorker } from './_office.js';
 import { rates } from './_pricing.js';
 import { pointBudget, recordUsage } from './_quota.js';
@@ -113,7 +114,14 @@ async function branchContext(db, job) {
     FROM workbench_jobs s WHERE s.id=?1 AND s.user_id=?2`, job.branch_from, job.user_id);
   if (!source) return { branch: { missing: true } };
   const { user_id, ...point } = source;
-  return { branch: { ...point, scope: await nativeScope(source), job_id: job.branch_from } };
+  // Only the immutable copied prefix, never later turns of the source, is a
+  // recovery source if an interrupted or failed turn has no native cut.
+  const prefix = await one(db, `SELECT count(*) AS n, count(DISTINCT s.seq) AS copies
+    FROM workbench_jobs j LEFT JOIN workbench_jobs s ON s.seq=j.copied_from
+      AND s.user_id=j.user_id AND s.thread_id=?4 AND s.seq<(SELECT seq FROM workbench_jobs WHERE id=?5)
+    WHERE j.thread_id=?1 AND j.user_id=?2 AND j.seq<?3`,job.thread_id,job.user_id,job.seq,point.thread_id,job.branch_from);
+  return { branch: { ...point, scope: await nativeScope(source), job_id: job.branch_from,
+    verified_prefix: prefix.n === point.position && prefix.copies === prefix.n } };
 }
 
 async function nativeCheck(db, { entries, retain_running, workspace, stopped }) {
@@ -150,6 +158,7 @@ async function claim(env, { parallel = 1, native = false, wait }) {
     state = await service(env, { worker: true });
     if (!state.online) return offline();
     if (state.overdue) await expire(db);
+    if (state.waiting && await promote(db)) break;
     if (state.queued) break;
     if (!interval) return json({ job: null });
     await new Promise(resolve => setTimeout(resolve, interval));

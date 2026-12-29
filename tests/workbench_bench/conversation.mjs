@@ -100,11 +100,14 @@ try {
       await searchTitle.screenshot({path:join(dir,'search-running-'+width+'.png')});
       await searchTitle.click();
       await search.getByText(/example.org\/posters/).waitFor();
+      assert.equal(await search.locator('a').first().getAttribute('href'),'https://example.org/posters');
       const first = log.locator('.wb-command').first();
       await first.locator('summary').click();
       assert.equal(await first.locator('summary code').textContent(),'Get-ChildItem in');
       await first.getByRole('button',{name:'复制命令'}).click();
       assert.equal(await page.evaluate(()=>window.copied),command);
+      await first.getByRole('button',{name:'复制输出'}).click();
+      assert.equal(await page.evaluate(()=>window.copied),'000001.png\n');
       await log.locator('.wb-commentary').last().evaluate(el=>{
         window.note=el;
         const t=el.querySelector('p').firstChild;

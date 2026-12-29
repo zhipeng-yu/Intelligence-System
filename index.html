@@ -975,6 +975,9 @@
     .wb-step [data-state] { flex: none; min-width: 3em; }
     .wb-unavailable { text-decoration: underline dotted; cursor: help; }
     .wb-step pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: .4em 0; }
+    .wb-step pre a { color:var(--wb-link,#1264a3); text-underline-offset:3px; }
+    .wb-image-nav { display:flex; align-items:center; justify-content:center; gap:14px; margin-top:10px; }
+    .wb-image-nav button { padding:6px 14px; border-radius:20px; background:var(--wb-soft,#eee); }
     .wb-step [data-state=inProgress] { color: var(--wb-accent); font-weight: 600; }
     .wb-command summary { font-size: 14px; }
     .wb-command summary code { font: inherit; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -1024,7 +1027,8 @@
     }
     #wbInterrupt::before { content: ''; width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
     #workbenchView #wbInterrupt:disabled { opacity:.6; }
-    #wbForm:has(#wbInterrupt:not([hidden])) #wbOptions { display:none; }
+    #wbForm:has(#wbInterrupt:not([hidden])):has(#wbNext[hidden]) #wbOptions,
+    #wbForm:has(#wbNext:not([hidden])) #wbRunningModel { display:none; }
     #wbRunningModel { margin-inline: auto 6px; min-width: 0; text-align: right; color: var(--wb-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
     .wb-wait { justify-self: start; display: flex; gap: 9px; align-items: center; color: var(--wb-muted); font-size: 14px; }
     .wb-question { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--wb-line,#e5e5e5); border-radius: 16px; color:var(--wb-ink,#202123); background:var(--wb-surface,#fff); overflow-wrap: anywhere; }
@@ -1117,6 +1121,28 @@
     #wbForm #wbAccess { grid-column: 2; }
     #wbForm :is(#wbRecord,#wbInterrupt) { grid-column: 4; }
     #wbForm #wbSend { grid-column: 5; }
+    #wbForm:has(#wbInterrupt:not([hidden])) .wb-tools { grid-template-columns: auto auto minmax(0,1fr) auto auto auto auto; }
+    #wbForm #wbNext { grid-column:5; padding:6px 10px; border-radius:18px; background:var(--wb-soft); font-size:13px; white-space:nowrap; }
+    #wbForm #wbNext:not(:disabled):hover { background:var(--wb-line); }
+    #wbForm #wbNext:disabled { opacity:.55; }
+    #wbForm #wbInterrupt { grid-column:6; }
+    #wbForm:has(#wbInterrupt:not([hidden])) #wbSend { grid-column:7; }
+    #wbForm:has(#wbRecording:not([hidden])) .wb-tools #wbInterrupt:not([hidden]) { display:grid; }
+    #wbQueue { margin:0 6px 6px; padding:4px 10px; border:1px solid var(--wb-line); border-radius:15px; background:var(--wb-pop); font-size:13px; }
+    #wbQueue summary { cursor:pointer; padding:5px 2px; color:var(--wb-muted); }
+    #wbQueueList { max-height:min(23dvh,200px); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+    #wbQueueList > div { display:flex; align-items:center; flex-wrap:wrap; gap:4px; padding:5px 0; border-top:1px solid var(--wb-line); }
+    #wbQueueList span { flex:1 1 135px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+    #wbQueueList button { font-size:13px; padding:7px; border-radius:9px; color:var(--wb-muted); }
+    #wbQueueList button:hover { background:var(--wb-soft); color:var(--wb-ink); }
+    #wbQueueList .wb-queued-file { color:var(--wb-link); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; background:var(--wb-soft); }
+    #wbQueueList textarea { flex:1 0 100%; min-height:58px; color:var(--wb-ink); background:var(--wb-soft); padding:6px; border-radius:8px; }
+    .wb-checking #wbQueue { visibility:hidden; }
+    @container chat (max-width:420px) {
+      #wbQueueList span { flex-basis:100%; }
+      #wbQueueList button { padding:9px; }
+      #wbForm #wbNext { padding-inline:6px; }
+    }
     .wb-tools .wb-icon { height: 32px; width: 32px; }
     #wbAdd { color: var(--wb-muted); border-radius: 50%; }
     #wbAdd svg { width: 19px; height: 19px; transition: transform 180ms var(--ease); }
@@ -2004,6 +2030,7 @@
           <div id="wbNotice" role="status"></div>
           <div id="wbOverflow" class="wb-context-line" hidden><span role="status"></span><button type="button">全文转为 TXT 附件</button></div>
           <div id="wbPending" class="wb-context-line" hidden></div>
+          <details id="wbQueue" open hidden><summary></summary><div id="wbQueueList" aria-label="排队消息"></div></details>
           <div id="wbDraftNote" role="status" hidden><span></span><button type="button" id="wbDismissNote">知道了</button></div>
           <div class="wb-upload" id="wbTransfer" hidden><span id="wbProgressText" role="status"></span><progress id="wbProgress" aria-label="上传进度"></progress><button id="wbStop" type="button">取消上传</button></div>
           <form id="wbForm">
@@ -2016,8 +2043,9 @@
               <textarea id="wbInput" rows="1" aria-label="消息内容" aria-describedby="wbLimit" placeholder="询问 Codex 或制定计划" autocomplete="off"></textarea>
               <button type="button" id="wbAccess" aria-label="完全访问" aria-haspopup="dialog" title="查看工作台权限" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 3v6c0 5-3.5 8-8 11-4.5-3-8-6-8-11V5Z"/><path d="M12 7v5m0 3v.2"/></svg>完全访问</button>
               <button type="button" id="wbOptions" aria-controls="wbChoices" aria-expanded="false" aria-label="选择模型和推理强度"><span id="wbModelLabel">Codex</span><span id="wbEffortLabel">默认</span></button>
-              <button type="button" id="wbRecord" class="wb-icon" title="录音并添加为附件" aria-label="录音并添加为附件" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
               <button type="button" id="wbRunningModel" title="本轮模型与推理强度" hidden></button>
+              <button type="button" id="wbRecord" class="wb-icon" title="录音并添加为附件" aria-label="录音并添加为附件" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
+              <button type="button" id="wbNext" aria-keyshortcuts="Alt+Enter" hidden>下一轮</button>
               <button type="button" id="wbInterrupt" aria-label="停止任务" title="停止任务" hidden></button>
               <button type="submit" class="wb-icon" id="wbSend" aria-label="发送" title="发送" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
             </div>
@@ -3667,11 +3695,47 @@
       element.scrollIntoView({ behavior: reducedMotion.matches ? 'instant' : 'smooth', block: 'start' });
     }
     const imagePreviewDialog = document.querySelector('#imagePreviewDialog');
-    function previewImage(src, name) {
+    function previewImage(src, name, gallery) {
+      imagePreviewDialog.querySelector('.wb-image-nav')?.remove();
       document.querySelector('#imagePreviewContent').src = src;
       document.querySelector('#imagePreviewContent').alt = name;
       document.querySelector('#imagePreviewName').textContent = name;
       imagePreviewDialog.showModal();
+      if (gallery?.length > 1) {
+        let index = gallery.findIndex(img => img.src === document.querySelector('#imagePreviewContent').src);
+        const bar = document.createElement('div'), count = document.createElement('span');
+        bar.className = 'wb-image-nav';
+        const button = (label, step) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.textContent = label;
+          b.onclick = () => show(index + step);
+          return b;
+        };
+        const prev = button('上一张',-1), next = button('下一张',1);
+        bar.append(prev,count,next);
+        const picture = document.querySelector('#imagePreviewContent');
+        picture.after(bar);
+        function show(n) {
+          index = Math.max(0, Math.min(n,gallery.length-1));
+          const img = gallery[index];
+          picture.src = img.src;
+          picture.alt = document.querySelector('#imagePreviewName').textContent = img.alt;
+          count.textContent = (index+1)+' / '+gallery.length;
+          prev.disabled = !index;
+          next.disabled = index === gallery.length-1;
+        }
+        show(index);
+        const keys = e => {
+          if (e.key === 'ArrowLeft') show(index-1);
+          if (e.key === 'ArrowRight') show(index+1);
+        };
+        imagePreviewDialog.addEventListener('keydown',keys);
+        imagePreviewDialog.addEventListener('close',()=>{
+          imagePreviewDialog.removeEventListener('keydown',keys);
+          bar.remove();
+        },{once:true});
+      }
     }
     document.querySelector('#closeImagePreview').addEventListener('click', () => imagePreviewDialog.close());
     imagePreviewDialog.addEventListener('close', () => document.querySelector('#imagePreviewContent').removeAttribute('src'));
@@ -4437,10 +4501,10 @@
       return { percent, label, reset, notice, level: quota.temporary ? 'Ultra' : quotaLevels[quotaLevel(quota)] };
     }
 
-    function workbenchCanSend(state, draft) {
+    function workbenchCanSend(state, draft, queue = false) {
       return Boolean(state.status?.online && !state.checking && !state.posting && !state.deleting && !draft.restoring && draft.text.length <= 20000 &&
         state.status.quota?.remaining !== 0 && !workbenchModelChoice(state).error &&
-        (!state.id || (state.detail && state.detail.thread.status !== 'processing')) &&
+        (!state.id || (state.detail && (state.detail.thread.status !== 'processing' || (queue && state.status.followups)))) &&
         (draft.text.trim() || draft.files.length));
     }
 
@@ -4678,6 +4742,7 @@
       const body = new FormData();
       body.set('request_id', draft.requestId);
       body.set('thread_id', threadId);
+      if (transfer?.after) body.set('after_request',transfer.after);
       body.set('content', draft.text);
       if (!threadId && transfer?.projectId) body.set('project_id', transfer.projectId);
       body.set('model', transfer?.model || 'default');
@@ -4812,7 +4877,8 @@
         encodeURIComponent(thread.request_id) + '&after=';
       let timer, pending, started, revision = 0, failures = 0, checked = 0, ended = false;
       let asked, settled, queued, snapshot, quiet = 0, quick = 0;
-      let priorText = '', prefix = '';
+      let priorText = '', prefix = '', flowing = false;
+      let firstTextUntil = 0;
       function pause() {
         clearTimeout(timer);
         timer = null;
@@ -4871,12 +4937,19 @@
             const waiting = update.signals?.some(s => s.outcome === 'pending');
             if (update.signals) settled = waiting ? null : update.signals.at(-1)?.nonce;
             quiet = changed || queued !== update.queued ? 0 : Math.min(quiet + 1, 3);
+            if (update.queued && !firstTextUntil) firstTextUntil = Date.now()+1500;
+            if (!update.queued && queued !== false) firstTextUntil = Date.now()+6000;
             queued = update.queued;
             // Briefly follow an interaction closely. A long quiet command
             // or unanswered question needs fewer unchanged snapshots.
-            const streaming = changed && (update.text || update.activity?.steps?.at(-1)?.kind === 'commentary');
-            delay = streaming ? 200 : quick || (waiting && quiet < 3) ? 250 :
-              !revision && !quiet ? 220 : [350, 500, 950, 1500][quiet];
+            if (changed) flowing = Boolean(update.text || update.activity?.steps?.at(-1)?.kind === 'commentary');
+            if (flowing) firstTextUntil = 0;
+            // One unchanged revision between two writes is common. Keep
+            // following it closely, without inventing intermediate characters.
+            delay = update.question?.blocking ? [350,500,950,1500][quiet] :
+              flowing && quiet < 2 ? (quiet ? 120 : 90) : quick || (waiting && quiet < 3) ? 150 :
+              Date.now()<firstTextUntil && (!queued || quiet) ? 100 :
+              queued ? [220,350,500,750][quiet] : [150,220,320,450][quiet];
             if (quick) quick--;
           }
           checked = Date.now();
@@ -5214,6 +5287,7 @@
         for (const id of ['Processing','Pinned','UserProjects','ArchiveThreads','ArchiveNote','MenuItems','EditError','MoveTo','Name','Avatar']) el(id).replaceChildren();
         document.body.classList.remove('wb-checking');
         state?.controller.abort();
+        clearQueue();
         state = null;
         drawer.close();
         confirmDialog.close();
@@ -5584,7 +5658,7 @@
           ? '暂时不能发送新消息，仍可查看进度和回答问题。' : '当前服务离线';
         el('ModelNotice').hidden = !status?.online || !el('ModelNotice').textContent;
         const running = liveReply && detail?.thread.status === 'processing';
-        el('Record').hidden = Boolean(running || posting || !audioFormat || !status?.extensions?.includes(audioFormat.extension));
+        el('Record').hidden = Boolean((running && !status?.followups) || posting || !audioFormat || !status?.extensions?.includes(audioFormat.extension));
         el('Interrupt').hidden = !running;
         el('Interrupt').disabled = Boolean(liveReply?.busy || liveReply?.stopping || state.checking || deleting);
         el('Interrupt').title = liveReply?.stopping ? '停止中…' : '停止任务';
@@ -5639,8 +5713,19 @@
           overflow.lastElementChild.disabled = !!(state.posting || item.restoring);
         }
         const pending = item.steer?.requestId === liveReply?.requestId && item.steer?.message === input.value && item.steer?.queued;
-        el('Send').disabled = running ? pending || el('Interrupt').disabled || !input.value.trim() || !!item.files.length || !!item.restoring || !overflow.hidden
+        const next = el('Next');
+        const waiting = !running && state.queueItems?.length && !state.queueItems[0].paused;
+        next.hidden = !running || !state.status?.followups || !(item.text.trim() || item.files.length);
+        el('Options').setAttribute('aria-label',next.hidden ? '选择模型和推理强度' : '选择下一轮模型和推理强度');
+        next.title = '排到下一轮（Alt + Enter）' + (turnModel(state) ? ' · ' + turnModel(state) : '');
+        next.disabled = Boolean(recording || pending || liveReply?.busy || !workbenchCanSend(state,item,true));
+        el('Send').disabled = running ? !!(recording || state.posting || pending || el('Interrupt').disabled ||
+          !input.value.trim() || item.files.length || item.restoring || !overflow.hidden)
           : Boolean(recording) || !workbenchCanSend(state, item);
+        if (!running) {
+          el('Send').title = waiting ? '排到下一轮' : '发送';
+          el('Send').setAttribute('aria-label',el('Send').title);
+        }
       }
 
       function resizeInput() {
@@ -5684,7 +5769,7 @@
         if (state && !view.hidden) updateDraftControls(draft());
       }
       el('Record').addEventListener('click', async () => {
-        if (recording || !audioFormat || !visible() || liveReply || state.posting) return;
+        if (recording || !audioFormat || !visible() || state.posting) return;
         closePopups();
         const take = recording = { owner:state, target:draft() };
         el('Recording').hidden = false;
@@ -6469,8 +6554,8 @@
         };
         content.addEventListener('pointerdown',() => { contentChosen = true; });
         let reading = false;
-        buttons[0].hidden = !file.id;
-        if (file.id) poll();
+        buttons[0].hidden = !file.id || !!file.waiting;
+        if (!buttons[0].hidden) poll();
         else chooseContent();
         async function loadContent() {
           if (reading || signal.aborted) return;
@@ -6497,6 +6582,19 @@
         }
       }
       const narrowPreview = matchMedia('(max-width: 1023px)');
+      const autoPreview = () => {
+        if (state.autoPreview != null) return state.autoPreview;
+        try {
+          const value = localStorage.getItem('wb-auto-preview-'+state.userId);
+          if (value != null) return value === 'on';
+        } catch {}
+        return !narrowPreview.matches;
+      };
+      function toggleAutoPreview() {
+        state.autoPreview = !autoPreview();
+        try { localStorage.setItem('wb-auto-preview-'+state.userId,state.autoPreview?'on':'off'); } catch {}
+        notice(state.autoPreview ? '新成品将自动打开预览。' : '已关闭成品自动预览。');
+      }
       let preview;
       function closePreview() {
         preview?.abort();
@@ -6663,7 +6761,91 @@
         observer.observe(body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
         signal.addEventListener('abort',() => { observer.disconnect(); picking(false); },{once:true});
       }
-      async function previewFile(file, libraryFiles) {
+      // Keep the browser's native PDF reader for text search and continuous
+      // scrolling. Render just the requested page for region references.
+      function pdfRegions(body, tools, url, signal, native) {
+        const toggle = node('button','选取 PDF 区域');
+        tools.append(toggle);
+        const panel = node('div','','wb-original'), box = node('div','','wb-page');
+        const controls = node('div','','wb-pages'), prev = node('button','上一页'), next = node('button','下一页');
+        const pages = node('select','','wb-page-number');
+        pages.setAttribute('aria-label','PDF 页码');
+        controls.append(prev,pages,next);
+        panel.append(box,controls);
+        let loading, pdf, render, current = 0, revision = 0, imageUrl;
+        function cancel() {
+          revision++;
+          render?.cancel();
+          if (imageUrl) URL.revokeObjectURL(imageUrl);
+          imageUrl = null;
+          viewer.querySelector('.wb-reference [aria-pressed=true]')?.click();
+        }
+        signal.addEventListener('abort',()=>{ cancel(); loading?.destroy().catch(()=>{}); },{once:true});
+        async function show(n) {
+          cancel();
+          const ticket = revision;
+          box.replaceChildren(node('p','正在读取 PDF…'));
+          prev.disabled = next.disabled = pages.disabled = true;
+          try {
+            if (!pdf) {
+              const api = await import('/workbench-pdfjs-6.5.438.min.js');
+              if (ticket !== revision || signal.aborted) return;
+              api.GlobalWorkerOptions.workerSrc = '/workbench-pdfjs-6.5.438.worker.min.js';
+              loading ??= api.getDocument({url, disableStream:true, disableAutoFetch:true, verbosity:0});
+              const doc = await loading.promise;
+              if (ticket !== revision) return;
+              pdf = doc;
+              for (let i=1;i<=pdf.numPages;i++) pages.append(new Option('第 '+i+' 页',i));
+            }
+            current = Math.max(1,Math.min(n,pdf.numPages));
+            pages.value = String(current);
+            pages.disabled = false;
+            prev.disabled = current === 1;
+            next.disabled = current === pdf.numPages;
+            const page = await pdf.getPage(current);
+            if (ticket !== revision) return;
+            const original = page.getViewport({scale:1});
+            const viewport = page.getViewport({scale:2400/Math.max(original.width,original.height)});
+            const canvas = node('canvas');
+            canvas.width = Math.ceil(viewport.width);
+            canvas.height = Math.ceil(viewport.height);
+            render = page.render({canvasContext:canvas.getContext('2d'), viewport});
+            await render.promise;
+            const blob = await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+            if (ticket !== revision) return;
+            const img = node('img');
+            img.alt = 'PDF 第 '+current+' 页';
+            img.src = imageUrl = URL.createObjectURL(blob);
+            await img.decode();
+            if (ticket !== revision) return;
+            box.replaceChildren(img);
+            box.scrollTop = 0;
+            page.cleanup();
+          } catch {
+            if (ticket !== revision) return;
+            if (!pdf) { loading?.destroy().catch(()=>{}); loading = null; }
+            const retry = node('button','重试');
+            retry.onclick = () => show(n);
+            box.replaceChildren(node('p','无法渲染选区，请重试或单独打开 PDF。'),retry);
+          }
+        }
+        prev.onclick = () => show(current-1);
+        next.onclick = () => show(current+1);
+        pages.onchange = () => show(Number(pages.value));
+        toggle.onclick = () => {
+          if (panel.isConnected) {
+            cancel();
+            body.replaceChildren(native);
+            toggle.textContent = '选取 PDF 区域';
+          } else {
+            body.replaceChildren(panel);
+            toggle.textContent = '返回 PDF 阅读';
+            show(current || 1);
+          }
+        };
+        if (navigator.pdfViewerEnabled === false) toggle.click();
+      }
+      async function previewFile(file, libraryFiles, automatic = false) {
         preview?.abort();
         preview = new AbortController();
         const {signal} = preview;
@@ -6693,6 +6875,7 @@
         };
         function refreshVersions() {
           if (pending) { files = draft().files; return; }
+          if (file.waiting) { files = libraryFiles; return; }
           files = libraryFiles ? libraryFiles.filter(f => f.thread_id === file.thread_id).reverse()
             : (owner.detail?.messages || []).flatMap(m => m.files.map(f => ({...f,role:m.role,updated_ms:Date.parse(m.created_at)})));
           const same = files.filter(f => f.name === file.name);
@@ -6740,6 +6923,8 @@
           link.href = fileUrl(file.id);
           link.download = file.name;
           header.append(link);
+        }
+        if (!pending && !file.waiting) {
           versions.setAttribute('aria-label','已加载的同名版本');
           tools.append(versions,restore);
           if (!libraryFiles) tools.append(iconButton('删除文件 ' + file.name,'delete',() => {
@@ -6773,7 +6958,7 @@
         viewer.setAttribute('aria-label',file.name);
         body.append(node('p','正在打开…'));
         arrangePreview();
-        close.focus({preventScroll:true});
+        if (!automatic || viewer.matches(':modal')) close.focus({preventScroll:true});
         document.addEventListener('keydown', e => {
           if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog:modal') &&
               !e.target.closest('input,textarea,select')) viewer.close();
@@ -6820,6 +7005,7 @@
             tools.insertBefore(tab,tools.lastChild);
             if (navigator.pdfViewerEnabled === false) body.replaceChildren(node('p','当前浏览器不支持内嵌 PDF，可单独打开或下载查看。'));
             else body.replaceChildren(frame);
+            pdfRegions(body,tools,url,signal,body.firstElementChild);
           } else if (ext === 'zip') await officePreview(blob,ext,body,urlFor);
           else if (ext === 'html' || ext === 'htm') htmlPreview(file,await blob.text(),body,signal);
           else {
@@ -6921,7 +7107,7 @@
         draft().files = next;
         renderDraftFiles();
         updateDraft();
-        if (liveReply) notice('追加要求支持文字，附件可在本轮结束后一起发送。');
+        if (liveReply) notice(state.status?.followups ? '附件将随下一轮消息发送。' : '追加要求支持文字，附件可在本轮结束后一起发送。');
         el('Drafts').scrollLeft = el('Drafts').scrollWidth;
         // Only the final few cards can be visible, even on a 500-file drop.
         const cards = el('Drafts').children;
@@ -7384,6 +7570,7 @@
         const project = state.projects.find(p => p.id === thread.project_id);
         const actions = [
           ['文件与版本', () => openLibrary('thread',thread.id,thread.title)],
+          ...(current ? [[autoPreview() ? '关闭成品自动预览' : '开启成品自动预览', toggleAutoPreview]] : []),
           ...(project ? [['项目说明与文件', () => openLibrary('project',project.id,project.name)],
             ['在项目中新建聊天', () => select('', true, project.id)]] : []),
           [thread.pinned ? '取消置顶' : '置顶', () => saveSidebar('threads/' + thread.id, { pinned: !thread.pinned })],
@@ -8280,9 +8467,11 @@
             const panel = node('div', '', 'wb-terminal');
             const command = node('pre'), output = node('pre'), footer = node('small');
             const copy = textCopyButton('复制命令', () => command.textContent);
+            const copyOutput = textCopyButton('复制输出', () => output.textContent);
             panel.append(command, copy, output, footer);
+            panel.append(copyOutput);
             line.append(summary, panel);
-            line.parts = { status, preview, command, output, footer, copy };
+            line.parts = { status, preview, command, output, footer, copy, copyOutput };
           }
           const { status, preview, command, output, footer, copy } = line.parts;
           const value = stateOf(row);
@@ -8304,6 +8493,7 @@
             if (follow) output.scrollTop = output.scrollHeight;
           }
           output.hidden = !result;
+          line.parts.copyOutput.hidden = !result;
           const info = [];
           if (row.exitCode != null) info.push('退出码 ' + row.exitCode);
           if (row.durationMs != null) info.push((row.durationMs / 1000).toLocaleString() + ' 秒');
@@ -8332,7 +8522,8 @@
           thumb.onerror = () => open.replaceWith(missing());
           thumb.src = src;
           open.append(thumb);
-          open.onclick = () => file ? previewFile(file) : previewImage(src, thumb.alt);
+          open.onclick = () => file ? previewFile(file) : previewImage(src, thumb.alt,
+            [...open.closest('.wb-log').querySelectorAll('.wb-viewed img')]);
           return open;
         }
 
@@ -8395,7 +8586,20 @@
               const line = node('div', '', 'wb-step');
               const detail = node('span', kind === 'agents' && /^并行子任务(?: · \d+ Token)?$/.test(row.title)
                 ? '子任务 ' + row.agent : titleOf(row));
-              if (row.detail) detail.append(node('pre', row.detail));
+              if (row.detail) {
+                const pre = node('pre');
+                if (kind === 'webSearch') {
+                  for (const part of row.detail.split(/(^https?:\/\/[^\s<>]+$)/gmi)) {
+                    if (!/^https?:\/\//i.test(part)) { pre.append(part); continue; }
+                    const link = node('a',part);
+                    link.href = part;
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    pre.append(link);
+                  }
+                } else pre.textContent = row.detail;
+                detail.append(pre);
+              }
               line.append(status, detail);
               if (oldLine) oldLine.replaceWith(line);
               else log.append(line);
@@ -8566,7 +8770,7 @@
         // The authenticated site can still relay questions for those leases.
         const current = () => state === owner && liveReply === reply && owner.id === reply.id &&
           owner.detail?.thread.request_id === reply.requestId && owner.detail.thread.status === 'processing' &&
-          visible() && !owner.checking && !owner.deleting && !owner.posting &&
+          visible() && !owner.checking && !owner.deleting && (!owner.posting || owner.postingQueue) &&
           owner.status && !owner.status.disconnected && entry.isConnected;
         reply.watch = watchWorkbenchProgress(thread, request, current, (text, label) => {
           const top = stream.scrollTop, height = stream.scrollHeight;
@@ -8696,6 +8900,12 @@
         if (answer?.role === 'assistant') state.tab.pending('question:' + answer.request_id,null);
         for (const signal of answer?.signals || []) reconcileSignal(answer.request_id, signal);
         const newAnswer = (arrival === 'reply' || arrival === 'sent') && answer?.role === 'assistant';
+        // The next queued turn may already be live when the receipt arrives.
+        const delivered = newAnswer && thread.status === 'completed' ? answer :
+          mode !== 'earlier' && previous?.thread.status === 'processing' && previous.thread.request_id !== thread.request_id &&
+          messages.find(m => m.role === 'assistant' && m.request_id === previous.thread.request_id);
+        const autoFile = delivered && delivered.files?.find(file =>
+          /\.(?:pptx|docx|xlsx|pdf|html?|png|jpe?g|webp|svg|mp4|mov|webm|mp3|wav|ogg|m4a|flac|md|txt|csv)$/i.test(file.name));
         const restore = replaceLast && workbenchSelection(liveReply.body);
         el('Title').textContent = thread.title;
         el('Title').title = thread.title;
@@ -8863,6 +9073,10 @@
           if (actions) reveal(actions, 4, 75);
         }
         const recent = state.threads.find(item => item.id === thread.id);
+        if (autoFile && autoPreview() && !viewer.open && !document.querySelector('dialog[open]') &&
+            !readingSelection() && !document.hidden && !state.posting && !input.value) {
+          previewFile(autoFile, undefined, true);
+        }
         if (recent && (recent.status !== thread.status || recent.request_id !== thread.request_id ||
             recent.project_id !== thread.project_id || recent.title !== thread.title || recent.pinned !== thread.pinned)) {
           Object.assign(recent, thread);
@@ -8927,6 +9141,7 @@
           if (!el('Outgoing').hidden) showOutgoing();
           el('Reading').hidden = true;
           renderDetail(mode, arrival, previous, position);
+          if (mode !== 'earlier') syncQueue();
           owner.openReceipt = '';
           owner.readingTop = stream.scrollTop;
           if (!detail.thread.archived && !owner.threads.some(t => t.id === id)) {
@@ -8987,6 +9202,7 @@
           return;
         }
         if (changed) rememberPosition();
+        if (changed) clearQueue();
         if (sentId) positionFor(id, null);
         if (selected) state.finished.delete(selected.request_id);
         state.detailLoad?.abort();
@@ -9034,13 +9250,124 @@
         if (focus && visible()) (id ? el('Title') : input).focus({ preventScroll: true });
       }
 
-      async function send() {
-        if (recording) return;
-        if (liveReply) return sendSignal('steer');
+      function clearQueue() {
+        if (state) {
+          clearTimeout(state.queueTimer);
+          state.queueToken = null;
+          state.queueItems = [];
+          state.queueKey = '';
+          state.queueChanging = false;
+        }
+        el('Queue').hidden = true;
+        el('Queue').open = true;
+        el('Queue').querySelector('summary').textContent = '';
+        el('QueueList').inert = false;
+        el('QueueList').replaceChildren();
+      }
+
+      function showQueue(items) {
+        const owner = state, id = owner.id, active = liveReply?.requestId;
+        const box = el('Queue'), list = el('QueueList');
+        const key = JSON.stringify([active,...items.map(i=>[i.request_id,i.revision])]);
+        if (key === owner.queueKey) return;
+        owner.queueKey = key;
+        owner.queueItems = items;
+        box.hidden = !items.length;
+        const paused = items[0]?.paused;
+        box.querySelector('summary').textContent = items.length + ' 条待发送' + (paused ? ' · 已暂停，' + paused : ' · 按顺序发送');
+        list.replaceChildren();
+        items.forEach((item,index) => {
+          const row = node('div');
+          const change = (action,content) => {
+            if (state === owner && id === owner.id && !owner.queueChanging)
+              syncQueue({action,content,active_id:active,request_id:item.request_id,revision:item.revision});
+          };
+          const button = (label,handler,title=label) => {
+            const control = node('button',label);
+            control.type = 'button';
+            control.title = title;
+            control.setAttribute('aria-label',title);
+            control.onclick = handler;
+            row.append(control);
+            return control;
+          };
+          if (item.content) {
+            const text = node('span',item.content);
+            text.title = item.content + '\n' + turnModel(item);
+            row.append(text);
+          }
+          const files = item.files.map(file=>({...file,waiting:true}));
+          for (const file of files) button(file.name,()=>previewFile(file,files),'预览待发送附件 '+file.name).className='wb-queued-file';
+          if (!index && paused) button('继续发送',()=>change('resume'),'继续发送排队消息');
+          if (active && !item.files.length) button('本轮追加',()=>change('steer'));
+          if (index) button('↑',()=>change('up'),'上移');
+          if (index+1 < items.length) button('↓',()=>change('down'),'下移');
+          button('编辑',()=>{
+            if (list.querySelector('textarea')) return list.querySelector('textarea').focus();
+            const editor = node('textarea');
+            editor.setAttribute('aria-label','编辑排队消息');
+            editor.value = item.content;
+            row.replaceChildren(editor);
+            const save = () => {
+              if (editor.value.length>20000 || (!editor.value.trim() && !item.files.length)) return notice('请填写 1 至 20000 字或保留附件。');
+              change('edit',editor.value);
+            };
+            const cancel = () => { owner.queueKey=''; showQueue(items); syncQueue(); };
+            button('保存',save);
+            button('取消',cancel);
+            editor.onkeydown = e => { if (!e.isComposing && e.key==='Escape') cancel(); };
+            editor.focus();
+          });
+          button('移除',()=>change('delete'),'移除排队消息');
+          list.append(row);
+        });
+        updateDraftControls(draft());
+      }
+
+      async function syncQueue(change) {
+        const owner = state, id = owner?.id;
+        if (!id || !owner.status?.followups || owner.queueChanging || owner.checking || !visible()) return;
+        const list = el('QueueList');
+        const editing = list.querySelector('textarea');
+        if (editing && change?.action !== 'edit') {
+          if (change) editing.focus();
+          return;
+        }
+        const token = owner.queueToken = {};
+        clearTimeout(owner.queueTimer);
+        const current = () => state === owner && owner.id === id && owner.queueToken === token;
+        owner.queueChanging = !!change;
+        if (change) list.inert = true;
+        try {
+          const data = await request('followups/'+id,change ? jsonRequest('PATCH',change) : undefined);
+          if (!current() || (!change && list.querySelector('textarea'))) return;
+          showQueue(data.items);
+          if (change?.action === 'steer') liveReply?.watch.refresh();
+          if (owner.detail && owner.detail.thread.request_id !== data.request_id) loadDetail('sync');
+          else if (!liveReply && data.items.length && !data.items[0].paused && owner.status.online)
+            owner.queueTimer = setTimeout(()=>{ if (current()) syncQueue(); },500);
+        } catch (error) {
+          if (current() && change) notice(error.status === 409 && editing
+            ? '该消息已发生变化。可先复制编辑内容，再取消编辑查看最新队列。' : error.message || '无法更新队列，请稍后重试。');
+        } finally {
+          if (current()) {
+            owner.queueChanging = false;
+            list.inert = false;
+          }
+        }
+      }
+
+      async function send(queue = false) {
+        if (recording || !state || state.posting) return;
+        if (liveReply && !queue && !draft().files.length) return sendSignal('steer');
         const owner = state;
-        if (!owner || !workbenchCanSend(owner, draft())) return;
+        const after = (liveReply || (owner.queueItems?.length && !owner.queueItems[0].paused)) &&
+          owner.status?.followups && owner.detail?.thread.request_id;
+        if (after && liveReply && el('Next').disabled) return;
+        if (!workbenchCanSend(owner, draft(),Boolean(after))) return;
         closePopups();
         owner.posting = true;
+        owner.postingQueue = Boolean(after);
         owner.detailRevision++;
         owner.loading = false;
         notice();
@@ -9052,7 +9379,7 @@
             if (state !== owner) throw new Error('会话已退出。');
             return request(path, path.startsWith('uploads') ? { ...options, signal: transfer.signal } : options);
           }, {
-            projectId: owner.projectId, model: owner.model, effort: owner.effort,
+            projectId: owner.projectId, model: owner.model, effort: owner.effort, after,
             signal: transfer.signal,
             checkpoint() { if (state === owner) owner.tab.write(owner.id, owner.projectId, draft()); },
             expired() { if (state === owner) notice('续传已过期，正在重新上传原件。'); },
@@ -9074,16 +9401,24 @@
               if (state !== owner) return;
               el('Transfer').hidden = true;
               owner.tab.write(owner.id, owner.projectId, draft());
-              showOutgoing(draft().text || draft().files.map(file => file.name).join('、'));
+              if (!after) showOutgoing(draft().text || draft().files.map(file => file.name).join('、'));
             }
           });
           if (owner !== state) return;
           owner.tab.write(owner.id, owner.projectId, null);
           owner.drafts.delete(owner.id);
           owner.posting = false;
-          select(result.thread_id, false, '', result.request_id);
-          el('Outgoing').lastElementChild.textContent = '已发送';
-          loadHistory();
+          if (after || result.status === 'waiting') {
+            input.value = '';
+            renderDraftFiles();
+            resizeInput();
+            el('Queue').open = true;
+            syncQueue();
+          } else {
+            select(result.thread_id, false, '', result.request_id);
+            el('Outgoing').lastElementChild.textContent = '已发送';
+            loadHistory();
+          }
           if (visible() && !mobile.matches) input.focus({ preventScroll: true });
         } catch (error) {
           if (owner !== state) return;
@@ -9110,6 +9445,8 @@
           if (state === owner) {
             el('Transfer').hidden = true;
             owner.transfer = null;
+            owner.postingQueue = false;
+            if (after) loadDetail();
             syncComposer();
             updateControls();
             if (owner.pendingRoute) restoreRoute(owner.pendingRoute);
@@ -9325,6 +9662,7 @@
         if (!current()) return;
         updateControls();
         if (!owner.status.disconnected && !owner.checking && !owner.posting && !owner.deleting) {
+          if (initial || owner.refreshPending || liveReply || owner.queueItems?.length) syncQueue();
           if (owner.refreshPending) {
             owner.refreshPending = false;
             loadHistory();
@@ -9745,6 +10083,7 @@
       el('Earlier').addEventListener('click', () => loadDetail('earlier'));
       el('Refresh').addEventListener('click', () => poll(true));
       el('Interrupt').addEventListener('click', () => sendSignal('stop'));
+      el('Next').addEventListener('click', () => send(true));
       el('RunningModel').onclick = () => notice(el('RunningModel').title);
       el('Overflow').lastElementChild.onclick = () => {
         const file = new File([input.value], '消息全文.txt', {type:'text/plain'});
@@ -9800,7 +10139,7 @@
         if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 || event.shiftKey ||
             (mobile.matches && !event.ctrlKey && !event.metaKey)) return;
         event.preventDefault();
-        send();
+        send(event.altKey);
       });
       el('Form').addEventListener('submit', event => { event.preventDefault(); send(); });
       // Keep drafts in memory but conceal them until the Cookie owner is rechecked.

@@ -1,6 +1,7 @@
 import { json } from '../../_shared.js';
 import { EXTENSIONS } from './_files.js';
 import { upload } from './_uploads.js';
+import { enqueue, followups } from './_followups.js';
 import { officePreview } from './_office.js';
 import { currentFiles, version } from './_versions.js';
 import { rates, SCALE } from './_pricing.js';
@@ -197,8 +198,15 @@ async function saveNavigation(db, userId, id, request) {
 }
 
 async function receipt(db, userId, requestId) {
-  const row = await one(db, 'SELECT thread_id, request_id, status FROM workbench_jobs WHERE user_id=?1 AND request_id=?2',
-    userId, requestId);
+  const sql = 'SELECT thread_id,request_id,status FROM workbench_jobs WHERE user_id=?1 AND request_id=?2';
+  let row;
+  try {
+    row = await one(db,sql + " UNION ALL SELECT thread_id,request_id,'waiting' FROM workbench_followups WHERE user_id=?1 AND request_id=?2",
+      userId,requestId);
+  } catch (error) {
+    if (!/no such table: (?:main\.)?workbench_followups\b/i.test(error)) throw error;
+    row = await one(db,sql,userId,requestId);
+  }
   if (row) return json({ ...row, status: publicStatus(row.status) });
   const deleted = await one(db, 'SELECT 1 FROM workbench_deleted_requests WHERE user_id=?1 AND request_id=?2', userId, requestId);
   return deleted ? bad('该请求已删除。', 410) : null;
@@ -330,10 +338,14 @@ async function accept({ request, env }, userId) {
   const options = turnOptions(form);
   if (options === null) return bad('本轮教学偏好或工具设置无效。');
   const threadId = existing || crypto.randomUUID();
+  const queue = form.has('after_request');
+  if (queue && (!available.followups || !existing || !uuid(form.get('after_request')) ||
+      !await one(db, 'SELECT 1 FROM workbench_jobs WHERE user_id=?1 AND thread_id=?2 AND request_id=?3',
+        userId,threadId,form.get('after_request')))) return missing();
   if (existing) {
     const thread = await one(db, lastTurn + ' AND t.id=?2', userId, threadId);
     if (!thread) return missing();
-    if (active(thread.status)) return bad('本对话还有正在处理的请求。', 409);
+    if (!queue && active(thread.status)) return bad('本对话还有正在处理的请求。', 409);
   }
   const files = await attachments(form, env, userId);
   const text = content;
@@ -341,7 +353,8 @@ async function accept({ request, env }, userId) {
   const jobId = crypto.randomUUID();
   const title = Array.from(text.trim().replace(/\s+/g, ' ')).slice(0, 36).join('') || '附件对话';
   try {
-    await storeFiles(env, files, jobId, 'user', () => {
+    await storeFiles(env, files, jobId, queue ? 'followup' : 'user', () => {
+      if (queue) return [enqueue(db,jobId,threadId,userId,requestId,text,model,effort,rate,options)];
       const now = Date.now();
       const commands = [];
       if (!existing) commands.push(statement(db,
@@ -353,9 +366,10 @@ async function accept({ request, env }, userId) {
         'UPDATE workbench_jobs SET turn_options=?1 WHERE id=?2 AND user_id=?3', options, jobId, userId));
       return commands;
     });
-  } catch {
+  } catch (error) {
     const saved = await receipt(db, userId, requestId);
     if (saved) return saved;
+    if (/pending followup/.test(error)) return bad('本对话已有下一轮消息，请按顺序排队。',409);
     const balance = await quota(env, userId);
     if (balance?.remaining === 0) return exhausted(balance);
     const latest = await service(env);
@@ -369,7 +383,7 @@ async function accept({ request, env }, userId) {
     }
     return bad('任务尚未保存，请重试。', 503);
   }
-  return json({ thread_id: threadId, request_id: requestId, status: 'processing' }, 202);
+  return json({ thread_id: threadId, request_id: requestId, status: queue ? 'waiting' : 'processing' }, 202);
 }
 
 // The browser identifies one of its own questions. No official thread id,
@@ -493,11 +507,23 @@ export async function teacher(context, user, parts) {
     return download(env, file, { preview:true });
   }
   if (get && type === 'files' && id) {
-    const file = await one(db, `SELECT f.* FROM workbench_files f JOIN workbench_jobs j ON j.id=f.job_id
+    let file = await one(db, `SELECT f.* FROM workbench_files f JOIN workbench_jobs j ON j.id=f.job_id
       WHERE f.id=?1 AND j.user_id=?2`, id, userId);
+    if (!file) {
+      // The same immutable ID survives promotion. Recheck both tables in
+      // one snapshot in case the worker claimed the attachment meanwhile.
+      try {
+        file = await one(db, `SELECT f.* FROM workbench_followup_files f JOIN workbench_followups q ON q.id=f.job_id
+          WHERE f.id=?1 AND q.user_id=?2 UNION ALL SELECT f.* FROM workbench_files f JOIN workbench_jobs j ON j.id=f.job_id
+          WHERE f.id=?1 AND j.user_id=?2`,id,userId);
+      } catch (error) {
+        if (!/no such table: (?:main\.)?workbench_followup_files\b/i.test(error)) throw error;
+      }
+    }
     return download(env, file, { preview: url.searchParams.get('preview') === '1', rangeHeader: request.headers.get('Range') });
   }
   if (request.headers.get('X-Workbench-User') !== userId) return bad('登录账号已变更，请刷新页面。', 403);
+  if (type === 'followups' && id) return followups(env,userId,id,request);
   if (request.method === 'POST' && type === 'quota-upgrade' && !id)
     return requestUpgrade(env, userId, await readBody(request, false));
   if (get && type === 'navigation' && !id) {

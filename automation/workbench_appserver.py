@@ -35,6 +35,14 @@ class MissingThread(Exception):
     """The signed server positively reported that it has no saved rollout."""
 
 
+class TurnMismatch(TaskError):
+    """The thread belongs to this chat but its last receipt cannot be reused."""
+
+
+class MissingCut(TaskError):
+    """No verified native prefix exists. Raised before opening a new turn."""
+
+
 # Only ordinary, correlated MCP form input belongs in the teacher's chat.
 # URL verification, credentials, approvals and unrelated turns stay on the host.
 _PRIVATE_FORM = re.compile(
@@ -372,7 +380,7 @@ class Rpc:
             valid_cut = position == len(turns) if through else 0 <= position < len(turns)
             if (not turns or len(turns) != point["turns"] or not valid_cut
                     or turns[-1]["id"] != parent["turn"]):
-                raise TaskError("官方会话与网站历史轮次不一致，无法定位原问题。原聊天已保留。")
+                raise MissingCut("官方会话与网站历史轮次不一致，无法定位原问题。原聊天已保留。")
             cut = {"lastTurnId": parent["turn"]} if through else {"beforeTurnId": identifier(turns[position]["id"])}
             result = self.call("thread/fork", threadId=saved, threadSource=source, excludeTurns=True,
                                deferGoalContinuation=True, **cut, **opts)
@@ -383,7 +391,9 @@ class Rpc:
             if tid == saved or [t["id"] for t in tail] != expected:
                 raise ValueError
             return result
-        except (MissingThread, ValueError, KeyError, TypeError):
+        except MissingThread:
+            raise MissingCut("未找到官方会话，无法定位分支轮次。") from None
+        except (ValueError, KeyError, TypeError):
             raise TaskError("未能从官方会话的指定轮次创建分支。原聊天已保留，请检查本机 Codex 会话和版本。") from None
 
     def open(self, connection, root, home, provider, model, effort, previous, *, source=None, branch=None):
@@ -464,7 +474,7 @@ class Rpc:
             if (len(turns) != 1 or not previous.get("turn") or turns[0]["id"] != identifier(previous["turn"])
                     or turns[0]["status"] != ("interrupted" if previous.get("interrupted") else "completed")
                     and not (deleting and previous["total"] == 0)):
-                raise TaskError("原生会话在工作台外发生了变更，请新建聊天继续。")
+                raise TurnMismatch("原生会话末轮与已保存的回执不一致，未接入该会话。")
 
     def run(self, tid, env, inputs, model, effort, baseline, usage, progress, observe,
             agents, checkpoint):
