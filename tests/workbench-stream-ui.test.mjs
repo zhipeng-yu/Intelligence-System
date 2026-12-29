@@ -246,7 +246,7 @@ function page(arrival = '') {
   }};
   const state = { tab, id: 'chat', detail: { thread, messages: [question] }, threads: [], status: { online: true } };
   Object.assign(ui, { node, state, stream, transcript, el: () => node('div'), visible: () => true,
-    document: { createElementNS: (_, tag) => node(tag) },
+    document:{createElementNS:(_, tag) => node(tag)}, base:'/api/workbench/', fileUrl:id => '/api/workbench/files/' + id,
     requestAnimationFrame(fn) { return frames.push(fn); },
     reducedMotion: { matches: false },
     updateDraftControls() {}, updateLatest() {}, reveal() {}, stopReading() {}, replyActions: () => node('div','复制'),
@@ -462,9 +462,69 @@ test('live polls follow actual queue and tool events, slow down when idle and pr
   calls.at(-1).resolve({ ...packet(2,''), queued:false, activity:{...activity,plan:[]}, tokens:150,units:15000 });
   await flush();
   assert.equal(form.parent,null);
-  assert.match(article.textContent, /150 Token · 150 点/);
+  assert.doesNotMatch(article.textContent, /150 Token|150 点|已上报/);
   assert.match(article.textContent, /已接收更正/);
   assert.doesNotMatch(article.textContent,/核对日期/);
+});
+
+test('usage never adds a chat row, including old receipts and subtasks, while public prose stays intact', async () => {
+  const { ui, state, transcript, calls, complete } = page();
+  const receipt = {tokens:86285, units:34514000, incomplete:true};
+  calls[0].resolve({...packet(1,''),...receipt});
+  await flush();
+  assert.equal(transcript.lastChild.childNodes.length, 2);
+  const prose = '关于 150 Token 和 150 点的说明。';
+  complete(prose);
+  state.detail.messages[1] = {...state.detail.messages[1], receipt};
+  ui.renderDetail('sync');
+  assert.equal(transcript.lastChild.childNodes[0].textContent, prose);
+  const activity = {agents:[{agent:1,title:'并行子任务 · 200 Token',state:'inProgress'}],plan:[],
+    steps:[{agent:0,kind:'commentary',title:prose,state:'update'}]};
+  const log = ui.executionView({...receipt,activity},true);
+  assert.match(log.textContent,/子任务 1/);
+  assert.match(log.textContent,/150 Token 和 150 点/);
+  assert.doesNotMatch(log.textContent,/200 Token|86,285|345,140|回报不全|已上报/);
+});
+
+test('web search keeps its icon and expansion through progress, completion and history', () => {
+  const {ui} = page();
+  const step = {agent:0,kind:'webSearch',title:'网络搜索',detail:'招生简章\nhttps://example.org',state:'inProgress',at:1};
+  const packet = steps => ({activity:{steps,agents:[],plan:[]}});
+  const log = ui.executionView(packet([step]),true);
+  const group = log.lastChild, mark = group.childNodes[0].childNodes[0];
+  assert.equal(mark.localName,'svg');
+  assert.equal(group.open,false);
+  assert.equal(group.parts.label.textContent,'正在搜索网页');
+  assert.equal(group.parts.hint.textContent,'招生简章');
+  group.open = true;
+  const finished = {...step,state:'completed'};
+  log.paint(packet([finished,{...finished,at:2}]),false);
+  assert.equal(group.childNodes[0].childNodes[0],mark);
+  assert.equal(group.open,true);
+  assert.equal(group.parts.label.textContent,'已搜索网页 2 次');
+  assert.equal(group.parts.hint.hidden,true);
+  assert.match(group.lastChild.textContent,/https:\/\/example.org/);
+  assert.equal(ui.executionView(packet([finished])).lastChild.parts.label.textContent,'已搜索网页');
+  assert.equal(ui.executionView(packet([{...step,state:'failed'}])).lastChild.parts.label.textContent,'网页搜索失败');
+});
+
+test('viewed images use their own references, never guessed attachments, with one legacy fallback', () => {
+  const {ui} = page();
+  const item = {agent:0,kind:'imageView',title:'查看图片',state:'completed'};
+  const packet = steps => ({activity:{steps,agents:[],plan:[]}});
+  const log = ui.executionView(packet([{...item,previewPending:true}]),true);
+  assert.match(log.textContent,/预览加载中/);
+  const group = log.lastChild;
+  group.open = true;
+  log.paint(packet([{...item,fileId:'older'},...['a','b','c','d'].map(previewId=>({...item,previewId}))]),false);
+  assert.equal(group.parts.label.textContent,'已查看 5 张图像');
+  const thumbs = group.lastChild.childNodes;
+  assert.deepEqual(thumbs.map(btn=>btn.lastChild.src),['/api/workbench/files/older?preview=1',
+    ...['a','b','c','d'].map(id=>'/api/workbench/viewed-images/'+id)]);
+  thumbs[1].lastChild.onerror();
+  assert.match(group.lastChild.textContent,/图像 2 暂无预览/);
+  log.paint(packet(Array(5).fill(item)),false);
+  assert.equal(group.lastChild.textContent,'这组图像未保存预览。');
 });
 
 test('only rendered events are acknowledged and text-only updates preserve the visible log', async () => {

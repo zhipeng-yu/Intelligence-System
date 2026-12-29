@@ -964,6 +964,9 @@
     .wb-execution details[open] > summary::after { opacity: 1; transform: translateY(-2px) rotate(45deg); }
     .wb-execution summary:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 2px; border-radius: 5px; }
     .wb-execution .wb-event-icon { width: 18px; height: 18px; stroke-width: 1.1; }
+    .wb-event-hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    [data-kind=webSearch] > summary .wb-event-label { flex: none; }
+    .wb-event-group[data-status=failed] > summary .wb-event-icon { color: var(--wb-alert); }
     .wb-step [data-state=failed], .wb-signals [data-outcome=missed] small { color: var(--wb-alert); }
     .wb-log { display: grid; grid-template-columns: minmax(0,1fr); gap: 3px; margin: 1px 0 9px 7px;
       border-inline-start: 1px solid var(--wb-line); padding-inline-start: 17px; }
@@ -987,8 +990,10 @@
       border-width: 0 0 1.6px 1.6px; transform: translateY(-2px) rotate(-45deg); }
     .wb-terminal pre:not(:first-child) { border-top: 1px solid var(--wb-line); margin-top: 10px; padding-top: 10px; }
     .wb-terminal small { display: block; margin-top: 9px; color: var(--wb-muted); font-size: 12px; }
-    [data-kind=imageView] .wb-log { display: flex; flex-wrap: wrap; gap: 9px; }
-    .wb-viewed img { display: block; border-radius: 9px; height: 84px; max-width: 164px; object-fit: contain; border: 1px solid var(--wb-line); }
+    [data-kind=imageView] .wb-log { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .wb-viewed img { display: block; border-radius: 9px; height: auto; max-height: 84px; max-width: 100px; border: 1px solid var(--wb-line); }
+    .wb-viewed:hover img { border-color: var(--wb-muted); }
+    .wb-view-note { font-size: 13px; line-height: 1.6; padding-block: 4px; }
     .wb-frame img { display: block; width: min(100%,480px); max-height: 28dvh; object-fit: contain; border-radius: 12px; border: 1px solid var(--wb-line); }
     .wb-frame { max-width: 100%; }
     .wb-execution .wb-commentary { margin-block: 16px; }
@@ -1001,8 +1006,6 @@
     .wb-signals time { grid-column: 2; grid-row: 2; }
     .wb-signals .wb-icon { grid-column: 3; grid-row: 2; }
     .wb-signals p.wb-stop-receipt { display: block; grid-column: 1 / -1; justify-self: start; margin: 0; }
-    .wb-meter { display: block; margin-block: 8px 0; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--wb-muted); }
-    .wb-meter:empty { display:none; }
     #workbenchView #wbInterrupt { display: grid; place-items: center; flex: none; width: 32px; height: 32px;
       border-radius: 50%; color: var(--wb-surface); background: var(--wb-accent); }
     #workbenchView #wbInterrupt[aria-busy=true]::before { border: 2px solid; border-top-color: transparent; background: none; border-radius: 50%; animation: spin 750ms linear infinite; }
@@ -1042,10 +1045,17 @@
 
     @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
       @supports (background-clip: text) {
-        .wb-wait {
+        .wb-wait, .wb-event-group[data-status=running] > summary .wb-event-label {
           background: linear-gradient(105deg, var(--wb-muted,#676767) 35%, var(--wb-ink,#202123) 50%, var(--wb-muted,#676767) 65%) 100% 0 / 300% 100%;
           background-clip: text; color: transparent; animation: wb-shimmer 1.9s linear infinite;
         }
+      }
+      [data-kind=webSearch][data-status=running] > summary .wb-event-icon { animation: wb-search 1.9s ease-in-out infinite; }
+      @keyframes wb-search {
+        0%, 100% { transform: translate(-1px, 0); }
+        30% { transform: translate(0, -1px); }
+        55% { transform: translate(1px, 0); }
+        80% { transform: translate(0, 1px); }
       }
     }
     @keyframes wb-shimmer { 75%, 100% { background-position: 0 0; } }
@@ -1385,7 +1395,7 @@
     #workbenchView[data-empty] .wb-compose { width: min(100% - 42px, 744px); }
     #workbenchView[data-empty] #wbInput { min-height: 60px; }
     #wbChoices, #wbAttach { scrollbar-width: thin; }
-    [data-wb-dark] :is(.wb-rail-empty,.wb-meter,.wb-log strong,.wb-icon,.wb-file small,.wb-sheet small,.wb-reply-model) { color: var(--wb-muted); }
+    [data-wb-dark] :is(.wb-rail-empty,.wb-log strong,.wb-icon,.wb-file small,.wb-sheet small,.wb-reply-model) { color: var(--wb-muted); }
     [data-wb-dark] :is(#wbSearch,#wbEditName,#wbMoveTo,.wb-question textarea,.wb-sheet textarea,.wb-format,.wb-reply-more,.wb-lesson) {
       color: var(--wb-ink); background: var(--wb-soft); border-color: var(--wb-line);
     }
@@ -4801,7 +4811,7 @@
       const path = 'threads/' + encodeURIComponent(thread.id) + '/progress?request_id=' +
         encodeURIComponent(thread.request_id) + '&after=';
       let timer, pending, started, revision = 0, failures = 0, checked = 0, ended = false;
-      let asked, settled, queued, tokens, units, snapshot, quiet = 0, quick = 0;
+      let asked, settled, queued, snapshot, quiet = 0, quick = 0;
       let priorText = '', prefix = '';
       function pause() {
         clearTimeout(timer);
@@ -4841,11 +4851,7 @@
             question?.(update.question);
             asked = update.question?.id;
           }
-          if (update.signals?.length || update.activity || update.tokens !== tokens || update.units !== units) {
-            events?.(update);
-            tokens = update.tokens;
-            units = update.units;
-          }
+          if (update.signals?.length || update.activity || 'frame' in update) events?.(update);
           if (changed) {
             paint(update.text, stages.includes(update.stage) ? update.stage : stages[0], !checked);
             if (update.activity) snapshot = update.snapshot;
@@ -8188,7 +8194,7 @@
 
       function executionView(packet, active = false) {
         const box = node('div', '', 'wb-execution');
-        const frame = node('img'), meter = node('span', '', 'wb-meter');
+        const frame = node('img');
         const frameButton = node('button', '', 'wb-frame');
         frameButton.type = 'button';
         frameButton.hidden = true;
@@ -8210,6 +8216,7 @@
           if (row.state === 'update') return 'commentary';
           if (row.title.startsWith('执行命令')) return 'commandExecution';
           if (row.title.startsWith('查看图片')) return 'imageView';
+          if (row.title === '网络搜索') return 'webSearch';
           return 'tool';
         }
         function signalEntry(row) {
@@ -8255,8 +8262,10 @@
             return label + (failed ? ' · ' + failed + ' 条失败' : '');
           }
           if (kind === 'imageView' && done === count) return '已查看 ' + count + ' 张图像';
-          if (running) return runningLabels[kind] || titleOf(rows.find(r => stateOf(r) === 'inProgress'));
+          if (kind === 'webSearch' && done === count) return '已搜索网页' + (count > 1 ? ' ' + count + ' 次' : '');
+          if (kind === 'webSearch' && !running && failed) return count === 1 ? '网页搜索失败' : '网页搜索 ' + count + ' 次 · ' + failed + ' 次失败';
           if (kind === 'agents') return '并行子任务 · ' + count;
+          if (running) return runningLabels[kind] || titleOf(rows.find(r => stateOf(r) === 'inProgress'));
           if (kind === 'delivery' && failed) return failed + ' 项未能交付 · 展开查看具体文件';
           if (kind === 'delivery' && done === count) return titleOf(rows[0]);
           if (count === 1) return titleOf(rows[0]) + ' · ' + (states[stateOf(rows[0])] || stateOf(rows[0]));
@@ -8304,6 +8313,29 @@
           return line;
         }
 
+        function viewedImage(row, index, old) {
+          const name = '图像 ' + (index + 1);
+          const missing = () => node('span', name + ' 暂无预览', 'wb-view-note');
+          if (row.previewPending && active) return node('span', name + ' 预览加载中…', 'wb-view-note');
+          if ((!row.previewId && !row.fileId) || state.deletedFiles?.has(row.fileId)) return missing();
+          // An older attachment may be outside the loaded page. Its URL still
+          // checks the signed-in account, just like the separate working preview.
+          const file = row.fileId && state.detail.messages.find(m => m.files.some(f => f.id === row.fileId))
+            ?.files.find(f => f.id === row.fileId && f.mime.startsWith('image/'));
+          const src = row.fileId ? fileUrl(row.fileId) + '?preview=1' : base + 'viewed-images/' + encodeURIComponent(row.previewId);
+          if (old?.dataset.src === src) return old;
+          const open = node('button', '', 'wb-viewed'), thumb = node('img');
+          open.type = 'button';
+          open.dataset.src = src;
+          thumb.alt = file?.name || name;
+          thumb.loading = 'lazy';
+          thumb.onerror = () => open.replaceWith(missing());
+          thumb.src = src;
+          open.append(thumb);
+          open.onclick = () => file ? previewFile(file) : previewImage(src, thumb.alt);
+          return open;
+        }
+
         function groupEntry(kind, rows, old) {
           const group = old || node('details', '', 'wb-event-group');
           const icon = (kind === 'mcpToolCall' || kind === 'dynamicToolCall') &&
@@ -8315,20 +8347,32 @@
             const label = node('span', '', 'wb-event-label');
             const mark = eventIcon(icon);
             summary.append(mark, label);
+            const hint = kind === 'webSearch' && node('span', '', 'wb-event-hint');
+            if (hint) summary.append(hint);
             group.append(summary, log);
-            group.parts = { label, log, mark, icon };
-            group.open = active && (kind === 'plan' || rows.some(r => r.state === 'inProgress'));
+            group.parts = { label, hint, log, mark, icon };
+            group.open = active && (kind === 'plan' || kind !== 'webSearch' && rows.some(r => r.state === 'inProgress'));
           } else if (group.parts.icon !== icon) {
             const mark = eventIcon(icon);
             group.parts.mark.replaceWith(mark);
             Object.assign(group.parts, { mark, icon });
           }
-          const { label, log } = group.parts;
+          const { label, hint, log } = group.parts;
           const running = active && rows.some(r => r.state === 'inProgress');
           group.dataset.status = running ? 'running' : rows.some(r => r.state === 'failed') ? 'failed' :
             rows.every(r => r.state === 'completed') ? 'done' : 'unknown';
           label.textContent = groupTitle(kind, rows);
+          if (hint) {
+            const current = running ? rows.findLast(r => r.state === 'inProgress') : rows.length === 1 && rows[0];
+            hint.textContent = current?.detail?.split('\n', 1)[0] || '';
+            hint.hidden = !hint.textContent;
+          }
           function populate() {
+            if (kind === 'imageView' && rows.every(r => !r.agent && !r.detail && r.state === 'completed' &&
+                !r.fileId && !r.previewId && !r.previewPending)) {
+              log.replaceChildren(node('span', '这组图像未保存预览。', 'wb-view-note'));
+              return;
+            }
             for (const [index, row] of rows.entries()) {
               const oldLine = log.childNodes[index];
               if (kind === 'commandExecution' && (row.command || row.output)) {
@@ -8339,30 +8383,18 @@
                 }
                 continue;
               }
-              if (kind === 'imageView' && row.fileId) {
-                const file = state.detail.messages.find(m => m.files.some(f => f.id === row.fileId))?.files
-                  .find(f => f.id === row.fileId && f.mime.startsWith('image/'));
-                if (file) {
-                  if (oldLine?.dataset.file === file.id) continue;
-                  const open = node('button', '', 'wb-viewed');
-                  open.dataset.file = file.id;
-                  open.type = 'button';
-                  const thumb = node('img');
-                  thumb.alt = file.name;
-                  thumb.src = fileUrl(file.id) + '?preview=1';
-                  thumb.loading = 'lazy';
-                  open.append(thumb);
-                  open.onclick = () => previewFile(file);
-                  if (oldLine) oldLine.replaceWith(open);
-                  else log.append(open);
-                  continue;
-                }
+              if (kind === 'imageView' && !row.agent && row.state === 'completed' && !row.detail) {
+                const line = viewedImage(row, index, oldLine);
+                if (!oldLine) log.append(line);
+                else if (oldLine !== line) oldLine.replaceWith(line);
+                continue;
               }
               const value = stateOf(row);
               const status = node('span', states[value] || value);
               status.dataset.state = value;
               const line = node('div', '', 'wb-step');
-              const detail = node('span', titleOf(row));
+              const detail = node('span', kind === 'agents' && /^并行子任务(?: · \d+ Token)?$/.test(row.title)
+                ? '子任务 ' + row.agent : titleOf(row));
               if (row.detail) detail.append(node('pre', row.detail));
               line.append(status, detail);
               if (oldLine) oldLine.replaceWith(line);
@@ -8420,7 +8452,6 @@
           previous = next;
           const children = [...next.values()].map(item => item.element);
           if (image) children.push(frameButton);
-          if (meter.textContent) children.push(meter);
           const keep = new Set(children);
           for (const element of [...box.childNodes]) if (!keep.has(element)) element.remove();
           children.forEach((element, index) => {
@@ -8429,13 +8460,8 @@
         }
         box.paint = (data, live = active) => {
           active = live;
-          const { tokens, units, incomplete } = data;
           if (data.activity) activity = data.activity;
           if (data.signals) signals = data.signals;
-          if (Number.isSafeInteger(tokens) && Number.isSafeInteger(units) && (!active || tokens || incomplete)) {
-            meter.textContent = tokens.toLocaleString() + ' Token · ' + (units/100).toLocaleString() + ' 点' +
-              (incomplete ? ' · 回报不全' : active ? ' · 已上报' : '');
-          }
           if ('frame' in data && image !== data.frame) {
             image = data.frame;
             frameButton.hidden = !image;
@@ -8694,8 +8720,8 @@
           const used = new Set(), linked = new Set();
           entry.setAttribute('aria-label', teacher ? '我的消息' : '工作台回复');
           if (!teacher) {
-            if (message.activity || message.receipt || message.signals) {
-              const packet = { ...message.receipt, activity:message.activity, signals:message.signals, frame:null };
+            if (message.activity || message.signals) {
+              const packet = { activity:message.activity, signals:message.signals, frame:null };
               const events = replaceLast && liveReply.events;
               if (events) events.paint(packet, false);
               entry.append(events || executionView(packet));

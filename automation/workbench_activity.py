@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+from concurrent.futures import wait
 import io
 import json
 import os
@@ -12,6 +13,7 @@ import time
 import uuid
 
 from .workbench_execution import TaskError
+from .workbench_native_files import validated_output
 from .workbench_workspace import safe_info
 
 STOPPED = "已按你的要求停止。已上报的用量会计入本周。"
@@ -112,6 +114,8 @@ class Activity:
         self._cached = None
         self.thinking = set()
         self.input_images = {}
+        self.view_paths = {}
+        self.previews = []
         self.secrets = tuple(v for v in (getattr(site, "key", None), (job or {}).get("lease"))
                              if isinstance(v, str) and v)
         if job and job.get("messages"):
@@ -124,12 +128,57 @@ class Activity:
                     ext = file["name"].rsplit(".", 1)[-1].lower()
                     self.input_images[f"in/{index:06d}.{ext}"] = file["id"]
 
-    def image_id(self, path):
-        if not self.root or not isinstance(path, str):
-            return None
-        relative = Path(os.path.abspath(self.root / path))
-        if relative.is_relative_to(self.root):
-            return self.input_images.get(relative.relative_to(self.root).as_posix().lower())
+    def viewed_image(self, key, row, item):
+        # Paths stay local. Only project the exact image named by this event.
+        path = item.get("path") or self.view_paths.get(key)
+        if row["state"] == "inProgress":
+            self.view_paths[key] = path
+        else:
+            self.view_paths.pop(key, None)
+        if not self.root or not isinstance(path, str) or row["state"] not in ("inProgress", "completed"):
+            return
+        try:
+            source = Path(os.path.abspath(self.root / path))
+            relative = source.relative_to(self.root).as_posix().lower()
+            if relative in self.input_images:
+                row["fileId"] = self.input_images[relative]
+            elif (row["state"] == "completed" and self.site and not relative.startswith("in/")
+                  and relative.endswith((".png", ".jpg", ".jpeg", ".webp"))):
+                # Freeze the bytes before a later tool overwrites or removes this render.
+                info = validated_output(self.root, source)
+                with source.open("rb") as stream:
+                    if not os.path.samestat(info, os.fstat(stream.fileno())):
+                        return
+                    data = stream.read()
+                row["previewPending"] = True
+                self.previews.append(self.site.receivers.submit(self.upload_view, row, data))
+        except (OSError, ValueError, TaskError, RuntimeError):
+            row.pop("previewPending", None)
+
+    def upload_view(self, row, data):
+        preview = None
+        try:
+            from PIL import Image, ImageOps
+            with Image.open(io.BytesIO(data), formats=["PNG", "JPEG", "WEBP"]) as picture:
+                picture.thumbnail((1440, 1440), Image.Resampling.LANCZOS)
+                pixels = ImageOps.exif_transpose(picture).convert("RGBA")
+                rendered = Image.new("RGB", pixels.size, "white")
+                rendered.paste(pixels, mask=pixels.getchannel("A"))
+                out = io.BytesIO()
+                rendered.save(out, "JPEG", quality=86)
+            if not self.lease.cancelled():
+                reply = self.site.request("viewed-images", out.getvalue(),
+                                          {**self.lease.headers, "Content-Type": "image/jpeg"}, method="PUT")
+                preview = str(uuid.UUID(reply["previewId"]))
+        except Exception:
+            # An unavailable preview must never interrupt a turn or its delivery.
+            self.lease.event("view-preview-failed")
+        finally:
+            with self.lock:
+                row.pop("previewPending", None)
+                if preview:
+                    row["previewId"] = preview
+                self.notify()
 
     def command_event(self, item, row, previous):
         key = item["id"]
@@ -306,9 +355,7 @@ class Activity:
                     if self.root and item["type"] == "commandExecution":
                         self.command_event(item, row, previous)
                     if item["type"] == "imageView":
-                        file_id = self.image_id(item.get("path")) or previous.get("fileId")
-                        if file_id:
-                            row["fileId"] = file_id
+                        self.viewed_image(key, row, item)
                 self.steps[key] = row
             elif not child:
                 return
@@ -326,6 +373,8 @@ class Activity:
         self.notify()
 
     def snapshot(self, final=False):
+        if final and self.previews:
+            wait(self.previews)
         with self.lock:
             if not final and self._cached is not None:
                 return self._cached

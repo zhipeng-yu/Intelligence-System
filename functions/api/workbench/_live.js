@@ -141,7 +141,11 @@ function publicRow(row) {
       if (Number.isSafeInteger(row[field])) result[field] = row[field];
     }
   }
-  if (kind === 'imageView' && uuid(row.fileId)) result.fileId = row.fileId;
+  if (kind === 'imageView') {
+    if (uuid(row.fileId)) result.fileId = row.fileId;
+    else if (uuid(row.previewId)) result.previewId = row.previewId;
+    else if (row.previewPending === true) result.previewPending = true;
+  }
   if (kind === 'signal' && uuid(row.nonce)) result.nonce = row.nonce;
   if (kind === 'answer' && validText(row.quote, 1000)) {
     result.quote = row.quote;

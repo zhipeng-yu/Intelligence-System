@@ -256,6 +256,44 @@ for line in sys.stdin:
             executor.forget(b.root, b.binding(), lambda: False)
 
 class PublicActivityTests(unittest.TestCase):
+    def test_view_previews_freeze_only_successful_local_renders_and_tolerate_bad_images(self):
+        import io
+        from PIL import Image
+        from automation.workbench_activity import Activity
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve() / "chat"
+            root.mkdir()
+            (root / "in").mkdir()
+            source = root / "render.png"
+            for path in (source, root / "in/000001.png", root.parent / "other.png"):
+                Image.new("RGBA", (420, 180), (0, 0, 0, 0)).save(path)
+            (root / "broken.png").write_bytes(b"broken")
+            (root / "link.png").hardlink_to(root.parent / "other.png")
+            file_id = str(uuid.uuid4())
+            lease = Mock(progress=None, headers={})
+            lease.cancelled.return_value = False
+            site = worker.Site("http://127.0.0.1:8792", "x"*43, True)
+            self.addCleanup(site.close)
+            site.request = Mock(return_value={"ok":True, "previewId":file_id})
+            view = Activity(site, lease)
+            view.bind(None, root)
+            start = dict(id="render", type="imageView", path=str(source))
+            view.event("item/started", dict(item=start))
+            view.event("item/completed", dict(item=dict(id="render", type="imageView")))
+            view.event("item/completed", dict(item=dict(start, id="refused", status="failed")))
+            view.event("item/completed", dict(item=start), "child")
+            source.unlink()
+            for i, path in enumerate(("broken.png", "../other.png", "in/000001.png", "link.png", "missing.png")):
+                view.event("item/completed", dict(item=dict(id=str(i), type="imageView", path=path)))
+            raw = view.snapshot(final=True)
+            self.assertNotRegex(raw, "render.png|other.png|broken.png|previewPending")
+            steps = json.loads(raw)["steps"]
+            self.assertEqual(steps[0]["previewId"], file_id)
+            self.assertTrue(all("previewId" not in row for row in steps[1:]))
+            self.assertEqual(site.request.call_count, 1)
+            with Image.open(io.BytesIO(site.request.call_args.args[1])) as image:
+                self.assertEqual((image.format, image.size, image.getpixel((0,0))), ("JPEG", (420,180), (255,255,255)))
+
     def test_all_plan_agents_and_public_tool_details_without_reasoning_or_credentials(self):
         from automation.workbench_activity import Activity, REDACTED
         view = Activity(Mock(key="actual-synthetic-key"), Mock(progress=None))

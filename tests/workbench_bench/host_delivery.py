@@ -56,6 +56,10 @@ pdf.new_page().insert_text((70,90), 'Total: ' + str(a+b))
 pdf.save(p/'handout.pdf')
 pdf[0].get_pixmap().save(p/'page.png')
 assert Image.open(p/'page.png').width > 500
+checks = Path('checks')
+checks.mkdir(exist_ok=True)
+for i in range(5):
+    Image.new('RGB', (240+i*10, 150), (40+i*36, 115, 190-i*28)).save(checks/f'{i}.png')
 audio, = Path('in').glob('*.wav')
 rate, samples = wavfile.read(audio)
 assert rate == 44100 and samples.size
@@ -101,7 +105,9 @@ def delivery(req):
         return command("@'\n" + OFFICE + "\n'@ | python -X utf8 -")
     output = str(last["output"])
     if "DOCS-OK" in output:
-        return command(BROWSER)
+        return code('// @exec: {"yield_time_ms": 60000}\n'
+                    'for (let i=0;i<5;i++) image((await tools.view_image({path:"checks/"+i+".png"})).image_url);\n'
+                    'text(await tools.exec_command(' + json.dumps(dict(cmd=BROWSER, yield_time_ms=30000)) + '))')
     if "CHROME-OK" not in output:
         return answer("固定回包未取得预期工具结果。")
     return answer("两班共 42 人。已核对文档、图片、音视频和浏览器操作。\n\n"

@@ -93,17 +93,38 @@ if (!process.argv.includes('--batch-only')) await run('delivery', async (origin,
         ]);
         await page.locator('#wbDrafts .wb-file-name').nth(1).waitFor();
         await page.locator('#wbSend').click();
+        const views = page.locator('.wb-event-group[data-kind=imageView]');
+        const checkViews = async () => {
+          assert.equal(await views.locator('summary').innerText(),'已查看 5 张图像');
+          if (!await views.evaluate(el => el.open)) await views.locator('summary').click();
+          await views.scrollIntoViewIfNeeded();
+          await page.waitForFunction(()=>[...document.querySelectorAll('.wb-viewed img')].filter(i=>i.naturalWidth).length===5,
+            null,{timeout:8000});
+          assert.deepEqual(await views.locator('img').evaluateAll(imgs=>imgs.map(i=>i.naturalWidth)),[240,250,260,270,280]);
+          assert.doesNotMatch(await page.locator('#wbTranscript').textContent(),/Token|已上报|回报不全/);
+        };
+        await page.locator('.wb-live .wb-viewed').nth(4).waitFor({state:'attached',timeout:60000});
+        await checkViews();
         const report = page.locator('a[download="report.docx"]').last();
         await report.or(page.getByText(/固定回包未取得|未能交付|无法可靠打开/)).first().waitFor({timeout:85000});
         assert.ok(await report.isVisible());
         // File cards can appear before the last characters of the streamed reply.
         await page.getByText('媒体',{exact:true}).first().waitFor();
-        const group = page.locator('.wb-event-group[data-kind=commandExecution]').first();
-        if (!await group.evaluate(el => el.open)) await group.locator(':scope > summary').click();
-        const stdout = await group.locator('.wb-terminal pre:nth-of-type(2)').allTextContents();
+        const groups = page.locator('.wb-event-group[data-kind=commandExecution]');
+        for (const group of await groups.all()) {
+          if (!await group.evaluate(el => el.open)) await group.locator(':scope > summary').click();
+        }
+        const stdout = await groups.locator('.wb-terminal pre:nth-of-type(2)').allTextContents();
         assert.match(stdout.join('\n'), /DOCS-OK/);
         assert.match(stdout.join('\n'), /CHROME-OK/);
-        await group.locator(':scope > summary').click();
+        for (const group of await groups.all()) await group.locator(':scope > summary').click();
+        await checkViews();
+        await views.locator('.wb-viewed').nth(4).click();
+        await page.waitForFunction(()=>document.querySelector('#imagePreviewContent').naturalWidth===280);
+        await page.keyboard.press('Escape');
+        await page.reload();
+        await checkViews();
+        await views.screenshot({path:join(dir,width+'-viewed.png')});
         await page.mouse.move(1,1);
         await page.screenshot({path:join(dir,width+'.png')});
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
@@ -172,7 +193,7 @@ Image.open(p+'page.png').verify()
         assert.equal(check.status,0,check.stderr?.toString());
         assert.deepEqual(await readFile(join(dir,width+'-sample.wav')),audio.stdout);
         assert.deepEqual(errors,[]);
-        console.log(width,height,'2 uploads, 8 downloads, contents, no page errors');
+        console.log(width,height,'2 uploads, 5 image views with preview and reload, 8 downloads, contents, no page errors');
       } catch(e) {
         console.error((await page.locator('#workbenchView').innerText()).slice(-450),errors);
         throw e;
@@ -251,8 +272,8 @@ if (process.argv.includes('--live')) await run('live', async (origin,api) => {
         await page.getByText('停止后工作目录已恢复',{exact:true}).waitFor({timeout:15000});
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
         assert.deepEqual(errors,[]);
-        console.log(width,'steer twice, interrupt, frame, reload, usage', (await api('status')).quota.used,
-          await page.locator('.wb-meter').allTextContents());
+        assert.doesNotMatch(await page.locator('#wbTranscript').textContent(),/\d+ Token|\d+ 点 · 已上报/);
+        console.log(width,'steer twice, interrupt, frame, reload, usage', (await api('status')).quota.used);
       } catch (e) {
         console.error((await page.locator('#workbenchView').innerText()).slice(-600),errors);
         throw e;

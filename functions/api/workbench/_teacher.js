@@ -486,6 +486,12 @@ export async function teacher(context, user, parts) {
     return json({ ...availability, quota: balance, navigation_version: navigation, user_id: userId, display_name: display, phone_last4: user.phone_last4,
       extensions: EXTENSIONS, max_files: MAX_FILES, max_bytes: MAX_BYTES });
   }
+  if (get && type === 'viewed-images' && id) {
+    const file = await one(db, `SELECT v.object_key,v.size,'image/jpeg' AS mime,'preview.jpg' AS name
+      FROM workbench_viewed_images v JOIN workbench_jobs j ON j.id=v.job_id
+      WHERE v.preview_id=?1 AND j.user_id=?2 LIMIT 1`, id, userId);
+    return download(env, file, { preview:true });
+  }
   if (get && type === 'files' && id) {
     const file = await one(db, `SELECT f.* FROM workbench_files f JOIN workbench_jobs j ON j.id=f.job_id
       WHERE f.id=?1 AND j.user_id=?2`, id, userId);

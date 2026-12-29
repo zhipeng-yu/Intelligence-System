@@ -52,8 +52,55 @@ async function setup(t, questions = true) {
   }, attachment));
   const check = (entries, options) => call('worker/native-check', { entries }, options);
   const remove = path => call(path, null, { method: 'DELETE' });
-  return { db, call, send, claim, finish, check, remove, deleted };
+  return { db, env, call, send, claim, finish, check, remove, deleted };
 }
+
+test('working previews require a live lease, follow the owner and survive only while referenced', async t => {
+  const {env, db, call, send, claim, finish, remove, deleted} = await setup(t);
+  const objects = new Map();
+  env.BUCKET.put = async (key, data) => objects.set(key,data);
+  env.BUCKET.get = async key => ({body:objects.get(key)});
+  const req = await send(), job = await claim();
+  const jpeg = Uint8Array.from([255,216,255,224,0,2,255,217]);
+  const url = 'https://test.invalid/api/workbench/';
+  const upload = (lease=job.lease, body=jpeg) => onRequest({env,request:new Request(url+'worker/viewed-images',{
+    method:'PUT', body, headers:{'X-Job-Id':job.id,'X-Job-Lease':lease,'X-Workbench-Key':env.WORKBENCH_WORKER_KEY}
+  })});
+  assert.equal((await upload('B'.repeat(43))).status,409);
+  assert.equal((await upload(job.lease,new Uint8Array(8))).status,400);
+  assert.equal(objects.size,0);
+  const {previewId} = await (await upload()).json();
+  assert.ok(previewId);
+  const route = 'viewed-images/'+previewId;
+  const read = () => onRequest({env,request:new Request(url+route,{headers:{Cookie:'ledu_session=session-0'}})});
+  const response = await read();
+  assert.equal(response.headers.get('Content-Type'),'image/jpeg');
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()),jpeg);
+  await call(route,null,{user:1,status:404});
+  const step = {agent:0,title:'查看图片',kind:'imageView',previewId,state:'completed'};
+  const activity = JSON.stringify({steps:[{...step,path:'private.png'}],plan:[],agents:[]});
+  const ticket = {id:job.id,lease:job.lease,activity};
+  await call('worker/live-progress',{...ticket,stage:'正在处理',revision:1,text:''});
+  assert.deepEqual((await call(poll(req)+'&live=1')).activity.steps,[step]);
+  await call('worker/result',form({...ticket,status:'completed',content:'已核对',
+    usage:JSON.stringify({tokens:17,complete:true,images:0})}));
+  assert.equal((await upload()).status,409);
+  assert.equal(db.sql.prepare('SELECT count(*) n FROM workbench_files').get().n,0);
+  const second = await send(req.thread_id);
+  const next = await claim();
+  assert.equal(next.native_files,0);
+  assert.doesNotMatch(JSON.stringify(next.messages),/previewId|private\.png/);
+  await finish(next);
+  const fork = await call('branches/'+second.request_id,{request_id:id()},{status:202});
+  await finish(await claim());
+  await remove('threads/'+req.thread_id);
+  assert.deepEqual((await call('threads/'+fork.thread_id)).messages[1].activity.steps,[step]);
+  assert.equal((await read()).status,200);
+  assert.equal(deleted.length,0);
+  await remove('threads/'+fork.thread_id);
+  assert.deepEqual(deleted,[...objects.keys()]);
+  assert.equal((await read()).status,404);
+});
 
 test('queue freezes explicit file heads and gives same-account references independent immutable IDs', async t => {
   const {db, call, send, claim, finish, remove} = await setup(t);

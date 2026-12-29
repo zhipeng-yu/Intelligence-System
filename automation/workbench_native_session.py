@@ -435,6 +435,9 @@ class Native:
         data = inputs(task, root, job, messages, history, resumed, cancelled, source_files=source_files,
                       prior=prior_root, cache=owner.get("verified") if owner else None, verified=verified)
         if activity:
+            # Includes earlier pages resolved against this lease during inputs().
+            activity.input_images.update((path, file_id) for path, file_id in source_files.items()
+                                         if path.endswith((".jpg", ".jpeg", ".png", ".webp", ".svg")))
             activity.lease.event("materials-ready")
         if self.local:
             if job.get("project_instructions"):

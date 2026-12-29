@@ -280,6 +280,25 @@ async function renew(db, body, demo) {
   return active ? json({ ok: true, ...active }) : lost();
 }
 
+async function viewedImage(env, request) {
+  const [id, hash] = await identity(request.headers.get('X-Job-Id'), request.headers.get('X-Job-Lease'));
+  const db = env.DB;
+  if (!await one(db, `SELECT 1 FROM workbench_jobs WHERE ${current}`, id, hash, Date.now())) return lost();
+  const jpeg = new Uint8Array(await request.arrayBuffer());
+  if (jpeg.length < 5 || jpeg[0] !== 255 || jpeg[1] !== 216 || jpeg[2] !== 255 ||
+      jpeg.at(-2) !== 255 || jpeg.at(-1) !== 217) return bad('图像预览无效。');
+  // Stage before writing to R2. Recheck the lease when attaching the preview.
+  const previewId = crypto.randomUUID(), key = 'workbench/viewed/' + previewId;
+  await statement(db, 'INSERT INTO workbench_cleanup(object_key,due_ms,staging) VALUES(?1,?2,1)',
+    key, Date.now() + 3600000).run();
+  await env.BUCKET.put(key, jpeg);
+  const saved = await statement(db, `INSERT INTO workbench_viewed_images(job_id,preview_id,object_key,size)
+    SELECT id,?4,?5,?6 FROM workbench_jobs WHERE ${current}`, id, hash, Date.now(), previewId, key, jpeg.length).run();
+  if (saved.meta.changes) return json({ ok:true, previewId });
+  await statement(db, 'UPDATE workbench_cleanup SET due_ms=0 WHERE object_key=?1', key).run();
+  return lost();
+}
+
 async function workerFile(env, request, fileId) {
   const [id, hash] = await identity(request.headers.get('X-Job-Id'), request.headers.get('X-Job-Lease'));
   const file = await one(env.DB, `SELECT f.* FROM workbench_files f
@@ -380,6 +399,7 @@ export async function worker(context, parts) {
     return row ? upload(context, parts, row.user_id, jobId) : lost();
   }
   if (request.method === 'GET' && parts.length === 2 && type === 'files' && uuid(id)) return workerFile(env, request, id);
+  if (request.method === 'PUT' && parts.length === 1 && type === 'viewed-images') return viewedImage(env, request);
   if (request.method !== 'POST' || parts.length !== 1) return missing();
   if (type === 'result') return result(env, await readBody(request, true, Infinity));
   if (type === 'signals') {

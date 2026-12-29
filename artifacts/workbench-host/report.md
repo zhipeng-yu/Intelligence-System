@@ -1,3 +1,11 @@
+# 聊天进度与图片预览 · 2026-12-29 本地验收
+
+合成账号、官方 App Server 和本机固定回包。未调用真实模型、提交正式任务、迁移正式 D1 或切换正式服务。Node 253 项、工作台 Python 365 项通过。
+
+- [对话](../../tests/workbench_bench/conversation.mjs)在 Chrome 320、390、844、1440 像素视口验证放大镜、搜索次数、展开状态、深浅主题、减少动态效果和用量行移除。搜索用模拟事件，未实测公网搜索或实体手机。[公开事件](../../tests/workbench_bench/public_events.mjs)核对实时、完成、刷新三阶段的 70 条进展、链接和长回答，原文中的 Token、点数保留。
+- [固定回包交付](../../tests/workbench_bench/host_delivery.mjs) `--live` 验证八路 PowerShell、CMD、Node、Python 结算 2,400 点，追加、停止、断线及恢复通过。1440 和 390 两种视口各上传 2 件、核验下载 8 件，调用 5 次 `view_image`。另用 `--ui-only` 复验运行中、完成后、刷新后的 5 张缩略图及放大预览。
+- [0038](../../migrations/0038_workbench_viewed_images.sql) 在本地 SQLite 和模拟 R2 验证租约、账号隔离、分支引用和末次删除清理。预览不计入附件或后续输入。旧记录未存图时仅提示缺少预览。
+
 # 回复链接与活动图标 · 2026-12-29
 
 北京时间 11:26:41 [正式站](https://ledu-school-archive.pages.dev/) Pages `f68e24e5-055a-44bf-8095-0e184185ed35` 发布 `111baf5`。核对 48 个构建输入，仅更新首页，沿用 `d12fc9ce` 的 Functions 包和绑定。未迁移 D1 或重启处理器。

@@ -25,11 +25,14 @@ const command = '"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe
 const signals = [{kind:'steer',outcome:'accepted',nonce,message:'上课时间改成周二下午 16:00–17:50，二维码的位置先留空。'}];
 const at = new Date(2026,11,24,16,35).getTime();
 const row = (kind, title, attrs={}) => ({agent:0,kind,title,state:'completed',...attrs});
+const receipt = {tokens:86285,units:34514000,incomplete:0};
 const steps = [
   row('commentary','我先核对参考图的尺寸和版式。',{state:'update'}),
   row('signal','',{nonce,state:'update'}),
   row('commentary','我会把上课时间放在海报底部，右侧留出报名二维码的位置。',{state:'update'}),
   row('commandExecution','执行命令',{command,output:'000001.png\n000002.png\n000003.png\n',exitCode:0,durationMs:185}),
+  row('webSearch','网络搜索',{detail:'冬季课程海报设计参考\nhttps://example.org/posters'}),
+  row('webSearch','网络搜索',{detail:'https://example.org/very-long-page?ref='+'abc'.repeat(60)}),
   row('commandExecution','执行命令',{command:'python inspect.py --format png',output:'<b>没有找到字体</b>',exitCode:1,state:'failed'}),
   row('imageView','查看图片',{fileId:files[0].id}), row('imageView','查看图片',{fileId:files[1].id}),
   row('answer','先空着，稍后我再补充。',{quote:'参考图里没有单独的老师照片，照片位置要先留空吗？'}),
@@ -57,16 +60,17 @@ try {
       const status = revision === 5 ? 'completed' : 'processing';
       const activity = {agents:[],plan:[],steps:structuredClone(steps),thinking:revision===2};
       if (revision === 1) {
-        activity.steps = activity.steps.slice(0,4);
-        Object.assign(activity.steps.at(-1),{state:'inProgress',output:'000001.png\n',durationMs:null,exitCode:null});
+        activity.steps = activity.steps.slice(0,5);
+        Object.assign(activity.steps[3],{state:'inProgress',output:'000001.png\n',durationMs:null,exitCode:null});
+        activity.steps.at(-1).state = 'inProgress';
         activity.steps[2].title = '我会把上课时间放在海报底部';
       }
       if (path === 'threads/'+id) {
         const messages = [{role:'user',id:'q',request_id,created_at:new Date(at).toISOString(),content:text,files}];
-        if (revision === 5) messages.push({role:'assistant',id:'a',request_id,content:'好了。',activity,signals,files:[]});
+        if (revision === 5) messages.push({role:'assistant',id:'a',request_id,content:'好了。',activity,signals,receipt,files:[]});
         return route.fulfill({json:{thread:{id,request_id,title,status},messages}});
       }
-      if (path === 'threads/'+id+'/progress') return route.fulfill({json:{request_id,status,revision,activity,signals,
+      if (path === 'threads/'+id+'/progress') return route.fulfill({json:{request_id,status,revision,activity,signals,...receipt,
         queued:false,stage:revision>=3?'正在回答':'正在处理',text:revision===3?'好':revision===4?'好了。':''}});
       if (path === 'requests/'+request_id) return route.fulfill({json:{request_id,status,thread_id:id}});
       if (path === 'status') {
@@ -83,6 +87,19 @@ try {
     try {
       await page.goto(origin+'/?view=workbench');
       const log = page.locator('.wb-execution');
+      const search = log.locator('[data-kind=webSearch]');
+      const searchTitle = search.locator('summary');
+      await searchTitle.getByText('正在搜索网页',{exact:true}).waitFor();
+      assert.equal(await search.evaluate(el=>el.open),false);
+      assert.equal(await searchTitle.locator('svg').evaluate(el=>getComputedStyle(el).animationName),'none');
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      assert.equal(await searchTitle.locator('svg').evaluate(el=>getComputedStyle(el).animationName),'wb-search');
+      await page.emulateMedia({reducedMotion:'reduce'});
+      assert.equal(await page.locator('.wb-wait:visible').count(),0);
+      assert.doesNotMatch(await log.textContent(),/Token|已上报/);
+      await searchTitle.screenshot({path:join(dir,'search-running-'+width+'.png')});
+      await searchTitle.click();
+      await search.getByText(/example.org\/posters/).waitFor();
       const first = log.locator('.wb-command').first();
       await first.locator('summary').click();
       assert.equal(await first.locator('summary code').textContent(),'Get-ChildItem in');
@@ -95,8 +112,15 @@ try {
       });
       revision=2;
       await page.getByText('正在思考',{exact:true}).waitFor();
+      assert.equal(await search.evaluate(el=>el.open),true);
+      assert.equal(await searchTitle.innerText(),'已搜索网页 2 次');
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      assert.equal(await searchTitle.locator('svg').evaluate(el=>getComputedStyle(el).animationName),'none');
+      await page.emulateMedia({reducedMotion:'reduce'});
+      assert.ok(await search.evaluate(el=>el.scrollWidth<=el.clientWidth));
       assert.equal(await page.evaluate(()=>window.note.isConnected && getSelection().toString()),'上课时间');
       await page.evaluate(()=>getSelection().removeAllRanges());
+      await searchTitle.click();
       assert.ok(await first.evaluate(el=>el.open));
       assert.match(await first.locator('pre').last().textContent(),/000003.png/);
       assert.equal(await log.locator('.wb-terminal b').count(),0);
@@ -106,7 +130,7 @@ try {
       await viewed.scrollIntoViewIfNeeded();
       await page.waitForFunction(()=>[...document.querySelectorAll('.wb-viewed img')].filter(im=>im.naturalWidth).length===2);
       assert.deepEqual(await log.evaluate(el=>[...el.children].map(x=>x.dataset.kind||x.className)),
-        ['wb-prose wb-commentary','wb-signals','wb-prose wb-commentary','commandExecution','imageView','wb-signals']);
+        ['wb-prose wb-commentary','wb-signals','wb-prose wb-commentary','commandExecution','webSearch','commandExecution','imageView','wb-signals']);
       assert.equal(await log.locator('.wb-quoted').textContent(),steps.at(-1).quote);
       const scroll=page.locator('#wbStream');
       await scroll.evaluate(el=>{el.scrollTop=0;});
@@ -128,6 +152,7 @@ try {
       await body.getByText('好了。',{exact:true}).waitFor();
       revision=5;
       await page.locator('.wb-reply-actions').waitFor();
+      assert.doesNotMatch(await page.locator('#wbTranscript').textContent(),/Token|已上报|345,140/);
       assert.equal(await log.locator('.wb-signals').count(),2);
       assert.ok(await viewed.evaluate(el=>el.open));
       assert.deepEqual(errors,[]);

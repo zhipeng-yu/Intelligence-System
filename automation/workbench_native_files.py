@@ -50,7 +50,7 @@ def _local(root, link):
     return root / path, "/" not in value
 
 
-def _validated(root, path):
+def validated_output(root, path):
     parts = path.relative_to(root).parts
     if not parts or parts[0].casefold() == "in" or any(s.startswith(".") for s in parts):
         raise ValueError
@@ -137,7 +137,7 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
             raise Cancelled
         if path in selected:
             return selected[path]
-        info = _validated(root, path)
+        info = validated_output(root, path)
         name = path.name
         if destination is not None:
             # Flat attachment names are also the page's Markdown targets.

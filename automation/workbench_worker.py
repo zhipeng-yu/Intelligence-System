@@ -310,7 +310,7 @@ class Site:
         self.demo = demo
         self.desktop = desktop
         self.max_parallel = self.parallel = 1
-        self.receivers = ThreadPoolExecutor(max_workers=8, thread_name_prefix="attachments") if desktop else None
+        self.receivers = ThreadPoolExecutor(max_workers=8, thread_name_prefix="attachments")
         self.proxy_retry = 0
         self.connection = http.client.HTTPConnection if demo else http.client.HTTPSConnection
         self.origin = None if demo else _SecureOrigin(self.host, self.port)
@@ -456,7 +456,8 @@ class Site:
 
     def request(self, action, body, headers, *, method="POST", transfer=None):
         # Route selection ends before request(). Never redirect or replay a write here.
-        timeout = 3 if action in ("heartbeat", "renew", "progress", "question", "live-progress", "signals") else REQUEST_TIMEOUT
+        timeout = 3 if action in ("heartbeat", "renew", "progress", "question", "live-progress", "signals",
+                                  "viewed-images") else REQUEST_TIMEOUT
         conn = response = None
         reusable = False
         try:
