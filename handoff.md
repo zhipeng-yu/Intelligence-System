@@ -1,6 +1,6 @@
 # 乐读内部资料库运维交接
 
-2026-12-29 [正式站](https://ledu-school-archive.pages.dev/) Pages `1415a96a`，网页及 Functions `1ffc9dd`，处理器 `32054e8`，D1 至 `0037`（34 项）。[历次验收](artifacts/workbench-host/report.md)
+2026-12-29 [正式站](https://ledu-school-archive.pages.dev/) Pages `19779e7d`，网页 `eaad2fd`，Functions 源码沿用 `1ffc9dd`，处理器 `32054e8`，D1 至 `0037`（34 项）。[构建参数与验收](artifacts/workbench-host/report.md)
 
 [性能与上线验收](artifacts/workbench-host/performance-604bb33.md) · [原生能力验收](artifacts/workbench-host/native-audit-20261225.md)
 

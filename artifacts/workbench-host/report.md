@@ -1,3 +1,13 @@
+# 工作台布局和交互 · 2026-12-29
+
+北京时间 10:26:56 [正式站](https://ledu-school-archive.pages.dev/) Pages `19779e7d-fd3f-41f0-9594-792b40770e86` 发布 `eaad2fd`。仅首页内容更新，Functions 源码、路由及另外五个静态文件不变。沿用处理器 `32054e8` 和 D1 `0037`。
+
+- 精简模型菜单，保留强度滑杆和完整档位。更新侧栏、移动抽屉、对话大纲、顶部菜单、动效与多版本操作。录音可取消、试听或作为附件发送，不做转写。
+- 本地 Node 249 项通过。合成数据验证导航、输入、回复、文件预览和分支。对正式站下载的首页用本地模拟接口复测 320、390、844、923、1440 像素视口及深浅主题。录音采用合成静音流。未调用真实模型或提交正式教师任务。
+- 每次切换前均核对排队、运行、待结算为零。首包因 `node:stream` 被拒，未生效。第二包 `2544eae6` 未写入运行时绑定，接口短暂返回 503，心跳中断。10:25:44 回退 `1415a96a`，确认恢复后重建。不要回退到 `2544eae6`。
+- Wrangler 4.164.0 单独构建时，在含正式 `wrangler.toml` 的发布目录设 `PAGES_ENVIRONMENT=production`。给 `pages functions build functions` 同时传 `--project-directory=. --build-metadata-path=../build.json --outfile=../_worker.bundle --output-config-path=../functions-filepath-routing-config.json --compatibility-flags=no_nodejs_compat --compatibility-flags=no_nodejs_compat_v2`。核对包内 metadata 有 DB、BUCKET、AI、`GRADING_PROVIDER=ark`，无外部 Node 导入。正式兼容日期保留 2026-08-20，兼容标志为空。
+- 最终 6 个静态文件与提交逐字节相同，未登录访问 15 个受保护接口均返回 401，登录配置可用。监督进程 33672 和处理器 29296 各一个，自启 `NativeCurrentLogin`。10:27:05、10:27:23、10:27:46 心跳递增，在线、非演示、8 路、9 模型，默认 GPT-6.2 Sol · 中。
+
 # 移除乐读 GPT 预设提示词 · 2026-12-29
 
 北京时间 10:02:23 正式处理器从 [`52575c8`](network-52575c8.md) 切换至 `32054e8`，保留网络及历史附件修复。网页和 Functions 仍为 `1ffc9dd`，Pages `1415a96a`，D1 仍为 `0037`。本次未重新发布网页或迁移数据库。
