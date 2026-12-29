@@ -83,12 +83,14 @@ class CurrentAccountTests(unittest.TestCase):
     def test_default_production_entry_never_uses_legacy_executors(self):
         from automation.workbench_desktop import ORIGIN
         with patch("automation.workbench_desktop.desktop_key", return_value="synthetic"), \
+                patch.object(worker, "enable_diagnostics") as diagnostics, \
                 patch("automation.workbench_current_login.CurrentLogin") as executor, \
                 patch.object(worker, "run", return_value=0) as run, patch.object(worker, "Site"):
             for mode in ([], ["--native-current-login"], ["--native"], ["--desktop"]):
                 with patch.object(sys, "argv", ["worker", "--base-url", ORIGIN, *mode]):
                     self.assertEqual(worker.main(), 2 if mode in (["--native"], ["--desktop"]) else 0)
             self.assertEqual(run.call_count, 2)
+            self.assertEqual(diagnostics.call_count, 2)
             self.assertEqual(executor.call_count, 2)
             self.assertIs(run.call_args.args[1], executor.return_value)
 

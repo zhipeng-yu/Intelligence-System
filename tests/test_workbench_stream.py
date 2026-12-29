@@ -745,7 +745,9 @@ class Downloads(unittest.TestCase):
             length = size - 1024
             for _ in range(3):
                 doc.update_stream(xref, (bytes(range(256)) * (length // 256 + 1))[:length], compress=False)
-                data = doc.tobytes()
+                # A fresh trailer ID can have a different escaped length on
+                # each serialization. Keep the transfer fixture byte-exact.
+                data = doc.tobytes(no_new_id=True)
                 if len(data) == size:
                     break
                 length += size - len(data)
