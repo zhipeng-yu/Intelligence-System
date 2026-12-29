@@ -1,4 +1,4 @@
-import { json, normalizePhone, phoneHmac, withAdminUser } from '../../../_shared.js';
+import { hasAdminRole, json, normalizePhone, phoneHmac, withAdminUser } from '../../../_shared.js';
 import { adminQuotas, setLimit, validLimit } from '../../workbench/_quota.js';
 
 function noteValue(value) {
@@ -7,7 +7,18 @@ function noteValue(value) {
   return note.length <= 100 ? note : null;
 }
 
-export const onRequestGet = withAdminUser(async ({ env }) => json(await adminQuotas(env.DB)));
+export const onRequestGet = withAdminUser(async ({ env, user }) => {
+  const [data, { results }] = await Promise.all([
+    adminQuotas(env.DB),
+    env.DB.prepare('SELECT user_id, length(key_hash) > 0 AS active FROM site_admins').all()
+  ]);
+  const roles = new Map(results.map(row => [row.user_id, row.active]));
+  await Promise.all(data.users.map(async item => {
+    item.is_admin = await hasAdminRole(item.id, roles.get(item.id), env);
+    item.is_self = item.id === user.id;
+  }));
+  return json(data);
+});
 
 export const onRequestPost = withAdminUser(async ({ request, env }) => {
   let body;

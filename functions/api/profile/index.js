@@ -6,9 +6,9 @@ import {
   withUser
 } from '../../_shared.js';
 
-export const onRequestGet = withUser(async ({ request, env }) => {
+export const onRequestGet = withUser(async ({ request, env, user }) => {
   const [admin, { results }, { results: sourceRows }] = await Promise.all([
-    isAdmin(request, env),
+    isAdmin(request, env, user),
     env.DB.prepare(`
       SELECT section_key, content, updated_at
       FROM profile_sections

@@ -69,9 +69,13 @@ export async function sameSecret(left, right) {
   return difference === 0;
 }
 
-export async function isAdmin(request, env) {
-  if (typeof env.ADMIN_KEY !== 'string' || encoder.encode(env.ADMIN_KEY).byteLength < 32) return false;
+export async function isAdmin(request, env, user) {
   const authorization = request.headers.get('Authorization') || '';
+  if (user?.admin_hash != null) {
+    return Boolean(user.admin_hash) && authorization.startsWith('Bearer ')
+      && sameSecret(await sha256Hex(authorization.slice(7)), user.admin_hash);
+  }
+  if (typeof env.ADMIN_KEY !== 'string' || encoder.encode(env.ADMIN_KEY).byteLength < 32) return false;
   return sameSecret(authorization, `Bearer ${env.ADMIN_KEY}`);
 }
 
@@ -132,34 +136,38 @@ export function clearSessionCookie() {
   return sessionCookie('', 0);
 }
 
-export async function getUserSession(request, env, now = new Date()) {
+// Only module requests need the credential digest. Keep it out of the workbench.
+export async function getUserSession(request, env, { modules = false, now = new Date() } = {}) {
   const token = sessionToken(request);
   if (!token || token.length > 100) return null;
   const tokenHash = await sha256Hex(token);
   return env.DB.prepare(`
     SELECT user.id, user.phone_last4, user.note, session.expires_at
+      ${modules ? ', a.key_hash AS admin_hash' : ''}
     FROM sessions AS session
     JOIN users AS user ON user.id = session.user_id
+    ${modules ? 'LEFT JOIN site_admins a ON a.user_id = user.id' : ''}
     WHERE session.token_hash = ?1 AND session.expires_at > ?2 AND user.enabled = 1
   `).bind(tokenHash, now.toISOString()).first();
 }
 
-// Pin the four preview modules to the owner's immutable user ID, never a display name.
+// Only accounts without a role record can inherit the original ID binding.
 const MODULE_ADMIN_ID_HASH = '277e1bec2471d18c341932ad3cf1ab8951cb149086964b33f84136d920274371';
 
-async function canAccessModules(user, env) {
-  return await sha256Hex(user.id) === (env.MODULE_ADMIN_ID_HASH ?? MODULE_ADMIN_ID_HASH);
+export async function hasAdminRole(id, assigned, env) {
+  if (assigned != null) return Boolean(assigned);
+  return await sha256Hex(id) === (env.MODULE_ADMIN_ID_HASH ?? MODULE_ADMIN_ID_HASH);
 }
 
 export async function sessionUser(user, env) {
   if (!user) return null;
   const { id, phone_last4, note } = user;
-  return { id, phone_last4, note, can_access_modules: await canAccessModules(user, env) };
+  return { id, phone_last4, note, can_access_modules: await hasAdminRole(id, user.admin_hash, env) };
 }
 
 export async function moduleAccessError(user, env) {
   if (!user) return json({ error: '请先登录。' }, 401, { 'Set-Cookie': clearSessionCookie() });
-  if (!await canAccessModules(user, env)) return json({ error: '正在开发 敬请期待' }, 403);
+  if (!await hasAdminRole(user.id, user.admin_hash, env)) return json({ error: '正在开发 敬请期待' }, 403);
   return null;
 }
 
@@ -214,7 +222,7 @@ export function withAuth(handler) {
 export function withUser(handler, requireStorage = false) {
   const wrapper = requireStorage ? withPublic : withDatabase;
   return wrapper(async context => {
-    const user = await getUserSession(context.request, context.env);
+    const user = await getUserSession(context.request, context.env, { modules: true });
     const error = await moduleAccessError(user, context.env);
     if (error) return error;
     return handler({ ...context, user });
@@ -223,10 +231,11 @@ export function withUser(handler, requireStorage = false) {
 
 export function withAdminUser(handler, requireStorage = false) {
   return withUser(async context => {
-    if (typeof context.env.ADMIN_KEY !== 'string' || encoder.encode(context.env.ADMIN_KEY).byteLength < 32) {
+    if (context.user.admin_hash == null &&
+        (typeof context.env.ADMIN_KEY !== 'string' || encoder.encode(context.env.ADMIN_KEY).byteLength < 32)) {
       return json({ error: '服务尚未配置管理密钥。' }, 503);
     }
-    if (!await isAdmin(context.request, context.env)) {
+    if (!await isAdmin(context.request, context.env, context.user)) {
       return json({ error: '管理密钥无效，请使用最新管理链接访问。' }, 401);
     }
     return handler(context);

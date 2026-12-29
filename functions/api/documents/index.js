@@ -17,7 +17,7 @@ const columns = `
   uploaded_at, original_name, mime_type, size_bytes, undone_at
 `;
 
-export const onRequestGet = withUser(async ({ request, env }) => {
+export const onRequestGet = withUser(async ({ request, env, user }) => {
   const { results } = await env.DB.prepare(`
     SELECT ${columns}
     FROM documents
@@ -25,13 +25,14 @@ export const onRequestGet = withUser(async ({ request, env }) => {
       AND (scope IS NULL OR scope <> ?1)
     ORDER BY uploaded_at DESC
   `).bind(MACHINE_XHS_SCOPE).all();
-  return json({ documents: results || [], is_admin: await isAdmin(request, env) });
+  return json({ documents: results || [], is_admin: await isAdmin(request, env, user) });
 }, true);
 
 export const onRequestPost = withPublic(async ({ request, env }) => {
   const ingest = await isIngest(request, env);
+  const user = ingest ? null : await getUserSession(request, env, { modules: true });
   if (!ingest) {
-    const error = await moduleAccessError(await getUserSession(request, env), env);
+    const error = await moduleAccessError(user, env);
     if (error) return error;
   }
   let form;
@@ -41,7 +42,7 @@ export const onRequestPost = withPublic(async ({ request, env }) => {
     return json({ error: '上传请求格式无效。' }, 400);
   }
 
-  const admin = await isAdmin(request, env);
+  const admin = await isAdmin(request, env, user);
   let addressHash = null;
   if (!admin) {
     const address = request.headers.get('CF-Connecting-IP') || '';

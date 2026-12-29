@@ -97,7 +97,7 @@ async function failAnalysis(env, id, message) {
   `).bind(message, analyzedAt, id).run();
 }
 
-export const onRequestPost = withUser(async ({ request, env, params }) => {
+export const onRequestPost = withUser(async ({ request, env, params, user }) => {
   const document = await env.DB.prepare(`
     SELECT
       id, note, category, scope, ai_status, auto_analyzed,
@@ -108,7 +108,7 @@ export const onRequestPost = withUser(async ({ request, env, params }) => {
   if (!document) return json({ error: '资料不存在。' }, 404);
   if (document.undone_at) return json({ error: '这份资料的画像更新已撤销，不能重新整理。' }, 409);
 
-  const admin = await isAdmin(request, env);
+  const admin = await isAdmin(request, env, user);
   if (document.auto_analyzed && !(admin && document.ai_status === 'failed')) {
     return json({ error: '这份资料已经自动整理过。' }, 409);
   }

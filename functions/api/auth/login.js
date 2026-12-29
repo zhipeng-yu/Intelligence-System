@@ -30,7 +30,8 @@ export const onRequestPost = withDatabase(async ({ request, env }) => {
     : false;
   const digest = await phoneHmac(phone || '10000000000', env.PHONE_PEPPER);
   const user = await env.DB.prepare(`
-    SELECT id, phone_last4, note
+    SELECT id, phone_last4, note,
+      (SELECT key_hash FROM site_admins WHERE user_id = users.id) AS admin_hash
     FROM users
     WHERE phone_hmac = ?1 AND enabled = 1
   `).bind(digest).first();

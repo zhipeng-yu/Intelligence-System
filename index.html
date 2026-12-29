@@ -124,6 +124,13 @@
     #adminUsers :is(.item-list,.item-row,.item-row-head,.compact-form) { min-width: 0; }
     #adminUsers .item-row-head { flex-wrap: wrap; align-items: center; }
     #adminUsers .update-actions { margin-top: 0; }
+    .admin-filters { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+    .admin-filters input { flex: 2 1 220px; min-width: 0; }
+    .admin-filters select { flex: 1 1 160px; min-width: 0; }
+    #adminUsers .status { margin: 0 0 0 8px; vertical-align: middle; font-weight: 500; }
+    #adminRoleDialog .update-actions { justify-content: flex-end; margin-top: 24px; }
+    #adminRoleDialog .primary-button { width: auto; }
+    #adminRoleTarget { overflow-wrap: anywhere; }
     .admin-quota { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; min-width: 0; }
     .admin-quota label { min-width: 0; flex: 1 1 190px; font-size: 13px; font-weight: 600; }
     .admin-quota :is(select,input) { display: block; margin-top: 6px; font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -491,6 +498,8 @@
       .profile-grid, .compact-form.two-column { grid-template-columns: 1fr; }
       .profile-card { min-height: 210px; padding: 22px; }
       .panel { padding: 22px; border-radius: 16px; }
+      #adminUsers .item-row { padding: 16px 14px; }
+      #adminUsers .update-actions .action-button { padding: 8px 10px; font-size: 13px; }
       .upload-submit { grid-template-columns: 1fr; }
       input:not([type=file]), textarea, select { font-size: 16px; }
       .primary-button { width: 100%; }
@@ -1616,8 +1625,8 @@
                 </dl>
                 <p id="wbQuotaReset"></p>
                 <p>北京时间周一 00:00 重置，余额不结转。</p>
-                <button type="button" id="wbQuotaAdmin" hidden>调整教师额度</button>
               </details>
+              <button type="button" id="wbQuotaAdmin" hidden>管理账号和额度</button>
             </div>
           </details>
         </div>
@@ -1695,7 +1704,7 @@
       </section>
 
       <section class="section" id="adminUsers" aria-labelledby="admin-users-title" hidden>
-        <div class="section-heading"><div><span class="eyebrow">ADMIN</span><h2 id="admin-users-title">手机号白名单</h2></div><p>数据库只保存 HMAC 与末四位</p></div>
+        <div class="section-heading"><div><span class="eyebrow">ADMIN</span><h2 id="admin-users-title">手机号白名单</h2></div><p>手机号仅保存 HMAC 和末四位</p></div>
         <div class="panel">
           <form class="compact-form two-column" id="adminUserForm">
             <div class="form-field"><label for="adminPhoneInput">手机号</label><input id="adminPhoneInput" type="tel" inputmode="numeric" pattern="1[3-9][0-9]{9}" maxlength="11" required></div>
@@ -1719,8 +1728,16 @@
               <button type="button" id="adminBatchClear" class="action-button">清空</button>
             </div>
           </details>
-          <div class="item-list" id="adminUserList"></div>
+          <div class="admin-filters">
+            <input id="adminSearch" type="search" aria-label="搜索备注或手机号尾号" placeholder="搜索备注或手机号尾号" autocomplete="off">
+            <select id="adminFilter" aria-label="筛选账号">
+              <option value="all">全部账号</option>
+              <option value="admin">全站管理员</option>
+              <option value="teacher">教师</option>
+            </select>
+          </div>
           <p class="notice" id="adminMessage" role="status" aria-live="polite"></p>
+          <div class="item-list" id="adminUserList"></div>
         </div>
       </section>
       </div>
@@ -2150,6 +2167,20 @@
 
   <dialog id="imagePreviewDialog" aria-labelledby="imagePreviewTitle"><div class="dialog-panel"><div class="dialog-heading"><h2 id="imagePreviewTitle">图片预览</h2><button class="action-button" id="closeImagePreview" type="button" autofocus>关闭</button></div><img id="imagePreviewContent" alt=""><p class="notice" id="imagePreviewName"></p></div></dialog>
 
+  <dialog id="adminRoleDialog" aria-labelledby="adminRoleTitle" aria-describedby="adminRoleTarget adminRoleHelp">
+    <div class="dialog-panel">
+      <div class="dialog-heading"><h2 id="adminRoleTitle"></h2></div>
+      <strong id="adminRoleTarget"></strong>
+      <p class="notice" id="adminRoleHelp"></p>
+      <input id="adminLink" readonly hidden aria-label="专属管理链接" autocomplete="off">
+      <p class="notice" id="adminRoleMessage" role="status"></p>
+      <div class="update-actions">
+        <button type="button" class="action-button" id="adminRoleClose" autofocus>取消</button>
+        <button type="button" class="primary-button" id="adminRoleConfirm"></button>
+      </div>
+    </div>
+  </dialog>
+
   <script>
     const STORAGE_KEY = 'school_archive_admin_key';
     const STATUS_LABELS = {
@@ -2191,6 +2222,9 @@
     if (pageUrl.searchParams.has('key')) pageUrl.searchParams.delete('key');
     if (hasHashKey) pageUrl.hash = '';
     if (urlKey) history.replaceState(null, '', `${pageUrl.pathname}${pageUrl.search}${pageUrl.hash}`);
+    window.addEventListener('hashchange', () => {
+      if (location.hash.startsWith('#key=')) location.reload();
+    });
 
     const uploadForm = document.querySelector('#uploadForm');
     const uploadButton = document.querySelector('#uploadButton');
@@ -2222,6 +2256,9 @@
     const adminUsers = document.querySelector('#adminUsers');
     const adminUserList = document.querySelector('#adminUserList');
     const adminMessage = document.querySelector('#adminMessage');
+    const adminSearch = document.querySelector('#adminSearch');
+    const adminFilter = document.querySelector('#adminFilter');
+    const roleDialog = document.querySelector('#adminRoleDialog');
     const diagnosisWorkspace = document.querySelector('#diagnosisWorkspace');
     const diagnosisAnswerForm = document.querySelector('#diagnosisAnswerForm');
     const diagnosisResult = document.querySelector('#diagnosisResult');
@@ -4048,18 +4085,115 @@
         next.replaceChildren();
         newUserQuota = null;
       }
+      const count = users.filter(item => item.is_admin).length;
+      adminFilter.options[0].textContent = `全部账号（${users.length}）`;
+      adminFilter.options[1].textContent = `全站管理员（${count}）`;
+      adminFilter.options[2].textContent = `教师（${users.length - count}）`;
       adminUserList.replaceChildren(...users.map(item => {
         const row = node('div', '', 'item-row');
         const head = node('div', '', 'item-row-head');
-        head.append(node('strong', `手机号尾号 ${item.phone_last4}`));
+        row.dataset.role = item.is_admin ? 'admin' : 'teacher';
+        row.dataset.search = (item.phone_last4 + ' ' + item.note).toLowerCase();
+        const name = node('strong', `手机号尾号 ${item.phone_last4}`);
+        name.append(node('span', item.is_admin ? '全站管理员' + (item.is_self ? ' · 我' : '')
+          : item.enabled ? '教师' : '已禁用', item.is_admin ? 'status completed' : 'status'));
+        head.append(name);
         const actions = node('div', '', 'update-actions');
         actions.append(actionButton('修改备注', button => editUserNote(item, button)));
-        actions.append(actionButton(item.enabled ? '禁用' : '启用', button => toggleUser(item, button), item.enabled));
+        if (!item.is_admin) {
+          if (item.enabled) actions.append(actionButton('设为管理员', () => openAdminRole(item, 'grant')));
+          actions.append(actionButton(item.enabled ? '禁用' : '启用', button => toggleUser(item, button), item.enabled));
+        } else if (!item.is_self) {
+          actions.append(actionButton('重置管理链接', () => openAdminRole(item, 'reset')),
+            actionButton('撤销管理员', () => openAdminRole(item, 'revoke'), true));
+        }
         head.append(actions);
         row.append(head, node('span', item.note || '无备注', 'update-meta'));
         if (item.quota) row.append(...adminQuotaEditor(item));
         return row;
       }));
+      filterAdminUsers();
+    }
+
+    function filterAdminUsers() {
+      const query = adminSearch.value.trim().toLowerCase();
+      adminUserList.querySelector('.empty-state')?.remove();
+      for (const row of adminUserList.children) {
+        row.hidden = (adminFilter.value !== 'all' && row.dataset.role !== adminFilter.value)
+          || !row.dataset.search.includes(query);
+      }
+      if (!adminUserList.querySelector('.item-row:not([hidden])')) {
+        adminUserList.append(node('div', '没有匹配的账号', 'empty-state'));
+      }
+    }
+    adminSearch.addEventListener('input', filterAdminUsers);
+    adminFilter.addEventListener('change', filterAdminUsers);
+
+    const roleClose = document.querySelector('#adminRoleClose');
+    const roleConfirm = document.querySelector('#adminRoleConfirm');
+    const roleLink = document.querySelector('#adminLink');
+    const roleMessage = document.querySelector('#adminRoleMessage');
+    roleClose.addEventListener('click', () => roleDialog.close());
+    roleDialog.addEventListener('cancel', event => { if (roleClose.disabled) event.preventDefault(); });
+    roleDialog.addEventListener('close', () => {
+      roleLink.value = '';
+      roleLink.hidden = true;
+      roleConfirm.onclick = null;
+    });
+
+    function openAdminRole(item, action) {
+      const title = document.querySelector('#adminRoleTitle');
+      const help = document.querySelector('#adminRoleHelp');
+      title.textContent = { grant: '设为全站管理员', reset: '重置管理链接', revoke: '撤销管理员' }[action];
+      document.querySelector('#adminRoleTarget').textContent = (item.note || '无备注') + ' · 手机号尾号 ' + item.phone_last4;
+      help.textContent = {
+        grant: '对方将和你拥有相同权限，可管理全站业务、教师账号和额度，也可添加或撤销其他管理员，包括你。工作台聊天和文件仍按账号隔离。',
+        reset: '旧管理链接将立即失效。请把新链接单独发给本人。',
+        revoke: '对方将恢复教师权限，原管理链接立即失效。工作台聊天、文件和额度不变。'
+      }[action];
+      showMessage(roleMessage);
+      roleClose.textContent = '取消';
+      roleConfirm.hidden = false;
+      roleConfirm.textContent = { grant: '确认授权', reset: '确认重置', revoke: '确认撤销' }[action];
+      roleConfirm.onclick = async () => {
+        roleConfirm.disabled = roleClose.disabled = true;
+        try {
+          const response = await apiFetch('/api/admin/users/' + encodeURIComponent(item.id),
+            jsonRequest('PATCH', { admin_action: action }));
+          const result = await response.json();
+          if (!roleDialog.open || !isAdmin) return;
+          roleClose.textContent = '完成';
+          if (result.admin_key) {
+            title.textContent = action === 'grant' ? '已设为全站管理员' : '已重置管理链接';
+            help.textContent = '请复制专属链接，单独发给本人。对方在自己的浏览器中打开，用对应手机号登录。关闭后无法再查看链接，遗失时可重置。';
+            roleLink.value = location.origin + '/#key=' + encodeURIComponent(result.admin_key);
+            roleConfirm.textContent = '复制管理链接';
+            roleConfirm.onclick = copyAdminLink;
+          } else {
+            title.textContent = '已撤销管理员';
+            help.textContent = '该账号仍可使用 AI 工作台。';
+            roleConfirm.hidden = true;
+          }
+          showMessage(adminMessage, title.textContent + '。', 'success');
+          refreshAdminUsers().catch(() => showMessage(adminMessage, '权限已更新，请刷新页面查看名单。', 'error'));
+        } catch (error) {
+          showMessage(roleMessage, error.message, 'error');
+        } finally {
+          roleConfirm.disabled = roleClose.disabled = false;
+        }
+      };
+      roleDialog.showModal();
+    }
+
+    async function copyAdminLink() {
+      try {
+        await navigator.clipboard.writeText(roleLink.value);
+        showMessage(roleMessage, '管理链接已复制。', 'success');
+      } catch {
+        roleLink.hidden = false;
+        roleLink.select();
+        showMessage(roleMessage, '浏览器无法自动复制，请手动复制上方链接。');
+      }
     }
 
     function parseAdminBatch(text, presets) {
@@ -4374,7 +4508,7 @@
       documents = Array.isArray(documentsData.documents) ? documentsData.documents : [];
       isAdmin = Boolean(profileData.is_admin && documentsData.is_admin);
       canUndo = Boolean(profileData.can_undo);
-      document.querySelector('#modeBadge').textContent = isAdmin ? '管理模式' : '登录用户';
+      document.querySelector('#modeBadge').textContent = isAdmin ? '全站管理员' : '登录用户';
       adminUsers.hidden = !isAdmin;
       if (!isAdmin) configureAdminBatch(null);
       renderProfile();
@@ -10247,6 +10381,10 @@
       networkBudget = { limit: 180, actual: 0, reserved: 0, remaining: 180 };
       isAdmin = false;
       adminUsers.hidden = true;
+      roleDialog.close();
+      adminSearch.value = '';
+      adminFilter.value = 'all';
+      showMessage(adminMessage);
       newUserQuota = null;
       document.querySelector('#adminNewQuota').replaceChildren();
       for (const list of [profileGrid, updatesList, adminUserList, accountList, searchList]) list.replaceChildren();
