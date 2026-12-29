@@ -1,6 +1,6 @@
 # 乐读内部资料库运维交接
 
-2026-12-28 [正式站](https://ledu-school-archive.pages.dev/) Pages `1415a96a`，网页、Functions 及处理器 `1ffc9dd`，D1 至 `0037`（34 项）。[本轮与历次验收](artifacts/workbench-host/report.md)
+2026-12-29 [正式站](https://ledu-school-archive.pages.dev/) Pages `1415a96a`，网页及 Functions `1ffc9dd`，处理器 [`52575c8`](artifacts/workbench-host/network-52575c8.md)，D1 至 `0037`（34 项）。[历次验收](artifacts/workbench-host/report.md)
 
 [性能与上线验收](artifacts/workbench-host/performance-604bb33.md) · [原生能力验收](artifacts/workbench-host/native-audit-20261225.md)
 
@@ -11,7 +11,7 @@
 遵守[硬性规则](AGENTS.md)。需 Windows 登录会话、Conda base、pywin32、PyMuPDF、Pillow、defusedxml 及已登录的官方 Codex。成品存 R2。勿在桌面续写工作台线程或记录凭据、手机号。
 
 ```powershell
-Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\1ffc9dd"
+Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\52575c8"
 .\automation\start-workbench.ps1 -Status
 ```
 
@@ -20,8 +20,9 @@ Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\1ffc9dd"
 - 追加用 `turn/steer`，停止用 `turn/interrupt`。回执不明查原聊天，勿重派。停止与原生中断匹配才续用原线程。分支按官方轮次定位。按账号、聊天分工作目录，每轮更新 `in`，停止及冷恢复可读 `in/000000.txt`。
 - `activity` 记录公开事件、命令及输出，凭据脱敏，不传内部推理。浏览器快照用 `browser-preview.png`。模型与强度取自 `status.catalog`，失效须重选。
 - 心跳唤醒原版式预览，需本机 Word、Excel、PowerPoint。按版本缓存打印页，失败切内容模式。分支共享不可变原件，删完引用才清理。
-- [0037](migrations/0037_workbench_versions.sql) 随排队事务固定当前版。复用原件分配独立 ID，最后一份引用删除才清理。历史材料逐轮按租约核对，复制时比对摘要与校验器版本，失配重新下载校验。
-- 任务耗时见本机 `%LOCALAPPDATA%\LeduWorkbench\worker-events.log`，仅含阶段和数值，轮换保留一份。原文与交付投影不同才在 `activity.original` 保存可公开原文。
+- [0037](migrations/0037_workbench_versions.sql) 随排队事务固定当前版。复用原件分配独立 ID，最后一份引用删除才清理。每轮按租约核对历史文件，复制时验摘要和校验器版本，失配并行重取重验。
+- 阶段耗时见 `%LOCALAPPDATA%\LeduWorkbench\worker-events.log`（仅阶段和数值，轮换一份）。仅交付文本有变时，`activity.original` 存公开原文。
+- 首字慢先查 WebSocket。App Server 沿用显式 `HTTPS_PROXY` 或 `ALL_PROXY`，否则继承 Windows 已启用的本机 HTTPS 代理。勿硬编码端口。
 
 ## 切换
 
