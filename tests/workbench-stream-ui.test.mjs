@@ -246,6 +246,7 @@ function page(arrival = '') {
   }};
   const state = { tab, id: 'chat', detail: { thread, messages: [question] }, threads: [], status: { online: true } };
   Object.assign(ui, { node, state, stream, transcript, el: () => node('div'), visible: () => true,
+    document: { createElementNS: (_, tag) => node(tag) },
     requestAnimationFrame(fn) { return frames.push(fn); },
     reducedMotion: { matches: false },
     updateDraftControls() {}, updateLatest() {}, reveal() {}, stopReading() {}, replyActions: () => node('div','复制'),

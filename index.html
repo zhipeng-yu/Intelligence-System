@@ -519,6 +519,7 @@
       --wb-surface: #fff; --wb-rail: #f6f9fc; --wb-ink: #1a1c1f; --wb-muted: #73777b;
       --wb-soft: #f3f3f3; --wb-hover: #e9ecef; --wb-line: #e5e7e9; --wb-pop: #fff;
       --wb-nav: #43474c; --wb-secondary: #8b9095; --wb-edge: #d9dfe4;
+      --wb-link: #0169cc; --wb-event: #8c8f91;
       --ease: cubic-bezier(.19,1,.22,1); --wb-snap: cubic-bezier(.23,1,.32,1);
       --wb-menu-shadow: 0 0 0 1px #00000005,0 2px 6px #00000006,0 8px 24px #00000012;
       --wb-font: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
@@ -532,6 +533,7 @@
       --wb-surface: #212121; --wb-rail: #181818; --wb-ink: #ececec; --wb-muted: #b4b4b4;
       --wb-soft: #303030; --wb-hover: #3b3b3b; --wb-line: #454545; --wb-pop: #2f2f2f;
       --wb-nav: #dbdde0; --wb-secondary: #a4a5aa; --wb-edge: #383a3e;
+      --wb-link: #66b5ff; --wb-event: var(--wb-secondary);
       --wb-menu-shadow: 0 1px 3px #0002,0 10px 32px #0003;
       --red-dark: #ffafa7; --tint: #432926; --yellow: #82bfff;
     }
@@ -952,24 +954,17 @@
     .wb-execution { min-width: 0; color: var(--wb-muted); font-size: 14px; overflow-wrap: anywhere; }
     .wb-execution:not([hidden]) { margin-block: 0 16px; }
     .wb-event-group { min-width: 0; margin: 5px 0; }
-    .wb-execution summary { display: flex; gap: 9px; align-items: center; min-height: 34px; max-width: 100%; color: inherit; font: inherit;
-      cursor: pointer; list-style: none; line-height: 1.5; padding: 4px 0; }
+    .wb-execution summary { display: flex; gap: 8px; align-items: center; min-height: 37px; max-width: 100%; color: var(--wb-event); font: inherit;
+      cursor: pointer; list-style: none; font-size: 14.5px; line-height: 1.5; padding: 4px 0; transition: color 150ms ease; }
     .wb-execution summary::-webkit-details-marker { display: none; }
-    .wb-execution summary:hover { color: var(--wb-ink); }
-    .wb-execution summary::after { content: ''; transition: transform 150ms var(--ease); width: 6px; height: 6px; flex: none; margin: 0 3px 1px 0;
-      border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
-    .wb-execution details[open] > summary::after { transform: rotate(45deg); margin-bottom: 4px; }
+    .wb-execution summary:is(:hover,:focus-visible) { color: var(--wb-ink); }
+    .wb-execution summary::after { content: ''; opacity: 0; transition: opacity 120ms ease, transform 150ms var(--ease);
+      width: 6px; height: 6px; flex: none; margin-right: 3px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(-45deg); }
+    .wb-execution summary:is(:hover,:focus-visible)::after { opacity: 1; }
+    .wb-execution details[open] > summary::after { opacity: 1; transform: translateY(-2px) rotate(45deg); }
     .wb-execution summary:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: 2px; border-radius: 5px; }
-    .wb-event-icon { position: relative; width: 15px; height: 15px; flex: none; border: 1.4px solid; border-radius: 50%; }
-    [data-status=done] .wb-event-icon::after, :is([data-kind=commandExecution],[data-kind=imageView]) .wb-event-icon::after { content: ''; position: absolute; width: 7px; height: 4px; top: 3px; left: 3px;
-      border: solid currentColor; border-width: 0 0 1.5px 1.5px; transform: rotate(-45deg); }
-    [data-kind=commandExecution] .wb-event-icon { border-radius: 4px; height: 14px; }
-    [data-kind=commandExecution] .wb-event-icon::after { transform: rotate(225deg); width: 4px; height: 4px; top: 3px; left: 2px; }
-    [data-kind=commandExecution] .wb-event-icon::before { content:''; position: absolute; width: 4px; top: 8px; right: 1px; border-bottom: 1px solid; }
-    [data-kind=imageView] .wb-event-icon { border-radius: 4px; }
-    [data-kind=imageView] .wb-event-icon::after { transform: rotate(135deg); top: 6px; left: 3px; width: 6px; height: 6px; }
+    .wb-execution .wb-event-icon { width: 18px; height: 18px; stroke-width: 1.1; }
     .wb-step [data-state=failed], .wb-signals [data-outcome=missed] small { color: var(--wb-alert); }
-    .wb-event-group[data-status=running] > summary { color: var(--wb-muted); }
     .wb-log { display: grid; grid-template-columns: minmax(0,1fr); gap: 3px; margin: 1px 0 9px 7px;
       border-inline-start: 1px solid var(--wb-line); padding-inline-start: 17px; }
     .wb-step { min-width: 0; margin-top: 0; line-height: 1.6; font-size: 13px; }
@@ -980,7 +975,6 @@
     .wb-step [data-state=inProgress] { color: var(--wb-accent); font-weight: 600; }
     .wb-command summary { font-size: 14px; }
     .wb-command summary code { font: inherit; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    .wb-command summary:not(:hover,:focus-visible)::after { display:none; }
     .wb-terminal { position: relative; padding: 12px 14px; margin: 3px 0 10px; border-radius: 12px;
       background: var(--wb-soft); color: var(--wb-ink); }
     .wb-terminal pre { font: 13px/1.6 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
@@ -1228,6 +1222,9 @@
     .wb-prose :is(code,pre) { border-radius: 5px; background: var(--wb-soft, #f4f4f4); font: .9em/1.6 Consolas,monospace; }
     .wb-prose code { padding: .12em .3em; }
     .wb-prose a { color: inherit; text-underline-offset: .2em; overflow-wrap: anywhere; }
+    .wb-prose a[href]:not(.wb-icon,.wb-file-chip a) { color: var(--wb-link); text-decoration: underline transparent 1px;
+      transition: text-decoration-color 140ms ease; }
+    .wb-prose a[href]:not(.wb-icon,.wb-file-chip a):is(:hover,:focus-visible) { text-decoration-color: currentColor; }
     .wb-prose pre { border-radius: 14px; white-space: pre; overflow-wrap: normal; }
     .wb-prose pre code { display: block; overflow-x: auto; padding: 6px 16px 15px; font: inherit; tab-size: 4; }
     .wb-codebar { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 0 16px;
@@ -1360,6 +1357,7 @@
       .wb-log { padding-inline-start: 10px; }
       #wbRunningModel { font-size: 12px; }
       .wb-execution summary, #workbenchView #wbInterrupt { min-height: 44px; }
+      .wb-event-group { margin-block: 0; }
       .wb-compose { padding-block: 10px max(8px,env(safe-area-inset-bottom)); }
       #workbenchView[data-empty]::after { flex: 1.35; }
       #wbForm { padding: 6px; border-radius: 18px; }
@@ -8164,6 +8162,30 @@
         return label + (message.effort && message.effort !== 'default' ? ' · ' + workbenchEffortLabel(message.effort) : '');
       }
 
+      function eventIcon(kind) {
+        if (kind === 'planRevision') kind = 'plan';
+        if (kind === 'collabAgentToolCall') kind = 'agents';
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 18 18');
+        svg.setAttribute('class', 'wb-event-icon');
+        svg.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS(svg.namespaceURI, 'path');
+        path.setAttribute('d', {
+          commandExecution:'M5.3 2.9h7.4q2.8 0 2.8 2.8v6.6q0 2.8-2.8 2.8H5.3q-2.8 0-2.8-2.8V5.7q0-2.8 2.8-2.8ZM5.7 7.1 7.4 9l-1.7 1.9M9.3 10.9h2.6',
+          imageView:'M6.7 5.7 7 4.1q.3-2.3 2.6-2l4.7.7q2.4.3 2.1 2.7l-.7 4.6q-.3 2.4-2.7 2.1l-1-.2M4 6.2l4.7-.6q2.5-.3 2.8 2.2l.6 4.7q.3 2.5-2.2 2.8l-4.7.6q-2.5.3-2.8-2.2L1.8 9q-.3-2.5 2.2-2.8ZM2.4 13.1l2.1-1.9q1.3-1.2 2.6-.1l4 3.4M9 8.8a.7.7 0 1 1-1.4 0 .7.7 0 1 1 1.4 0Z',
+          browser:'M7.6 14.5H5q-3 0-3-3V6q0-3 3-3h7.8q3 0 3 3v2M5 5.8h.8m2.7 0H13M9.2 10.3q-.2-1.1.9-.8l5.4 1.9q1 .4.1 1l-2.4 1.1-1.3 2.3q-.6.9-1-.2Z',
+          fileChange:'M10.2 3.8 14.1 7.7M3.8 10.2l8.1-8.1a1.5 1.5 0 0 1 2.1 0L15.8 4a1.5 1.5 0 0 1 0 2.1l-8.1 8.1-5 1.1ZM10.8 15.3h4.7',
+          webSearch:'M13.4 7.8a5.6 5.6 0 1 1-11.2 0 5.6 5.6 0 1 1 11.2 0ZM11.8 11.8l3.9 3.9',
+          imageGeneration:'M8 2q0 6 6 6-6 0-6 7 0-7-6-7 6 0 6-6ZM14 11v5m-2.5-2.5h5',
+          plan:'M2 4l1 1 2-2M8 4h8M2 9l1 1 2-2M8 9h8M2 14l1 1 2-2M8 14h8',
+          agents:'M9 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM1 15c0-6 10-6 10 0M12 3a3 3 0 0 1 0 6M13 11q3.5 0 3.5 4',
+          sleep:'M16 9A7 7 0 1 1 2 9a7 7 0 1 1 14 0ZM9 5v4l2.8 1.9',
+          delivery:'M9 2v10m-3.5-3.5L9 12l3.5-3.5M2 11v2q0 2.5 2.5 2.5h9q2.5 0 2.5-2.5v-2'
+        }[kind] || 'M5.5 5.5 2 9l3.5 3.5M12.5 5.5 16 9l-3.5 3.5M10 3 8 15');
+        svg.append(path);
+        return svg;
+      }
+
       function executionView(packet, active = false) {
         const box = node('div', '', 'wb-execution');
         const frame = node('img'), meter = node('span', '', 'wb-meter');
@@ -8245,9 +8267,7 @@
           const line = old || node('details', '', 'wb-step wb-command');
           if (!old) {
             const summary = node('summary'), status = node('span'), preview = node('code');
-            const mark = node('span', '', 'wb-event-icon');
-            mark.setAttribute('aria-hidden','true');
-            summary.append(mark, status, preview);
+            summary.append(eventIcon('commandExecution'), status, preview);
             const panel = node('div', '', 'wb-terminal');
             const command = node('pre'), output = node('pre'), footer = node('small');
             const copy = textCopyButton('复制命令', () => command.textContent);
@@ -8286,17 +8306,22 @@
 
         function groupEntry(kind, rows, old) {
           const group = old || node('details', '', 'wb-event-group');
+          const icon = (kind === 'mcpToolCall' || kind === 'dynamicToolCall') &&
+            rows.every(row => /^浏览器(?: · |$)/.test(row.title)) ? 'browser' : kind;
           if (!old) {
             group.hidden = false;
             group.dataset.kind = kind;
             const summary = node('summary'), log = node('div', '', 'wb-log');
-            const mark = node('span', '', 'wb-event-icon');
-            mark.setAttribute('aria-hidden','true');
-            const label = node('span');
+            const label = node('span', '', 'wb-event-label');
+            const mark = eventIcon(icon);
             summary.append(mark, label);
             group.append(summary, log);
-            group.parts = { label, log };
+            group.parts = { label, log, mark, icon };
             group.open = active && (kind === 'plan' || rows.some(r => r.state === 'inProgress'));
+          } else if (group.parts.icon !== icon) {
+            const mark = eventIcon(icon);
+            group.parts.mark.replaceWith(mark);
+            Object.assign(group.parts, { mark, icon });
           }
           const { label, log } = group.parts;
           const running = active && rows.some(r => r.state === 'inProgress');

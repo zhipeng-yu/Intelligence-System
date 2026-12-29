@@ -15,12 +15,17 @@ const preview = spawn(process.execPath, ['tests/preview-server.mjs'], {
 });
 const closed = once(preview, 'close');
 const id = crypto.randomUUID(), request_id = crypto.randomUUID();
+const activity = { plan: [], agents: [], steps: [
+  ['commandExecution', '执行命令'], ['imageView', '查看图片'], ['fileChange', '更改文件 · 1 项 · example.js'],
+  ['mcpToolCall', '浏览器 · click'], ['dynamicToolCall', '工具 · convert']
+].map(([kind, title], at) => ({ kind, title, at, agent: 0, state: 'completed' })) };
 const code = '  const text = "<b>原样复制 & 保留缩进</b>";\n\n  console.log(text); // ' + '长代码'.repeat(25);
 const sample = [
   '## 怎样比较两个分数？', '', '先看**分母**，再看 *分子*。~~直接相加~~，例如 $\\frac{1}{2}$ 与 \\(\\frac{3}{4}\\)。',
   '', '3. 找到公分母', '   - 通分', '   - 比较大小', '4. 写出结论', '',
   '| 项目 | 记法 | 示例 | 第一步 | 第二步 | 结果 |', '|:---|:---:|---:|---|---|---:|',
-  '| **绝对值** | a\\|b | $|x|$ | `a|b` | 负数 | 2 |', '| 开方 | 正数 | $\\sqrt{9}$ | 代入 | 计算 | 3 |',
+  '| **绝对值** | a\\|b | $|x|$ | `a|b` | 负数 | 2 |', '| [开方](https://example.org/root) | 正数 | $\\sqrt{9}$ | 代入 | 计算 | 3 |',
+  '', '来源：[分数资料](https://example.org/fractions) 和 https://example.org/math。',
   '', '\\[', '\\frac{1}{2}=\\frac{2}{4}<\\frac{3}{4}\\quad\\Rightarrow\\quad x^2+\\sqrt{9}=7', '\\]',
   '', '```js', code, '```', '', '> 可选中本段，继续提问。', '', '选中**这段内容'
 ].join('\n');
@@ -61,12 +66,12 @@ try {
       if (url.pathname === '/api/workbench/threads/' + id) {
         const thread = { id, request_id, title: '比较分数', status };
         const messages = [{ role: 'user', id: 'q', request_id, content: '请举例说明。', files: [] }];
-        if (revision === 3) messages.push({ role: 'assistant', id: 'a', request_id, content: answer, files: [] });
+        if (revision === 3) messages.push({ role: 'assistant', id: 'a', request_id, content: answer, activity, files: [] });
         return route.fulfill({ json: { thread, messages } });
       }
       if (url.pathname === '/api/workbench/threads/' + id + '/progress') {
         return route.fulfill({ json: { request_id, status, revision, stage: '正在回答',
-          text: revision === 1 ? sample : finished } });
+          activity, text: revision === 1 ? sample : finished } });
       }
       if (url.pathname === '/api/workbench/requests/' + request_id) {
         return route.fulfill({ json: { request_id, status, thread_id: id } });
@@ -89,6 +94,14 @@ try {
       assert.equal(await body.locator('msup').count(), 1);
       assert.equal(await body.locator('ol[start="3"] > li > ul li').count(), 2);
       assert.equal(await body.locator('td').count(), 12);
+      const links = body.locator('a[href]');
+      const checkLinks = async color => {
+        assert.deepEqual(await links.evaluateAll(nodes => nodes.map(a => [a.textContent, a.pathname, a.target,
+          getComputedStyle(a).color, getComputedStyle(a).textDecorationColor])), [
+          ['开方', '/root'], ['分数资料', '/fractions'], ['https://example.org/math', '/math']
+        ].map(([text, path]) => [text, path, '_blank', color, 'rgba(0, 0, 0, 0)']));
+      };
+      await checkLinks('rgb(1, 105, 204)');
       assert.deepEqual(await body.locator('tbody tr').first().locator('td').evaluateAll(cells =>
         [cells[1].textContent, cells[3].textContent, getComputedStyle(cells[2]).textAlign]), ['a|b', 'a|b', 'right']);
       const draft = page.locator('#wbInput');
@@ -144,13 +157,55 @@ try {
           table.scrollWidth > table.clientWidth];
       });
       assert.deepEqual(widths, [0, 0, mobile]);
+      const icons = page.locator('.wb-event-group > summary > svg.wb-event-icon[aria-hidden=true]');
+      const paths = await icons.evaluateAll(nodes => nodes.map(svg => svg.querySelector('path').getAttribute('d')));
+      assert.equal(new Set(paths).size, activity.steps.length);
+      const summary = page.locator('[data-kind=commandExecution] > summary');
+      const arrow = visible => page.waitForFunction(expected => getComputedStyle(
+        document.querySelector('[data-kind=commandExecution] > summary'), '::after').opacity === expected, visible ? '1' : '0');
+      await page.mouse.move(0, 0);
+      await arrow(false);
+      assert.deepEqual(await summary.evaluate(el => [el.firstElementChild.clientWidth,
+        el.lastElementChild.getBoundingClientRect().left - el.firstElementChild.getBoundingClientRect().left,
+        getComputedStyle(el).color]), [18, 26, 'rgb(140, 143, 145)']);
+      if (!mobile) {
+        await summary.hover();
+        await arrow(true);
+        await summary.press('Enter');
+        await page.mouse.move(0, 0);
+        assert.ok(await summary.evaluate(el => el.parentElement.open));
+        await summary.press('Enter');
+        await summary.evaluate(el => el.blur());
+        await arrow(false);
+      }
       await page.screenshot({ path: join(dir, 'reply-' + width + '.png') });
+      const tableLink = body.locator('td a');
+      await tableLink.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      await checkLinks('rgb(1, 105, 204)');
+      await page.screenshot({ path: join(dir, 'links-' + width + '.png') });
+      if (!mobile) {
+        const underline = link => page.waitForFunction(text => {
+          const style = getComputedStyle([...document.querySelectorAll('.wb-prose a')].find(a => a.textContent === text));
+          return style.textDecorationLine === 'underline' && style.textDecorationColor === style.color;
+        }, link);
+        await tableLink.hover();
+        await underline('开方');
+        await tableLink.focus();
+        await page.mouse.move(0, 0);
+        await page.keyboard.press('Tab');
+        await underline('分数资料');
+        await page.keyboard.press('Tab');
+        await page.keyboard.press('Tab');
+        await page.waitForFunction(() => [...document.querySelectorAll('.wb-prose a')].every(
+          a => getComputedStyle(a).textDecorationColor === 'rgba(0, 0, 0, 0)'));
+      }
       await page.emulateMedia({ colorScheme:'dark' });
       await page.waitForSelector('body[data-wb-dark]');
+      await checkLinks('rgb(102, 181, 255)');
       await body.locator('pre').evaluate(el => el.scrollIntoView({ block: 'center' }));
       await page.screenshot({ path: join(dir, 'reply-dark-' + width + '.png') });
       assert.deepEqual(errors, []);
-      console.log(width + 'px: Markdown, MathML, selection, clipboard payloads and overflow OK');
+      console.log(width + 'px: event icons, links, Markdown, MathML, selection, clipboard payloads and overflow OK');
     } catch (error) {
       console.error(errors, (await page.locator('#wbTranscript').innerText()).slice(-500));
       await page.screenshot({ path: join(dir, 'reply-error.png') });
