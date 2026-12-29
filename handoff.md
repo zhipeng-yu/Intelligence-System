@@ -1,10 +1,10 @@
 # 乐读内部资料库运维交接
 
-2026-12-29 [正式站](https://ledu-school-archive.pages.dev/) Pages `f68e24e5`，网页 `111baf5`，Functions `1ffc9dd`，处理器 `32054e8`，D1 至 `0037`（34 项）。[构建参数与验收](artifacts/workbench-host/report.md)
+2026-12-29 [正式站](https://ledu-school-archive.pages.dev/) Pages `9f11bc92`，网页、Functions 和处理器 `1181523`，D1 至 `0038`（35 项）。[构建参数与验收](artifacts/workbench-host/report.md)
 
 [性能与上线验收](artifacts/workbench-host/performance-604bb33.md) · [原生能力验收](artifacts/workbench-host/native-audit-20261225.md)
 
-**待发布**　先应用 [0038](migrations/0038_workbench_viewed_images.sql)，再发布网页和 Functions，最后切换处理器。工作目录图像预览存 R2，按账号读取，分支共享，最后一个引用删除后清理。旧事件无图不补录。
+[0038](migrations/0038_workbench_viewed_images.sql) 记录工作目录图像的 R2 预览。按账号读取，分支共享，最后一个引用删除后清理。旧事件无图不补录。回退保留表和触发器。
 
 回退须保留 `0037` 版本快照与同账号引用规则、`0033`、`0034` 表列、分段读取能力、`0036` 额度视图、触发器、接口、20 亿点续租支持和 `GRADING_PROVIDER=ark`。原低、中档已合并，无法仅凭现有额度区分。
 
@@ -13,7 +13,7 @@
 遵守[硬性规则](AGENTS.md)。需 Windows 登录会话、Conda base、pywin32、PyMuPDF、Pillow、defusedxml 及已登录的官方 Codex。成品存 R2。勿在桌面续写工作台线程或记录凭据、手机号。
 
 ```powershell
-Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\32054e8"
+Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\1181523"
 .\automation\start-workbench.ps1 -Status
 ```
 
