@@ -1,8 +1,10 @@
 """Synthetic current uploads, archived versions and native image references."""
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import io
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -128,6 +130,38 @@ class NativeInputs(unittest.TestCase):
                 self.assertEqual(check.call_count, int(name!="valid"))
             self.assertEqual(self.loads, [] if name=="valid" else [item["id"]])
             self.assertEqual((target / "in/000001.txt").read_bytes(), b"v1")
+
+    def test_cold_history_parallel_downloads_preserve_order_and_warm_cache(self):
+        files = [self.file("same.txt", str(i).encode()) for i in range(8)]
+        latest = [dict(row("user", "old", *files), defer_files=True), row("user", "again")]
+        prepared = [dict(m, files=[]) for m in latest]
+        job = dict(messages=latest, native_files=len(files))
+        barrier = threading.Barrier(4, timeout=4)
+        def load(item, stream):
+            barrier.wait()
+            self.load(item, stream)
+        def batch(receive, pairs):
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                tasks = [pool.submit(receive, *pair) for pair in reversed(list(pairs))]
+                for future in tasks:
+                    future.result()
+        history = History(latest, None, None, load)
+        history.batch = batch
+        cache = {}
+        native.inputs(self.task, self.root, job, prepared, history, True, lambda: False, verified=cache)
+        self.assertEqual(Counter(self.loads), Counter(self.data.keys()))
+        warm = self.task / "warm"
+        warm.mkdir()
+        self.loads.clear()
+        history.batch = lambda *_: self.fail("warm history should require no download")
+        verified = {}
+        native.inputs(self.task, warm, job, prepared, history, True, lambda: False,
+                      prior=self.root, cache=cache, verified=verified)
+        self.assertEqual(self.loads, [])
+        self.assertEqual(verified, cache)
+        for root in (self.root, warm):
+            self.assertEqual([(root / f"in/{n+1:06}.txt").read_bytes() for n in range(8)],
+                             list(self.data.values()))
 
     def test_current_images_preserve_original_pixels_orientation_and_metadata(self):
         jpg = io.BytesIO()

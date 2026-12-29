@@ -8,10 +8,12 @@ import tempfile
 import threading
 import unittest
 import uuid
+import urllib.request
 from unittest.mock import Mock, patch
 
 from automation import workbench_worker as worker
 from automation.workbench_desktop import ORIGIN
+from automation.workbench_current_login import local_environment
 
 
 def response(data=b'{"ok":true}'):
@@ -30,7 +32,7 @@ class Transport(unittest.TestCase):
         with patch.object(worker.os, "name", "nt"):
             self.site = worker.Site(ORIGIN, self.key, False, desktop=True)
         self.addCleanup(self.site.close)
-        self.registry = self.enterContext(patch.object(worker.urllib.request, "getproxies_registry",
+        self.registry = self.enterContext(patch.object(urllib.request, "getproxies_registry",
                                                       create=True, return_value={"https": "http://localhost:8080"}))
         self.raw = Mock()
         self.raw.makefile.return_value = response(b"")
@@ -55,6 +57,29 @@ class Transport(unittest.TestCase):
         self.registry.return_value = {"http": "http://127.0.0.1:80"}
         with patch.dict(worker.os.environ, {"HTTPS_PROXY": "http://127.0.0.1:80"}):
             self.assertIsNone(worker._desktop_proxy())
+
+    def test_windows_proxy_inherited_only_by_current_login_child(self):
+        parent = {"NO_PROXY": "intranet,localhost", "PATH": "original"}
+        with patch.object(worker.os, "environ", parent):
+            env = local_environment(Path("."))
+            self.assertEqual(env["HTTPS_PROXY"], "http://127.0.0.1:8080")
+            self.assertEqual(env["NO_PROXY"], "intranet,localhost,127.0.0.1,::1")
+            self.assertEqual(env["PATH"], "original")
+            self.assertNotIn("HTTPS_PROXY", parent)
+            self.registry.return_value = {"https": "http://[::1]:7890"}
+            self.assertEqual(local_environment(Path("."))["HTTPS_PROXY"], "http://[::1]:7890")
+            self.registry.return_value = {}
+            env = local_environment(Path("."))
+            self.assertNotIn("HTTPS_PROXY", env)
+            self.assertEqual(env["NO_PROXY"], "intranet,localhost")
+
+    def test_current_login_respects_explicit_proxy_and_bypass(self):
+        for key in ("HTTPS_PROXY", "ALL_PROXY"):
+            original = {key: "http://explicit.invalid", "NO_PROXY": "*"}
+            with patch.object(worker.os, "environ", original):
+                env = local_environment(Path("."))
+                self.assertEqual({k: v for k, v in env.items() if k.endswith("_PROXY")}, original)
+        self.registry.assert_not_called()
 
     def test_non_desktop_never_consults_registry(self):
         with self.assertRaises(ValueError):
@@ -227,7 +252,7 @@ class Transport(unittest.TestCase):
             reply.begin()
             target = io.BytesIO()
             recover = Mock(return_value=available)
-            with patch.object(worker.time, "monotonic", side_effect=[0, 6]):
+            with patch.object(worker.time, "monotonic", side_effect=[0] + [6] * 8):
                 if available:
                     with self.assertRaises(worker.Unavailable):
                         worker._receive(reply, item, target, 0, lambda: False, recover=recover)
@@ -237,6 +262,55 @@ class Transport(unittest.TestCase):
                     self.assertEqual(target.getvalue(), data)
             recover.assert_called_once()
             reply.close()
+
+    def test_slow_small_get_reserves_verified_socket_and_resumes_exact_prefix(self):
+        data = secrets.token_bytes(2 * worker.READ_BUFFER)
+        cut = worker.READ_BUFFER
+        item = {"id": "small", "mime": "text/plain", "size": len(data)}
+
+        def reply(prefix, content):
+            raw = prefix + b"Content-Type: text/plain\r\nContent-Length: %d\r\n\r\n" % len(content) + content
+            res = worker.http.client.HTTPResponse(Mock(makefile=Mock(return_value=io.BytesIO(raw))))
+            res.begin()
+            self.addCleanup(res.close)
+            return res
+
+        for mode in ("ok", "bad-range", "cancel", "server-ignored-range"):
+            target = io.BytesIO()
+            direct = Mock(host=self.site.host)
+            direct.getresponse.return_value = reply(b"HTTP/1.1 200 OK\r\n", data)
+            tunnel = Mock()
+            start = cut + int(mode == "bad-range")
+            tunnel.getresponse.return_value = reply(
+                b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes %d-%d/%d\r\n" %
+                (start, len(data)-1, len(data)), data[cut:])
+            if mode == "server-ignored-range":
+                tunnel.getresponse.return_value = reply(b"HTTP/1.1 200 OK\r\n", data)
+            check = Mock(side_effect=[False, mode == "cancel", False, False])
+            with patch.object(self.site, "_borrow", return_value=direct), \
+                    patch.object(self.site, "_recover_tunnel", return_value=tunnel), \
+                    patch.object(worker.time, "monotonic", side_effect=[0, 4, 5, 6, 7]):
+                def receive():
+                    self.site.request("files/small", None, self.lease.headers, method="GET",
+                                      transfer=(item, target, 0, check))
+                if mode == "cancel":
+                    with self.assertRaises(worker.Cancelled):
+                        receive()
+                    tunnel.request.assert_not_called()
+                    tunnel.close.assert_called()
+                    continue
+                if mode == "bad-range":
+                    with self.assertRaises(worker.TaskError):
+                        receive()
+                    self.assertEqual(target.getvalue(), data[:cut])
+                    tunnel.close.assert_called()
+                else:
+                    receive()
+                    self.assertEqual(target.getvalue(), data)
+                self.assertEqual(tunnel.request.call_args.kwargs["headers"]["Range"], f"bytes={cut}-")
+                self.assertEqual(direct.request.call_count, 1)
+                self.assertEqual(tunnel.request.call_count, 1)
+                direct.close.assert_called()
 
     def test_batch_has_four_independent_streams_and_keeps_original_order(self):
         files = [{"id": str(i), "name": "same.txt", "mime": "text/plain", "size": 1} for i in range(8)]

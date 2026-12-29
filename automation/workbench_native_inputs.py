@@ -123,6 +123,7 @@ def inputs(task, root, job, messages, history, resumed, cancelled, *, source_fil
         (root / "in").mkdir(mode=0o700)
         rows, eager = _messages(job, messages, history, resumed, cancelled)
         paths, references, current, inspect = [], [], [], []
+        pending = []
         selected = set(job.get("selected_files") or ())
         incoming = {item["name"] for item in rows[-1]["files"]}
         validator = hashlib.sha256(Path(__file__).with_name("workbench_files.py").read_bytes()).hexdigest() if verified is not None else None
@@ -152,11 +153,12 @@ def inputs(task, root, job, messages, history, resumed, cancelled, *, source_fil
                 reused = (verified is not None and item["id"] not in eager
                           and _reuse(prior, entry, meta, root / relative, cancelled))
                 if not reused:
-                    _receive(task, root, item, eager, history, relative)
+                    pending.append((item, relative))
                     inspect.append(relative)
                 if verified is not None:
-                    verified[item["id"]] = dict(meta=meta, path=relative, sha256=(
-                        entry["sha256"] if reused else _digest(root / relative, cancelled)))
+                    verified[item["id"]] = dict(meta=meta, path=relative)
+                    if reused:
+                        verified[item["id"]]["sha256"] = entry["sha256"]
                 paths.append(relative)
                 if source_files is not None:
                     source_files[relative] = item["id"]
@@ -177,6 +179,23 @@ def inputs(task, root, job, messages, history, resumed, cancelled, *, source_fil
                         elif part["kind"] == "steer":
                             index.extend(["教师追加", part["text"]])
                 index.append("")
+
+        # Resolve every ID, path and index in conversation order. Only cache
+        # misses need the lease's existing transfer pool. Do not process a
+        # partially transferred batch or let workers outlive this task.
+        def receive(item, relative):
+            if cancelled():
+                raise Cancelled
+            _receive(task, root, item, eager, history, relative)
+            if verified is not None:
+                verified[item["id"]]["sha256"] = _digest(root / relative, cancelled)
+
+        batch = getattr(history, "batch", None)
+        if batch and len(pending) > 1:
+            batch(receive, iter(pending))
+        else:
+            for item, relative in pending:
+                receive(item, relative)
 
         # Every original must pass, including old versions, before the model
         # or a reference decoder receives the first byte.

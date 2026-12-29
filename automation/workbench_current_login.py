@@ -7,6 +7,7 @@ from pathlib import Path
 from .workbench_execution import contain_windows_process
 from .workbench_live_server import IdleServers, Server
 from .workbench_native_images import remove_images
+from .workbench_network import inherit_https_proxy
 from .workbench_native_session import Native, check_home
 
 
@@ -18,6 +19,7 @@ def local_environment(home):
            if not k.upper().startswith(("CODEX_", "WORKBENCH_"))
            and k.upper() not in ("OPENAI_API_KEY", "OPENAI_BASE_URL")}
     env["CODEX_HOME"] = str(home)
+    inherit_https_proxy(env)
     return env
 
 

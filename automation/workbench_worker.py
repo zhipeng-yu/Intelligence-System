@@ -23,7 +23,6 @@ import sys
 import tempfile
 import threading
 import time
-import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -31,6 +30,7 @@ from .workbench_execution import (
     OUTPUT_ERROR, Cancelled, Codex, Demo, ExecutorOffline, IsolatedHost, TaskError,
     collect, prepare, resolve_options,
 )
+from .workbench_network import desktop_proxy as _desktop_proxy
 from .workbench_usage import Usage
 
 
@@ -110,6 +110,8 @@ def _receive(response, item, target, offset, cancelled, *, recover=None):
     # all bytes buffered inside a still-incomplete 256 KiB read.
     read = response.read1 if hasattr(type(response), "read1") else response.read
     started = time.monotonic()
+    next_probe = started + 3
+    baseline = remaining
     while remaining:
         if cancelled():
             raise Cancelled
@@ -125,18 +127,29 @@ def _receive(response, item, target, offset, cancelled, *, recover=None):
         except OSError:
             raise TaskError("本机无法暂存附件，请释放磁盘空间后重试。") from None
         remaining -= len(chunk)
-        # One check on the initial direct GET. Keep the slow stream unless a
-        # new, verified tunnel is already available for a strict Range resume.
-        if recover and remaining >= 1024 * 1024 and (elapsed := time.monotonic() - started) >= 5:
-            if size - remaining < elapsed * 128 * 1024 and recover():
-                raise Unavailable
-            recover = None
+        # Small attachments can stall for minutes too. Check a moving window
+        # so a fast first chunk cannot hide a later slowdown. Keep the direct
+        # GET alive unless the replacement has already passed TLS checks.
+        if recover and remaining >= 32 * 1024 and (now := time.monotonic()) >= next_probe:
+            if baseline - remaining < (now - started) * 128 * 1024:
+                tunnel = recover()
+                if tunnel:
+                    raise _ResumeTunnel(tunnel)
+                next_probe = now + 12
+            else:
+                next_probe = now + 3
+            started, baseline = now, remaining
     if response.read(1):
         raise TaskError(TRANSFER_ERROR)
 
 
 class Unavailable(Exception):
     """Transport outcome unknown. Never retry a model call."""
+
+
+class _ResumeTunnel(Unavailable):
+    def __init__(self, tunnel):
+        self.tunnel = tunnel
 
 
 class Rejected(Exception):
@@ -276,20 +289,6 @@ class _SecureOrigin:
         return winner[1]
 
 
-def _desktop_proxy():
-    """Only the explicit Windows HTTPS setting, never environment variables or PAC."""
-    try:
-        value = urllib.request.getproxies_registry().get("https", "")
-    except (AttributeError, OSError, ValueError):
-        return None
-    match = re.fullmatch(r"http://(127\.0\.0\.1|localhost|\[::1\]):([0-9]{1,5})/?",
-                         value, re.ASCII | re.IGNORECASE)
-    if not match or not 0 < int(match[2]) <= 65535:
-        return None
-    # Never resolve localhost via DNS or the hosts file.
-    return ("::1" if match[1] == "[::1]" else "127.0.0.1", int(match[2]))
-
-
 class Site:
     def __init__(self, base_url, key, demo, *, desktop=False):
         if desktop:
@@ -387,13 +386,17 @@ class Site:
         budget = min(CONNECT_TIMEOUT, timeout)
         if proxy and not cooling:
             deadline = time.monotonic() + budget
-            tunnel = self._tunnel(proxy, budget / 2)
+            # File transfers may use the full connect interval. Keep short
+            # heartbeat/lease deadlines independent of this extra allowance.
+            tunnel = self._tunnel(proxy, budget if file_transfer else budget / 2)
             if tunnel:
+                self.proxy_retry = 0
                 tunnel.sock.settimeout(timeout)
                 tunnel.timeout = timeout
                 return tunnel
             self.proxy_retry = time.monotonic() + HEARTBEAT
-            budget = deadline - time.monotonic()
+            if not file_transfer:
+                budget = deadline - time.monotonic()
             if budget <= 0:
                 raise Unavailable
         conn = self.connection(self.host, self.port, timeout=timeout, context=self.origin.context)
@@ -447,11 +450,9 @@ class Site:
         if not proxy:
             return False
         tunnel = self._tunnel(proxy, CONNECT_TIMEOUT / 2)
-        if tunnel is None:
-            return False
-        self.proxy_retry = 0
-        self._release(tunnel)
-        return True
+        if tunnel:
+            self.proxy_retry = 0
+        return tunnel
 
     def request(self, action, body, headers, *, method="POST", transfer=None):
         # Route selection ends before request(). Never redirect or replay a write here.
@@ -468,8 +469,28 @@ class Site:
             if not 200 <= response.status < 300:
                 raise Rejected(response.status)
             if transfer:
-                recover = self.desktop and conn.host == self.host and not transfer[2]
-                _receive(response, *transfer, recover=self._recover_tunnel if recover else None)
+                direct = self.desktop and conn.host == self.host and method == "GET"
+                try:
+                    _receive(response, *transfer, recover=self._recover_tunnel if direct and _desktop_proxy() else None)
+                except _ResumeTunnel as switch:
+                    # Reserve the new socket for this exact read. Never let a
+                    # concurrent heartbeat take it or replay a submitted write.
+                    old, conn = conn, switch.tunnel
+                    old.close()
+                    response.close()
+                    item, target, _, cancelled = transfer
+                    if cancelled():
+                        raise Cancelled
+                    offset = target.tell()
+                    conn.sock.settimeout(timeout)
+                    conn.request("GET", BASE + action, headers={**headers, "Range": f"bytes={offset}-",
+                                                               "X-Workbench-Key": self.key})
+                    response = conn.getresponse()
+                    if response.status == 429 or response.status >= 500:
+                        raise Unavailable
+                    if response.status not in (200, 206):
+                        raise Rejected(response.status)
+                    _receive(response, item, target, offset, cancelled)
                 reusable = True
                 return
             # History can contain multi-part final answers and all confirmed inputs.
@@ -571,7 +592,7 @@ class Site:
                     lease.progress("", "正在恢复传输")
                 if stalls >= DOWNLOAD_STALLS:
                     break
-                delay = min(5, DOWNLOAD_BACKOFF * 2 ** stalls)
+                delay = 0 if stalls == 0 else min(5, DOWNLOAD_BACKOFF * 2 ** stalls)
                 resume = min(deadline, time.monotonic() + delay)
                 while not cancelled() and (left := resume - time.monotonic()) > 0:
                     lease.lost.wait(min(left, 0.2))
@@ -1045,7 +1066,9 @@ def process(site, executor, root, job, lease):
                 from .workbench_tools import History
                 def earlier(cursor):
                     return lease.retry(lambda: site.post("history", {**lease.ticket, "cursor": cursor}))
-                options["history"] = History(job["messages"], job.get("next_cursor"), earlier, load)
+                history = History(job["messages"], job.get("next_cursor"), earlier, load)
+                history.batch = batch
+                options["history"] = history
             if getattr(executor, "uses_native", False) is True:
                 options["job"] = job
 
