@@ -267,7 +267,7 @@ async function progress(db, userId, threadId, url) {
   // A corrected draft or missing acknowledgement returns the full revision.
   const offset = Number(url.searchParams.get('prefix'));
   let append;
-  if (live && Number(after) && Number.isSafeInteger(offset) && offset >= 4096 && offset <= row.text?.length &&
+  if (live && Number(after) && Number.isSafeInteger(offset) && offset >= 512 && offset <= row.text?.length &&
       !/[\uD800-\uDBFF]/.test(row.text[offset-1])) {
     const bytes = new TextEncoder().encode(row.text.slice(0,offset));
     const hash = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))));
@@ -578,8 +578,28 @@ export async function teacher(context, user, parts) {
     }
     if (!thread) return missing();
     const before = Math.min(thread.seq + 1, cursor(url));
-    const page = await history(db, id, before, 30);
+    // A completed turn's text and event log are immutable. On the same
+    // open chat revalidate the visible prefix (including deletes and votes)
+    // without repeatedly joining every old command output and reply part.
+    let reuse, count = 30;
+    const tail = url.searchParams.get('tail');
+    if (uuid(tail) && !url.searchParams.has('cursor')) {
+      const from = url.searchParams.get('from');
+      const range = uuid(from);
+      const {results} = await statement(db, `SELECT j.request_id,j.feedback,
+        (SELECT count(*) FROM workbench_files f WHERE f.job_id=j.id) AS files
+        FROM workbench_jobs j WHERE j.thread_id=?1 AND j.user_id=?2 AND j.seq<?3
+        ${range ? 'AND j.seq>=(SELECT seq FROM workbench_jobs WHERE thread_id=?1 AND user_id=?2 AND request_id=?4)' : ''}
+        ORDER BY j.seq DESC ${range ? '' : 'LIMIT 30'}`, id, userId, before, ...(range ? [from] : [])).all();
+      const index = results.findIndex(r=>r.request_id===tail);
+      if (index > 0 && index < 30) {
+        count = index;
+        reuse = results.slice(index).reverse();
+      }
+    }
+    const page = await history(db, id, before, count, false, !!reuse);
     return json({ thread: { ...threadView(thread), ...(thread.status === 'queued' && { queued:true }) }, ...page,
+      ...(reuse && {reuse}),
       ...(thread.reading_revision != null && !url.searchParams.has('cursor') &&
       { reading: { revision: thread.reading_revision, position: JSON.parse(thread.reading_position || 'null') } }) });
   }

@@ -31,6 +31,19 @@ def _messages(job, prepared, history, resumed, cancelled):
     cursor = history.cursor
     seen = set()
     pages = list(history.pages)
+    if resumed and "native_manifest" in job:
+        if len(latest) != 1:
+            raise ValueError
+        manifest = job["native_manifest"]
+        last = 0
+        for row in manifest:
+            number = row["number"]
+            if (type(number) is not int or number <= last or not row["files"]
+                    or row["role"] != ("user" if number % 2 else "assistant")):
+                raise ValueError
+            last = number
+        pages.append([dict(row, content="") for row in manifest])
+        cursor = None
     while cursor is not None:
         if cancelled():
             raise Cancelled
@@ -170,7 +183,7 @@ def inputs(task, root, job, messages, history, resumed, cancelled, *, source_fil
                 current = lines
             elif not resumed or lines:
                 author = "工作台状态" if role == "assistant" and row.get("system_status") else role
-                index.extend([f"第 {number} 条　{author}", *lines])
+                index.extend([f"第 {row.get('number', number)} 条　{author}", *lines])
                 if not resumed:
                     index.append(row["content"])
                     for part in row.get("supplements", []):

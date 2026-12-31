@@ -225,6 +225,35 @@ class ProgressTests(unittest.TestCase):
         lease.progress("🎉" * 30001, "正在回答")
         self.assertIn("activity", calls.get(timeout=3))
 
+    def test_only_acknowledged_text_is_appended_and_a_mismatch_sends_the_full_revision(self):
+        from queue import Queue
+        lease = worker.Lease(task(), threading.Event())
+        calls = Queue()
+        def post(action, body):
+            calls.put(body)
+            if body["revision"] == 3:
+                return {"ok": True, "resync": True}
+            return {"ok": True, "base": body["revision"]}
+        site = Mock(post=post)
+        lease.activity = Activity(site, lease)
+        lease.progress = worker.Progress(site, lease)
+        self.addCleanup(lease.progress.close)
+        draft = "文" * 40000
+        lease.progress(draft, "正在回答")
+        full = calls.get(timeout=3)
+        lease.progress(draft+"🙂", "正在回答")
+        delta = calls.get(timeout=3)
+        self.assertEqual((delta["text"], delta["base"]), ("🙂", 1))
+        self.assertNotIn("activity", delta)
+        self.assertLess(len(json.dumps(delta)) * 100, len(json.dumps(full)))
+        lease.progress(draft+"🙂新", "正在回答")
+        self.assertEqual(calls.get(timeout=3)["base"], 2)
+        retry = calls.get(timeout=3)
+        self.assertEqual(retry["text"], draft+"🙂新")
+        self.assertEqual(retry["activity"], full["activity"])
+        lease.progress("更正", "正在回答")
+        self.assertNotIn("base", calls.get(timeout=3))
+
     def test_public_updates_keep_all_multiline_text_and_plan_explanation(self):
         view = Activity(None, worker.Lease(task(), threading.Event()))
         comment = "第一行\n  第二行。 " * 40

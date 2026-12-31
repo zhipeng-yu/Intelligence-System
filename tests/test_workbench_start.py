@@ -1,12 +1,14 @@
-"""Windows supervisor tests. All shortcuts and workers live under a temporary root."""
+"""Temporary Windows workers, shortcuts and uniquely named interactive test tasks."""
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+import uuid
 
 
 @unittest.skipUnless(os.name == "nt", "Windows startup shortcuts")
@@ -22,12 +24,21 @@ class Startup(unittest.TestCase):
         self.link = self.startup / "Ledu AI Workbench.lnk"
         self.shell = os.path.join(os.environ["WINDIR"], "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
         self.script = automation / "start-workbench.ps1"
-        source = (Path(__file__).resolve().parents[1] / "automation" / self.script.name).read_text()
+        sources = Path(__file__).resolve().parents[1] / "automation"
+        shutil.copyfile(sources / "workbench_launcher.py", automation / "workbench_launcher.py")
+        source = (sources / self.script.name).read_text()
         marker = "[Environment]::GetFolderPath('Startup')"
         self.assertEqual(source.count(marker), 1)
         source = source.replace(marker, "(Join-Path $root 'Fake Startup')")
+        self.task = "Ledu-AI-Workbench-test-" + uuid.uuid4().hex
+        source = source.replace('"Ledu-AI-Workbench-$instance"', f'"{self.task}"')
+        source = source.replace('Join-Path $env:LOCALAPPDATA "LeduWorkbench\\paused-$instance.txt"',
+                                "Join-Path $root 'paused.txt'")
+        self.assertIn(self.task, source)
+        self.assertIn("Join-Path $root 'paused.txt'", source)
         source = source.replace(r"D:\Program\anaconda3\python.exe", sys.executable.replace("'", "''"))
         self.script.write_text(source, encoding="utf-8-sig")
+        self.addCleanup(self.scheduler, "try { $folder.DeleteTask($name, 0) } catch [IO.FileNotFoundException] {}")
         (automation / "__init__.py").touch()
         (automation / "workbench_worker.py").write_text("""
 import json, pathlib, sys
@@ -40,6 +51,13 @@ if first and pathlib.Path('fail_once').exists():
 sys.stdin.buffer.read()
 pathlib.Path('done').touch()
 """)
+
+    def scheduler(self, command):
+        script = ("$ErrorActionPreference='Stop'; $service=New-Object -ComObject Schedule.Service; "
+                  "$service.Connect(); $folder=$service.GetFolder('\\'); "
+                  f"$name='{self.task}'; " + command + "; exit 0")
+        return subprocess.check_output([self.shell, "-NoProfile", "-NonInteractive", "-Command", script],
+                                       timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
 
     def invoke(self, *options, success=True):
         result = subprocess.run([self.shell, "-NoProfile", "-NonInteractive", "-File", self.script, *options],
@@ -88,6 +106,80 @@ pathlib.Path('done').touch()
         self.wait_for_worker(2)
         self.invoke("-Uninstall")
         self.assertTrue((self.root / "done").is_file())
+
+    def test_scheduled_recovery_after_interrupted_reboot_and_manual_stop(self):
+        self.invoke("-Install")
+        self.addCleanup(self.invoke, "-Uninstall")
+        self.scheduler("""
+            $task = $folder.GetTask($name).Definition
+            $action = $task.Actions.Item(1)
+            if ((Split-Path -Leaf $action.Path) -ne 'pythonw.exe' -or
+                -not $action.Arguments.EndsWith('-Run -NativeCurrentLogin -Recover')) {
+                throw 'Recovery must not start a console application'
+            }
+            $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+            $owners = @($identity.User.Value, $identity.Name)
+            $principal = $task.Principal.UserId
+            if ($principal -notin $owners) {
+                $principal = [Security.Principal.NTAccount]::new($principal).Translate([Security.Principal.SecurityIdentifier]).Value
+            }
+            if ($task.Principal.LogonType -ne 3 -or $task.Settings.ExecutionTimeLimit -ne 'PT0S' -or
+                $task.Settings.MultipleInstances -ne 2 -or $task.Settings.DisallowStartIfOnBatteries -or
+                $task.Settings.StopIfGoingOnBatteries -or $task.Triggers.Count -ne 2 -or
+                $principal -notin $owners -or
+                -not ($task.Triggers | Where-Object { $_.Type -eq 9 -and $_.UserId -in $owners }) -or
+                -not ($task.Triggers | Where-Object { $_.Type -eq 1 -and $_.Repetition.Interval -eq 'PT1M' })) {
+                throw 'Unexpected recovery settings'
+            }
+        """)
+        recovery = ("-Run", "-NativeCurrentLogin", "-Recover")
+        self.invoke(*recovery)
+        self.assertFalse((self.root / "invocations").exists())
+        # Simulate a new sign-in. A previous session's manual pause must not persist.
+        (self.root / "paused.txt").write_text("S-1-5-5-0-0")
+        with subprocess.Popen([self.shell, "-NoProfile", "-NonInteractive", "-File", self.script, *recovery],
+                              creationflags=subprocess.CREATE_NO_WINDOW) as supervisor:
+            try:
+                self.wait_for_worker(1)
+                self.invoke(*recovery)
+                self.wait_for_worker(1)
+            finally:
+                supervisor.kill()  # Only the fixture supervisor we just started.
+        self.scheduler("[void]$folder.GetTask($name).Run($null)")
+        self.wait_for_worker(2)
+        self.invoke("-Stop")
+        self.invoke(*recovery)
+        self.wait_for_worker(2)
+        self.invoke()
+        self.wait_for_worker(3)
+        self.assertRegex(self.invoke("-Status"), rb"True\s+True\s+NativeCurrentLogin\s+True")
+        self.invoke("-Uninstall")
+        self.invoke(*recovery)
+        self.wait_for_worker(3)
+        self.scheduler("try { $null=$folder.GetTask($name); throw 'Task leaked' } catch [IO.FileNotFoundException] {}")
+
+    def test_windowless_signin_and_healthy_recovery_skips_powershell(self):
+        from win32com.client import Dispatch
+        self.invoke("-Install")
+        self.addCleanup(self.invoke, "-Uninstall")
+        link = Dispatch("WScript.Shell").CreateShortcut(str(self.link))
+        self.assertEqual(Path(link.TargetPath).name.lower(), "pythonw.exe")
+        self.assertTrue(link.Arguments.endswith("-Run -NativeCurrentLogin"))
+        command = f'"{link.TargetPath}" {link.Arguments}'
+        process = subprocess.Popen(command, cwd=link.WorkingDirectory)
+        try:
+            self.wait_for_worker(1)
+            # A live supervisor must be detected without reading the PS script.
+            unavailable = self.script.with_suffix(".absent")
+            self.script.rename(unavailable)
+            try:
+                subprocess.run(command + " -Recover", cwd=self.root, check=True, timeout=8)
+            finally:
+                unavailable.rename(self.script)
+            self.wait_for_worker(1)
+        finally:
+            self.invoke("-Stop")
+            self.assertEqual(process.wait(timeout=15), 0)
 
     def test_native_start_and_stop_share_the_default_supervisor(self):
         self.addCleanup(self.invoke, "-Stop")

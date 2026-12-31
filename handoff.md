@@ -1,12 +1,14 @@
 # 乐读内部资料库运维交接
 
-2026-12-29 [正式站](https://ledu-school-archive.pages.dev/) Pages `c7b68d4f`，网页和 Functions `469ba2b`，处理器 `233152e`，D1 至 `0040`（37 项）。[构建参数与验收](artifacts/workbench-host/report.md)
+2026-12-31 [正式站](https://ledu-school-archive.pages.dev/) Pages `c7b68d4f`，网页和 Functions `469ba2b`，D1 至 `0040`（37 项）。处理器 `233152e`，本机更新[启动脚本](automation/start-workbench.ps1)和[无窗口入口](automation/workbench_launcher.py)。[验收](artifacts/workbench-host/report.md)
 
 [性能与上线验收](artifacts/workbench-host/performance-604bb33.md) · [原生能力验收](artifacts/workbench-host/native-audit-20261225.md)
 
-[0040](migrations/0040_site_admins.sql) 先迁移再发 Pages。全站管理员按账号 ID 授权，各用独立管理链接。无记录时沿用原账号与管理密钥，空摘要表示已撤权。重置后须用新链接。回退保留角色表及鉴权逻辑，旧代码会忽略撤权记录。详见[账号管理](readme.md#账号与管理员)。
+本地待发布的流式与续聊优化无需迁移。处理器按已确认版本追加正文，失配重传快照。原生续聊使用本轮输入和文件清单，冷恢复按租约分页读取完整历史。新旧端兼容，先更新 Pages 再换处理器。
 
-[0039](migrations/0039_workbench_followups.sql) 按账号和聊天保存待发消息，固定提交周、模型、强度、倍率及版本。空闲时队首及附件转入任务表，停止或失败暂停队列。回退保留表和触发器。
+[0040](migrations/0040_site_admins.sql) 先迁移再发 Pages。[全站管理员](readme.md#账号与管理员)按账号 ID 授权，各用独立链接。无记录沿用原账号与密钥，空摘要表示已撤权。重置后用新链接。回退保留角色表和鉴权逻辑。
+
+[0039](migrations/0039_workbench_followups.sql) 待发队列按账号、聊天隔离，固定提交周、模型、强度、倍率和版本。空闲时队首及附件转入任务表，停止或失败暂停。回退保留表和触发器。
 
 回退保留 `0038` 过程图及 R2 引用、`0037` 版本快照、`0033`、`0034` 表列及分段读取、`0036` 额度视图、触发器、接口、20 亿点续租支持和 `GRADING_PROVIDER=ark`。原低、中档已合并，无法仅凭现有额度区分。
 
@@ -19,12 +21,14 @@ Set-Location "$env:LOCALAPPDATA\LeduWorkbench\releases\233152e"
 .\automation\start-workbench.ps1 -Status
 ```
 
-- 默认启动和 `-Install` 自启均用 `NativeCurrentLogin`，异常不回退。`-Stop` 停机。升级 Codex 先验空线程、固定回包及文件交付。
+- 默认启动和自启均用 `NativeCurrentLogin`，异常不回退。升级 Codex 先验空线程、固定回包及文件交付。
+- `-Install` 安装登录快捷方式和当前用户计划任务，均用 `pythonw.exe`。每分钟检查守护进程，正常时不启动 PowerShell。异常退出后无窗口恢复。`-Stop` 暂停至手动启动或下次登录，`-Uninstall` 移除两个入口。
+- 离线先查上方状态，确认 `SupervisorRunning`、`RecoveryEnabled` 均为真，再查 D1 的 `ready`、`seen_ms`。进程存在不代表已能接单。
 - `turn/start.additionalContext={}` 清空应用附加指令，省略会沿用旧值。旧线程及分支可能含历史指令。教师项目说明随原文传入。
 - 心跳 5 秒，失联 20 秒停收。租约 90 秒，每 20 秒续租，75 秒未确认即停。静默 60 秒探测，再等 60 秒无响应即中断。追问占一席。卸载线程后 App Server 空闲复用 180 秒。
-- `turn/steer` 追加，`turn/interrupt` 停止。回执不明查原聊天，勿重派。按账号、聊天分目录，每轮更新 `in`。已确认停止但原生末轮失配，或切点缺失且已核实分支副本时，用该聊天的 `in/000000.txt` 和附件新建官方线程，不接入异常线程。
+- `turn/steer` 追加，`turn/interrupt` 停止。回执不明查原聊天，勿重派。按账号、聊天分目录，每轮更新 `in`。确认停止后原生末轮失配，或切点缺失但已核实分支副本时，用该聊天的 `in/000000.txt` 和附件新建官方线程，不接入异常线程。
 - `activity` 记录公开事件、命令及输出，凭据脱敏，不传内部推理。浏览器快照用 `browser-preview.png`。模型与强度取自 `status.catalog`，失效须重选。
-- 心跳唤醒本机 Word、Excel、PowerPoint 生成原版式预览。按版本缓存打印页，失败切内容模式。
+- 本机 Office 按心跳生成原版页，按版本缓存，失败切内容模式。网页用 PDF.js 按需绘页。预览改动用[合成账号和固定回包](tests/workbench_bench/file_preview.mjs)验收。
 - 同账号分支、排队、复用共享不可变原件，独立 ID，末次删除才清理。按租约核对历史文件，验摘要和校验器版本，失配并行重取重验。过程图单独授权，旧事件不补图。
 - 阶段耗时见 `%LOCALAPPDATA%\LeduWorkbench\worker-events.log`（仅阶段和数值，轮换一份）。仅交付文本有变时，`activity.original` 存公开原文。
 - 首字慢先查 WebSocket。App Server 沿用显式 `HTTPS_PROXY` 或 `ALL_PROXY`，否则继承 Windows 已启用的本机 HTTPS 代理。勿硬编码端口。

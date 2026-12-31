@@ -49,7 +49,7 @@ class NativeInputs(unittest.TestCase):
         self.loads.append(item["id"])
         stream.write(self.data[item["id"]])
 
-    def send(self, latest, older=(), resumed=False, count=None, cancelled=lambda: False):
+    def send(self, latest, older=(), resumed=False, count=None, cancelled=lambda: False, manifest=None):
         def read(cursor):
             self.pages.append(cursor)
             return {"messages": older[cursor-1], "next_cursor": cursor+1 if cursor < len(older) else None}
@@ -57,7 +57,30 @@ class NativeInputs(unittest.TestCase):
         prepared = execution.prepare(latest, self.task, self.load, cancelled, demo=False)
         history = History(latest, 1 if older else None, read, self.load)
         job = {"messages": latest, "native_files": len(self.data) if count is None else count}
+        if manifest is not None:
+            job["native_manifest"] = manifest
         return native.inputs(self.task, self.root, job, prepared, history, resumed, cancelled)
+
+    def test_resumed_manifest_preserves_version_numbers_without_requesting_old_text(self):
+        a = self.file("原文.txt", b"original")
+        b = self.file("原文.txt", b"new")
+        manifest = [dict(number=3, role="user", files=[a]), dict(number=20, role="assistant", files=[b])]
+        result = self.send([row("user", "继续")], [[row("user", "旧的要求")]], resumed=True, manifest=manifest)
+        self.assertEqual(self.pages, [])
+        self.assertEqual(self.loads, [a["id"], b["id"]])
+        index = (self.root / native.INDEX).read_text(encoding="utf8")
+        self.assertIn("第 3 条　user", index)
+        self.assertIn("第 20 条　assistant", index)
+        self.assertNotIn("旧的要求", index + str(result))
+
+    def test_cold_manifest_restores_full_text_and_supplements(self):
+        old = row("user", "旧的要求")
+        old["supplements"] = [dict(text="修改意见", kind="steer")]
+        self.send([row("user", "继续")], [[old, row("assistant", "旧稿")]], manifest=[])
+        self.assertEqual(self.pages, [1])
+        index = (self.root / native.INDEX).read_text(encoding="utf8")
+        for part in ("旧的要求", "旧稿", "修改意见"):
+            self.assertIn(part,index)
 
     def test_resumed_question_is_verbatim_without_old_text(self):
         raw = "  **继续修改**\n保留原文，不再缩写。  "

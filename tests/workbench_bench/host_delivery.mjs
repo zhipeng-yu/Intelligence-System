@@ -133,22 +133,25 @@ if (!process.argv.includes('--batch-only')) await run('delivery', async (origin,
         await page.screenshot({path:join(dir,width+'.png')});
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
         for (const [name,expected] of Object.entries({'report.docx':'42','totals.xlsx':'=SUM(A1:B1)',
-          'class.pptx':'Total: 42','handout.pdf':'iframe','chart.mp4':'video','sample.wav':'audio'})) {
+          'class.pptx':'Total: 42','handout.pdf':'pdf','chart.mp4':'video','sample.wav':'audio'})) {
           await page.getByRole('button',{name:'预览 '+name,exact:true}).click();
           const panel=page.locator('#wbViewer');
           if (['audio','video'].includes(expected)) {
             await page.waitForFunction(selector => document.querySelector(selector)?.readyState>=1,'#wbViewer '+expected,{timeout:8000});
-          } else if (expected==='iframe') {
-            await panel.locator('iframe').waitFor();
-            await page.waitForTimeout(900);
+          } else if (expected==='pdf') {
+            await panel.locator('.wb-pdf-sheet canvas').first().waitFor();
+            assert.equal(await panel.locator('iframe').count(),0);
           } else {
+            const options=panel.getByRole('button',{name:'预览选项'});
+            await options.click();
             await panel.getByRole('button',{name:name.endsWith('.xlsx') ? '工作表与公式' : '内容',exact:true}).click();
             await panel.getByText(expected,{exact:true}).first().waitFor({timeout:6000});
+            await options.click();
             await panel.getByRole('button',{name:'原版式',exact:true}).click();
             await panel.locator('.wb-original .wb-page img').waitFor({timeout:60000});
           }
           await page.screenshot({path:join(dir,width+'-'+name+'.png')});
-          await panel.getByText('关闭').click();
+          await panel.getByRole('button',{name:'关闭',exact:true}).click();
         }
         await page.getByRole('button',{name:'预览图片 page.png'}).last().click();
         await page.locator('#wbViewer .wb-picture img').waitFor();

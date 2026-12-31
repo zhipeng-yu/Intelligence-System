@@ -479,6 +479,90 @@ const ask = job => ({
   questions: [{ title: '选择版式', options: ['横版', '竖版'] }, { title: '需要补充什么？', options: [] }]
 });
 const poll = req => 'threads/' + req.thread_id + '/progress?request_id=' + req.request_id;
+
+test('a resumed turn transfers only the current input, a cold lease can recover the exact paged history', async t => {
+  const size = data => Buffer.byteLength(JSON.stringify(data));
+  async function run(manifest) {
+    const {call,send,claim,finish,remove} = await setup(t);
+    let thread = '', previous, last, original;
+    const answers = [];
+    for (let i=0;i<13;i++) {
+      previous = await send(thread,i===1?'v1':null);
+      thread = previous.thread_id;
+      last = await claim();
+      const content = '文'.repeat(12000)+i;
+      answers.push(content);
+      await call('worker/result',form({id:last.id,lease:last.lease,status:'completed',content,
+        usage:JSON.stringify({tokens:17,complete:true,images:0})},i===4?'v2':null));
+    }
+    const path = 'threads/'+thread;
+    original = await call(path);
+    await send(thread,'本次原件');
+    const {job} = await call('worker/claim',{native:true,parallel:8,manifest});
+    if (!manifest) return size(job);
+    assert.equal(job.native_prior,last.id);
+    assert.equal(job.native_files,3);
+    assert.deepEqual(job.native_manifest.map(m=>[m.number,m.role,m.files[0].id]),
+      [[3,'user',original.messages[2].files[0].id],[10,'assistant',original.messages[9].files[0].id]]);
+    assert.equal(job.messages.length,1);
+    assert.equal(job.messages[0].files.length,1);
+    const history = {id:job.id,lease:job.lease,cursor:job.next_cursor};
+    await call('worker/history',{...history,lease:'B'.repeat(43)},{status:409});
+    let cursor = history.cursor, replies = [], pages = 0;
+    while (cursor) {
+      const page = await call('worker/history',{...history,cursor});
+      replies.unshift(...page.messages.filter(m=>m.role==='assistant').map(m=>m.content));
+      cursor = page.next_cursor;
+      pages++;
+    }
+    assert.equal(pages,2);
+    assert.deepEqual(replies,answers);
+    const tail = path+'?tail='+previous.request_id;
+    await call(tail,null,{user:1,status:404});
+    const full = await call(path), compact = await call(tail);
+    assert.deepEqual([...original.messages,...compact.messages],full.messages);
+    assert.equal(compact.reuse.length,13);
+    assert.equal(compact.reuse[4].files,1);
+    assert.equal((await call(path+'?tail='+id())).reuse,undefined);
+    t.diagnostic('Thread page JSON bytes '+size(full)+' -> '+size(compact));
+    assert.ok(size(compact)*100<size(full));
+    await finish(job);
+    await call('worker/history',history,{status:409});
+    await remove('files/'+original.messages[9].files[0].id);
+    assert.equal((await call(tail)).reuse[4].files,0);
+    return size(job);
+  }
+  const before = await run(false), after = await run(true);
+  t.diagnostic('Claim JSON bytes '+before+' -> '+after);
+  assert.ok(after*100<before);
+});
+
+test('only the confirmed revision of this lease accepts an append, with full correction and usage preserved', async t => {
+  const {call,send,claim,finish} = await setup(t);
+  const req = await send(), job = await claim(), live = poll(req)+'&live=1';
+  const post = (fields,status=200) => call('worker/live-progress',fields,{status});
+  const ticket = {id:job.id,lease:job.lease,stage:'正在回答'};
+  const activity = JSON.stringify({plan:[],steps:[],agents:[]});
+  const first = {...ticket,revision:1,text:'文'.repeat(40000),activity};
+  assert.equal((await post(first)).base,1);
+  const delta = {...ticket,revision:2,base:1,text:'🙂新',usage:{tokens:17,complete:true,images:0}};
+  assert.equal((await post(delta)).base,2);
+  assert.equal((await post(delta)).resync,true);
+  assert.equal((await post({...delta,revision:3})).resync,true);
+  const second = await call(live);
+  assert.equal(second.text,first.text+delta.text);
+  assert.equal(second.units,1700);
+  await post({...delta,base:2,revision:3,lease:'B'.repeat(43)},409);
+  await post({...delta,base:2,revision:3,activity},400);
+  assert.equal((await post({...delta,base:2,revision:3,text:'长'.repeat(30000)})).resync,true);
+  await post({...first,revision:4,text:'更正'});
+  assert.equal((await call(live)).text,'更正');
+  await post({...first,revision:5,text:'长'.repeat(60001)});
+  assert.equal((await post({...delta,base:5,revision:6})).resync,true);
+  assert.equal((await call(live)).text.length,60001);
+  await finish(job);
+  await post({...delta,revision:7},409);
+});
 const answerPath = req => 'questions/' + req.request_id;
 const answer = (q, answers = ['其他版式', '补充日期']) => ({ question_id: q.question_id, answers });
 const visible = q => ({ id: q.question_id, questions: q.questions, blocking: q.blocking });

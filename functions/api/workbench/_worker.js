@@ -146,12 +146,44 @@ async function nativeCheck(db, { entries, retain_running, workspace, stopped }) 
   return json({ ok: true, keep });
 }
 
-async function claim(env, { parallel = 1, native = false, wait }) {
+// A resumed official thread already holds the transcript. Keep the same
+// chronological attachment numbering as history(), including text-only turns.
+// A cold recovery can still page the entire prefix under this exact lease.
+async function nativeManifest(db, row) {
+  const files = [];
+  let after = 0;
+  const turns = new Map();
+  for (;;) {
+    const {results} = await statement(db, `WITH positions AS (
+        SELECT id,seq,status,row_number() OVER (ORDER BY seq) AS turn FROM workbench_jobs
+        WHERE thread_id=?1 AND user_id=?2 AND seq<=?3
+      ) SELECT f.rowid AS pos,p.seq,p.turn,p.status,f.role,f.id,f.name,f.mime,f.size
+      FROM positions p JOIN workbench_files f ON f.job_id=p.id
+      WHERE f.rowid>?4 ORDER BY f.rowid LIMIT 1000`,
+      row.thread_id, row.user_id, row.seq, after).all();
+    for (const {pos,seq,turn,status,role,...file} of results) {
+      after = pos;
+      if (seq === row.seq) {
+        files.push(file);
+        continue;
+      }
+      const number = 2*turn - Number(role === 'user');
+      if (!turns.has(number)) turns.set(number, {number,role,files:[],
+        ...(status==='failed' && role==='assistant' && {system_status:true})});
+      turns.get(number).files.push(file);
+    }
+    if (results.length < 1000) break;
+  }
+  const manifest = [...turns.values()].sort((a,b) => a.number-b.number);
+  return {messages:[{id:row.id+'-user',role:'user',content:row.content,files}], manifest};
+}
+
+async function claim(env, { parallel = 1, native = false, wait, manifest }) {
   if (!CAPACITIES.includes(parallel)) return bad('并行任务数量无效。');
   const db = env.DB;
   // A persistent native worker can wait within one HTTP request. Only repeat
   // the read, never the non-idempotent assignment. Older clients poll as usual.
-  const interval = native === true && (wait === 'active' ? 240 : wait === 'idle' ? 550 : 0);
+  const interval = native === true && (wait === 'active' ? 140 : wait === 'idle' ? 400 : 0);
   const deadline = Date.now() + 2000;
   let state;
   for (;;) {
@@ -186,10 +218,17 @@ async function claim(env, { parallel = 1, native = false, wait }) {
   const project = native === true && 'receipt' in row ? `,(SELECT p.instructions FROM workbench_threads t
     JOIN workbench_projects p ON p.id=t.project_id AND p.user_id=t.user_id
     WHERE t.id=workbench_jobs.thread_id AND t.user_id=workbench_jobs.user_id) AS instructions` : '';
-  const { messages, next_cursor } = await history(db, row.thread_id, row.seq + 1, CONTEXT_TURNS, true);
-  const active = await one(db, `SELECT ${native === true ? nativeFileCount : '1'} AS files${project}
+  const compact = native === true && manifest === true && 'receipt' in row;
+  const prior = compact ? `,(SELECT j.id FROM workbench_jobs j WHERE j.thread_id=workbench_jobs.thread_id
+    AND j.user_id=workbench_jobs.user_id AND j.seq<workbench_jobs.seq ORDER BY j.seq DESC LIMIT 1) AS prior` : '';
+  const page = compact ? await nativeManifest(db, row)
+    : await history(db, row.thread_id, row.seq + 1, CONTEXT_TURNS, true);
+  const {messages} = page;
+  const active = await one(db, `SELECT ${native === true ? nativeFileCount : '1'} AS files${project}${prior}
     FROM workbench_jobs WHERE ${current}`, row.id, hash, Date.now());
   if (!active || messages.at(-1)?.id !== row.id + '-user') return lost();
+  const next_cursor = compact ? (active.prior ? String(row.seq) : null) : page.next_cursor;
+  if (compact && page.manifest.reduce((n,m)=>n+m.files.length,messages[0].files.length) !== active.files) return lost();
   // Original branch inputs are attached to the new question itself.
   if (parallel > 1) {
     for (const message of messages.slice(0, -1)) {
@@ -197,6 +236,7 @@ async function claim(env, { parallel = 1, native = false, wait }) {
     }
   }
   return json({ job: { id: row.id, lease, thread_id: row.thread_id, model: row.model, effort: row.effort, messages, next_cursor,
+    ...(compact && {native_prior:active.prior, native_manifest:page.manifest}),
     ...await branchContext(db, row),
     ...(active.instructions && { project_instructions: active.instructions }),
     ...(row.point_rate && { point_rates: { ...rates, [row.model]: row.point_rate } }),
@@ -226,13 +266,15 @@ const stages = new Set([
 
 async function progress(db, body) {
   const [id, hash] = await identity(body.id, body.lease);
-  const { revision, stage, text, snapshot } = body;
+  const { revision, stage, text, snapshot, base } = body;
+  const delta = base !== undefined;
   const live = body.activity !== undefined;
   const reuse = snapshot !== undefined;
   const summary = live ? activity(body.activity) : null;
-  if ((reuse && (live || !uuid(snapshot))) ||
+  if ((delta && (live || reuse || !Number.isSafeInteger(base) || base<1 || base>=revision)) ||
+      (reuse && (live || !uuid(snapshot))) ||
       (body.frame !== undefined && (!live || !validText(body.frame, 140000) || !/^[A-Za-z0-9+/]+=*$/.test(body.frame))) ||
-      Object.keys(body).length !== 5 + Number(body.usage !== undefined) + Number(live || reuse) + Number(body.frame !== undefined) ||
+      Object.keys(body).length !== 5 + Number(body.usage !== undefined) + Number(live || reuse || delta) + Number(body.frame !== undefined) ||
       !Number.isSafeInteger(revision) || revision < 1 ||
       !stages.has(stage) || !validText(text, live ? Infinity : 60000)) return bad('处理进度无效。');
   // Authorize and replace in one statement. A delayed upload cannot overwrite
@@ -242,7 +284,13 @@ async function progress(db, body) {
     const packed = packActivity(db, id, summary, text, body.frame);
     // A text-only update may name only this lease's current, draft-free
     // event set. Never resolve a snapshot by ID outside the assigned job.
-    const update = reuse ? statement(db, `UPDATE workbench_progress SET revision=?4,stage=?5,text=?6
+    // Append only to the exact acknowledged single-row draft. A lost
+    // response or changed base requires a new full snapshot, never a replay.
+    const update = delta ? statement(db, `UPDATE workbench_progress SET revision=?4,stage=?5,text=text||?6
+      WHERE job_id=?1 AND revision=?7 AND length(text)+length(?6)<=60000
+      AND EXISTS(SELECT 1 FROM workbench_jobs WHERE ${current} AND activity IS NOT NULL
+        AND coalesce(json_extract(activity,'$.draft'),0)=0)`, id, hash, now, revision, stage, text, base)
+      : reuse ? statement(db, `UPDATE workbench_progress SET revision=?4,stage=?5,text=?6
       WHERE job_id=?1 AND revision<?4 AND EXISTS(SELECT 1 FROM workbench_jobs WHERE ${current}
         AND json_extract(activity,'$.snapshot')=?7 AND json_extract(activity,'$.draft')=0)`,
       id, hash, now, revision, stage, text, snapshot)
@@ -262,16 +310,17 @@ async function progress(db, body) {
     const saved = ops.length === 1 ? await update.run() : (await db.batch(ops))[0];
     if (saved.meta.changes) {
       const savedSnapshot = snapshot ?? packed.snapshot;
-      if (body.usage === undefined) return json({ ok: true, snapshot:savedSnapshot });
+      const ack = {ok:true, snapshot:savedSnapshot, ...((delta || live || reuse) && text.length<=60000 && {base:revision})};
+      if (body.usage === undefined) return json(ack);
       const active = await pointBudget(db, id, hash, current);
-      return active ? json({ ok: true, snapshot:savedSnapshot, ...active }) : lost();
+      return active ? json({ ...ack, ...active }) : lost();
     }
   } catch (error) {
     if (!missingProgressTable(error)) throw error;
   }
   // A stale revision is harmless. Reject a lost lease even on an older DB.
   return await one(db, `SELECT 1 FROM workbench_jobs WHERE ${current}`, id, hash, Date.now())
-    ? json({ ok: true, ...(reuse && {resync:true}) }) : lost();
+    ? json({ ok: true, ...((reuse || delta) && {resync:true}) }) : lost();
 }
 
 async function renew(db, body, demo) {

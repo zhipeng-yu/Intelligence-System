@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from PIL import Image
@@ -67,10 +68,10 @@ class NativeAttachments(unittest.TestCase):
         (self.root / "out" / "草稿.txt").write_text("草稿", encoding="utf-8")
         text, files = self.submit(
             f"[讲稿](<{word}>) [表](sandbox:/mnt/data/表%20格.xlsx)\n"
-            f"[课件]({slides.as_uri()}) [练习](./out/练习.pdf) [再次下载](练习.pdf)\n"
+            f"[课件]({slides.as_uri()}) [练习](./out/练习.pdf?view=fit#page=2) [再次下载](练习.pdf#page=0)\n"
             "![插图](images/图.png)\n[网页](https://example.org/1)", [draft, image])
         self.assertEqual(text, "[讲稿](讲稿 （2）.docx) [表](表 格.xlsx)\n"
-                               "[课件](课件.pptx) [练习](练习.pdf) [再次下载](练习.pdf)\n"
+                               "[课件](课件.pptx) [练习](练习.pdf#page=2) [再次下载](练习.pdf)\n"
                                "![插图](图.png)\n[网页](https://example.org/1)")
         self.assertEqual([f.path.read_bytes() for f in files],
                          [p.read_bytes() for p in (word, tables, slides, pdf, image)])
@@ -206,6 +207,27 @@ class NativeAttachments(unittest.TestCase):
         body, files = native.collect(self.root, text, [], before=before)
         self.assertEqual(body, text)
         self.assertEqual(files, [self.root / "out/new.txt"])
+
+    def test_web_package_only_copies_direct_sibling_dependencies_and_original_bytes(self):
+        before = native.candidates(self.root)
+        page = self.root / "out" / "示例.html"
+        page.write_bytes(b'<link href="./site.css" rel="stylesheet"><script src="js/app.js?v=2"></script>'
+                         b'<script src="../other.js"></script><script src="https://example.org/lib.js"></script>'
+                         b'<img src="%2e%2e/in/photo.png"><!-- <script src="draft.js"></script> -->')
+        (page.parent / "js").mkdir()
+        for path in ("out/js/app.js", "out/site.css", "other.js", "out/draft.js", "out/js/draft.js"):
+            (self.root / path).write_bytes(b"123")
+        self.png(self.root / "in/photo.png")
+        text, files = native.collect(self.root, "[运行](out/示例.html)", [], before=before, destination=self.dest)
+        self.assertEqual(text, "[运行](示例.html)")
+        self.assertEqual([f.name for f in files], ["示例.html", "示例.html.zip"])
+        with zipfile.ZipFile(files[1]) as package:
+            self.assertEqual(package.namelist(), ["示例.html", "site.css", "js/app.js"])
+            self.assertEqual(package.read("示例.html"), page.read_bytes())
+            self.assertEqual(package.read("js/app.js"), b"123")
+        reply = dict(content=text,files=[f.name for f in files],issues=[])
+        self.assertEqual(len(execution.collect(self.task,reply,lambda:False)[1]),2)
+        self.assertEqual(reply["issues"],[])
 
     def test_unavailable_item_during_validation_preserves_other_outputs(self):
         (self.dest / "good.txt").write_bytes(b"ok")

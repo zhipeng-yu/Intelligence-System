@@ -26,6 +26,7 @@ def local_environment(home):
 class CurrentLogin(Native):
     source = "ledu_workbench"
     local = True
+    uses_manifest = True
     contain = staticmethod(partial(contain_windows_process, limit_memory=False))
 
     def __init__(self):

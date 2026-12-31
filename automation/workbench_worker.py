@@ -729,7 +729,7 @@ class Progress:
 
     def _send(self):
         sent, revision, next_at = None, 0, 0
-        confirmed = None
+        confirmed = base = None
         last_usage = failures = 0
         while self.changed.wait():
             # A stage or usage update just before the answer must not impose
@@ -769,7 +769,7 @@ class Progress:
             streaming = self.activity and (text or now - self.activity.last_delta < PROGRESS_INTERVAL)
             # Only publish the newest real delta. Large transfers and slow
             # connections still have a single in-flight request.
-            next_at = now + (0.09 if streaming else PROGRESS_INTERVAL)
+            next_at = now + (0.035 if streaming else PROGRESS_INTERVAL)
             try:
                 payload = {**self.lease.ticket, "revision": revision, "stage": stage, "text": text}
                 if usage["tokens"] > last_usage:
@@ -777,29 +777,34 @@ class Progress:
                 started = time.monotonic()
                 # Only reuse the event set acknowledged for this lease. A
                 # changed frame or a draft needing parts requires a full swap.
-                reuse = (confirmed and sent and sent[2:] == (activity, frame)
+                reusable = (sent and sent[2:] == (activity, frame)
                          and len(text) <= 60000 and len(text.encode("utf-16-le")) <= 120000)
-                if reuse:
+                delta = (reusable and base == revision - 1 and sent[0] and text.startswith(sent[0]))
+                if delta:
+                    payload.update(base=base, text=text[len(sent[0]):])
+                elif reusable and confirmed:
                     payload["snapshot"] = confirmed
                 elif activity:
                     payload["activity"] = activity
                     if frame:
                         payload["frame"] = frame
                 reply = self.site.post("live-progress" if activity else "progress", payload)
-                if reuse and reply.get("resync"):
-                    confirmed = sent = None
+                if ("base" in payload or "snapshot" in payload) and reply.get("resync"):
+                    confirmed = base = sent = None
                     self.changed.set()
                     continue
-                confirmed = reply.get("snapshot") if isinstance(reply, dict) else None
+                base = reply.get("base") if isinstance(reply, dict) else None
+                if not delta:
+                    confirmed = reply.get("snapshot") if isinstance(reply, dict) else None
                 if isinstance(reply, dict) and self.lease.points:
                     self.lease.usage.budget(reply.get("point_budget"), started)
                 last_usage = usage["tokens"]
                 sent = text, stage, activity, frame
                 failures = 0
             except Rejected as exc:
-                if exc.status == 400 and "snapshot" in payload:
+                if exc.status == 400 and ("snapshot" in payload or "base" in payload):
                     # An older Pages release may be serving this request.
-                    confirmed = sent = None
+                    confirmed = base = sent = None
                     self.changed.set()
                     continue
                 return
@@ -1245,6 +1250,8 @@ def consume(site, executor, root, stop, draining, once):
                     fast = bool(active) or time.monotonic() < fast_until
                     if getattr(executor, "uses_native", False) is True:
                         request["native"] = True
+                        if getattr(executor, "uses_manifest", False) is True:
+                            request["manifest"] = True
                         if not once and getattr(executor, "local", False) is True:
                             request["wait"] = "active" if fast else "idle"
                     response = site.post("claim", request) if executor.catalog else {"job": None}

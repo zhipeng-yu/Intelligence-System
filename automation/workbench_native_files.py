@@ -1,11 +1,13 @@
 """Collect explicit attachments and native image receipts after all writers exit."""
 from __future__ import annotations
 
+from html.parser import HTMLParser
 from pathlib import Path
 import re
 import stat
 import tempfile
 import unicodedata
+import zipfile
 from urllib.parse import unquote
 
 from .workbench_execution import (
@@ -106,6 +108,81 @@ def inferred_output(root, path):
     ext = path.suffix[1:].lower()
     return (ext in _DOCUMENTS or FORMATS[ext].startswith(("audio/", "video/", "image/"))
             or path.parent != root and ext in ("txt", "md", "markdown"))
+
+
+class _WebAssets(HTMLParser):
+    """Only explicit static resources of this HTML, never directory contents."""
+    def __init__(self):
+        super().__init__()
+        self.resources = []
+        self.has_base = False
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "base" and attrs.get("href"):
+            self.has_base = True
+        if tag == "link" and "stylesheet" in (attrs.get("rel") or "").lower().split():
+            self.resources.append((attrs.get("href"), ("text/css",)))
+        elif tag in ("script", "img", "audio", "video", "source"):
+            kinds = ("text/javascript",) if tag == "script" else ("image/", "audio/", "video/")
+            self.resources.append((attrs.get("src"), kinds))
+
+
+def _web_package(root, source, copy, remaining, cancelled):
+    # Keep the source file unchanged. The companion archive works offline
+    # and lets the browser resolve sibling paths without a host filesystem.
+    bundle = copy.with_name(copy.name + ".zip")
+    extension(bundle.name, OUTPUT_ERROR)
+    parser = _WebAssets()
+    with copy.open(encoding="utf-8-sig") as html:
+        while chunk := html.read(65536):
+            if cancelled():
+                raise Cancelled
+            parser.feed(chunk)
+    parser.close()
+    if parser.has_base:
+        return
+    parts = {copy: copy.name}
+    for value, kinds in parser.resources:
+        if not value:
+            continue
+        raw = unquote(re.split(r"[?#]", value.strip(), maxsplit=1)[0])
+        if not raw or ":" in raw or raw.startswith(("/", "\\")) or "\\" in raw:
+            continue
+        path = source.parent / raw
+        try:
+            relative = path.relative_to(source.parent)
+            if any(part.startswith(".") for part in relative.parts):
+                continue
+            if not FORMATS.get(path.suffix[1:].lower(), "").startswith(kinds):
+                continue
+            validated_output(root, path)
+            parts[path] = relative.as_posix()
+        except (ValueError, OSError, TaskError):
+            continue
+    if len(parts) < 2:
+        return
+    # Match the existing archive reader. An optional package must never
+    # crowd out the original files or make them fail validation.
+    from .workbench_files import MAX_EXPANDED
+    if len(parts) > 1024 or sum(p.stat().st_size for p in parts) > min(remaining, MAX_EXPANDED):
+        return
+    with tempfile.TemporaryDirectory(dir=copy.parent) as folder:
+        temp = Path(folder) / bundle.name
+        with zipfile.ZipFile(temp, "x", strict_timestamps=False) as archive:
+            for path, name in parts.items():
+                with path.open("rb") as data, archive.open(name, "w") as out:
+                    chunk = data.read(65536)
+                    if chunk.startswith((b"PK\x03\x04", b"PK\x05\x06", b"7z\xbc\xaf", b"Rar!", b"\x1f\x8b")):
+                        return
+                    while chunk:
+                        if cancelled():
+                            raise Cancelled
+                        out.write(chunk)
+                        chunk = data.read(65536)
+        if temp.stat().st_size <= remaining and not bundle.exists():
+            temp.rename(bundle)
+            return bundle
 
 
 def prose_paths(root, mentioned, quoted):
@@ -233,6 +310,7 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
             return match[0]
         # A URI fragment or query belongs to the viewer, not the filename.
         # Encoded literal '#' remains part of the filename.
+        page = re.search(r"#page=([1-9][0-9]*)$", target, re.I)
         target = re.split(r"[?#]", target, maxsplit=1)[0]
         path, bare = _local(root, target)
         try:
@@ -251,7 +329,8 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
                 name = select(image)
         if marker and not FORMATS[extension(name, OUTPUT_ERROR)].startswith("image/"):
             raise ValueError
-        return f"{marker}[{label or name}]({name})"
+        suffix = f"#page={page[1]}" if page and name.lower().endswith(".pdf") else ""
+        return f"{marker}[{label if marker else label or name}]({name}{suffix})"
 
     try:
         _check(root, directory=True)
@@ -331,6 +410,18 @@ def collect(root: Path, answer: str, images: list[Path], *, cancelled=lambda: Fa
                 outputs.append(path)
             except OSError:
                 issues.append("copy:" + name)
+        if before is not None:
+            for source, name in selected.items():
+                if (source.suffix.lower() not in (".html", ".htm") or destination / name not in outputs
+                        or (name + ".zip").casefold() in names or len(outputs) >= MAX_FILES):
+                    continue
+                try:
+                    bundle = _web_package(root, source, destination / name, LIMIT-size, cancelled)
+                    if bundle:
+                        size += bundle.stat().st_size
+                        outputs.append(bundle)
+                except (OSError, ValueError, TaskError, AssertionError, zipfile.LargeZipFile):
+                    issues.append("bundle:" + name)
         return content, outputs
     except (OSError, ValueError):
         raise TaskError(OUTPUT_ERROR) from None

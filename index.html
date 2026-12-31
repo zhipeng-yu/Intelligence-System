@@ -879,13 +879,67 @@
     .wb-sheet .wb-file { margin-top:6px; width:100%; }
     .wb-file button.wb-file-info:hover .wb-file-name { text-decoration:underline; }
     .wb-checking :is(#wbLibrary,#wbViewer) { visibility:hidden; }
-    .workbench-active main:has(> #wbViewer[open]:not(:modal)) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr); grid-template-rows:minmax(0,1fr); }
-    #wbViewer { inset:0; width:100%; max-width:none; height:100%; max-height:none; border-radius:0; overflow:hidden; transition:none; }
-    #wbViewer[open] { display:flex; flex-direction:column; }
-    #wbViewer[open]:not(:modal) { position:static; border-left:1px solid var(--wb-line,#e5e5e5); box-shadow:none; }
+    .workbench-active main:has(> #wbViewer[open]:not(:modal)) { display:grid; grid-template-columns:minmax(0,min(var(--wb-chat-width,clamp(350px,46%,515px)),55%)) minmax(0,1fr); grid-template-rows:minmax(0,1fr); }
+    #wbViewer { --canvas:#f9fafb; --edge:color-mix(in srgb,var(--wb-ink) 9%,transparent); --zoom:1;
+      inset:0; width:100%; max-width:none; height:100%; max-height:none; border-radius:0; overflow:hidden; transition:none; container:viewer / inline-size; }
+    [data-wb-dark] #wbViewer { --canvas:#191a1b; }
+    #wbViewer[open] { display:flex; flex-direction:column; background:var(--canvas); }
+    #wbViewer[open]:not(:modal) { position:relative; border-left:1px solid var(--edge); box-shadow:none; }
     #wbViewer:modal { width:100vw; height:100dvh; padding:max(env(safe-area-inset-top),0px) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-    #wbViewer header { padding:8px 10px 8px 16px; gap:4px; }
-    #wbViewer section { flex:1; min-height:0; max-height:none; background:var(--wb-soft,#f4f4f4); padding:0; display:flex; flex-direction:column; overscroll-behavior:contain; }
+    #wbViewer:modal .wb-divider { display:none; }
+    .wb-divider { position:absolute; inset:0 auto 0 0; width:5px; z-index:4; cursor:col-resize; touch-action:none; }
+    .wb-divider:is(:hover,:focus-visible,[data-sizing]) { background:var(--wb-edge); }
+    #wbViewer header { flex:none; height:50px; background:var(--wb-surface); padding:0 16px 0 8px; gap:5px; }
+    #wbViewer :is(header,.wb-viewbar) .wb-icon { color:var(--wb-ink); width:32px; height:32px; border-radius:50%; }
+    #wbViewer :is(header,.wb-viewbar) svg { width:16px; height:16px; stroke-width:1.6; }
+    #wbViewer header > .wb-icon:last-child { background:var(--wb-soft); }
+    #wbViewer header > .wb-icon:last-child:hover { background:var(--wb-hover); }
+    #wbViewer .wb-tabstrip { position:relative; display:flex; align-items:center; min-width:0; overflow-x:auto; scrollbar-width:none; gap:2px; }
+    #wbViewer .wb-tab { display:flex; flex:none; align-items:center; border-radius:9px; width:min(262px,44cqw); color:var(--wb-secondary); height:32px; padding-right:7px; }
+    #wbViewer .wb-tab:is(:hover,:focus-within) { background:var(--wb-soft); color:var(--wb-nav); }
+    #wbViewer .wb-tab:has([aria-selected=true]) { background:color-mix(in srgb,var(--wb-ink) 6%,transparent); color:var(--wb-ink); }
+    #wbViewer .wb-tab [role=tab] { display:flex; gap:6px; flex:1; align-items:center; min-width:0; text-align:left; background:none; padding:0 0 0 11px; height:100%; }
+    #wbViewer .wb-tab strong { font-weight:400; }
+    #wbViewer .wb-file-type { width:16px; height:16px; }
+    #wbViewer .wb-tab .wb-icon { color:var(--wb-muted); width:24px; height:24px; }
+    #wbViewer .wb-tab .wb-icon svg { width:14px; }
+    #wbViewer .wb-tab:not(:hover,:focus-within,:has([aria-selected=true])) .wb-icon { opacity:0; }
+    #wbViewer .wb-tab .wb-icon:hover { background:var(--wb-hover); }
+    #wbViewer .wb-tab .wb-file-type[data-ext=pdf] { color:#ff5656; }
+    #wbViewer .wb-tab .wb-file-type[data-ext=pdf] text { fill:white; }
+    #wbViewer .wb-tabstrip + button { margin-right:auto; margin-left:-4px; }
+    #wbViewer .wb-viewbar { display:flex; align-items:center; flex:none; height:53px; padding:8px; gap:6px; }
+    #wbViewer .wb-pill { display:flex; align-items:center; height:35px; flex:none; border-radius:20px; padding:1px 2px; gap:1px; background:var(--wb-surface);
+      box-shadow:0 0 0 1px var(--edge),0 4px 18px #0000000f; }
+    #wbViewer .wb-path { flex:0 1 auto; min-width:0; gap:5px; margin-right:auto; padding:0 12px; white-space:nowrap; overflow:hidden; }
+    #wbViewer .wb-path span { color:var(--wb-muted); flex:0 1 auto; min-width:0; text-overflow:ellipsis; overflow:hidden; }
+    #wbViewer .wb-path strong { font-weight:600; overflow:hidden; text-overflow:ellipsis; }
+    #wbViewer .wb-zoom { position:relative; padding:0 11px 0 14px; gap:5px; font-size:14px; font-variant-numeric:tabular-nums; }
+    #wbViewer .wb-zoom select { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; }
+    #wbViewer .wb-zoom:focus-within { outline:2px solid var(--wb-link); }
+    #wbViewer .wb-viewbar .wb-icon:is([aria-expanded=true],[aria-pressed=true]) { background:var(--wb-hover); color:var(--wb-link); }
+    #wbViewer .wb-viewmenu { position:absolute; z-index:3; top:96px; right:12px; padding:6px; border-radius:16px; width:min(258px,95%); background:var(--wb-pop);
+      max-height:calc(100% - 108px); overflow:auto; box-shadow:var(--wb-menu-shadow); border:1px solid var(--edge); }
+    #wbViewer .wb-viewmenu[data-picker] { top:44px; width:min(318px,95%); }
+    #wbViewer .wb-viewmenu :is(button,a,select) { display:flex; width:100%; min-height:35px; text-align:left; padding:7px 10px; gap:8px; align-items:center;
+      background:var(--wb-pop); color:inherit; text-decoration:none; border-radius:10px; overflow-wrap:anywhere; }
+    #wbViewer .wb-viewmenu :is(button,a,select):is(:hover,:focus-visible) { background:var(--wb-soft); }
+    #wbViewer .wb-viewmenu small { display:block; padding:6px 10px; overflow-wrap:anywhere; }
+    #wbViewer .wb-viewmenu small:empty { display:none; }
+    #wbViewer .wb-viewmenu input { width:100%; background:var(--wb-soft); border:0; padding:7px 10px; border-radius:9px; color:inherit; }
+    #wbViewer section { flex:1; min-height:0; max-height:none; padding:0; display:flex; flex-direction:column; overscroll-behavior:contain; scrollbar-color:var(--edge) transparent; scrollbar-width:thin; }
+    @container viewer (max-width:560px) {
+      #wbViewer header { padding-inline:6px; gap:2px; }
+      #wbViewer .wb-tab { width:clamp(138px,40cqw,220px); }
+      #wbViewer .wb-viewbar { gap:5px; padding-inline:6px; }
+      #wbViewer .wb-path { padding:0 9px; font-size:13px; }
+      #wbViewer .wb-path span { display:none; }
+      #wbViewer .wb-zoom { padding:0 6px; gap:0; font-size:13px; }
+    }
+    @container viewer (max-width:355px) {
+      #wbViewer .wb-path { display:none; }
+      #wbViewer .wb-viewbar { justify-content:flex-end; }
+    }
     #wbViewer section > :is(p,pre) { padding:18px; margin:0; white-space:pre-wrap; }
     #wbViewer :is(audio,video,iframe) { width:100%; max-height:100%; border:0; margin:auto; }
     #wbViewer iframe { flex:1; }
@@ -895,10 +949,11 @@
     #wbViewer .wb-preview-tools a { color:inherit; white-space:nowrap; }
     #wbViewer section .wb-preview-tools select { flex:0 1 36%; background:var(--wb-surface,#fff); }
     #wbViewer section .wb-preview-tools button { min-width:36px; font-size:20px; line-height:1.2; background:var(--wb-surface,#fff); }
-    #wbViewer .wb-reuse { margin-left:auto; background:var(--wb-ink,#202123); color:var(--wb-surface,#fff); border-radius:24px; padding:6px 14px; }
-    #wbViewer .wb-reuse:hover { opacity:.85; }
     #wbViewer .wb-modes, #wbLibrary .wb-batch { display:flex; align-items:center; flex-wrap:wrap; gap:4px; padding:6px 10px; font-size:13px; }
     #wbViewer .wb-modes { border-top:1px solid var(--wb-line,#e5e5e5); background:var(--wb-surface,#fff); }
+    #wbViewer .wb-office-status:has(small:empty) { display:none; }
+    #wbViewer section > pre, #wbViewer .wb-paper:not(.wb-slide) { zoom:var(--zoom); }
+    #wbViewer .wb-viewmenu button[aria-pressed=true]::after { content:'✓'; margin-left:auto; }
     #wbViewer .wb-modes button { font-size:13px; background:none; }
     #wbViewer .wb-modes button[aria-pressed=true], #wbLibrary .wb-batch button[aria-pressed=true] { background:var(--wb-ink,#202123); color:var(--wb-surface,#fff); }
     #wbViewer .wb-modes small { flex:1; min-width:100px; padding-left:6px; line-height:1.4; }
@@ -907,25 +962,40 @@
     #wbViewer .wb-html { display:block; min-height:150px; background:white; color-scheme:light; }
     #wbViewer .wb-original { flex:1; min-height:0; display:flex; flex-direction:column; }
     #wbViewer .wb-page { flex:1; min-height:0; overflow:auto; display:flex; overscroll-behavior:contain; }
-    #wbViewer .wb-page img { flex:none; margin:auto; width:100%; height:auto; box-shadow:0 2px 8px #0002; }
-    #wbViewer .wb-page[data-large] img { width:180%; }
+    #wbViewer .wb-page img { flex:none; margin:auto; width:calc(min(896px,100% - 24px) * var(--zoom)); height:auto; box-shadow:0 0 0 1px var(--edge); }
+    #wbViewer .wb-original:not([data-slides]) img { margin-block:0 auto; }
+    #wbViewer .wb-pdf { display:block; container-type:inline-size; scroll-padding:12px; scrollbar-gutter:stable; }
+    .wb-pdf-sheet { position:relative; margin:0 auto 16px; width:calc(min(896px,100cqw - 24px) * var(--zoom)); background:white; box-shadow:0 0 0 1px #0001; }
+    .wb-pdf-sheet canvas { width:100%; height:100%; display:block; }
+    .wb-pdf-text { position:absolute; inset:0; overflow:hidden; color:transparent; line-height:1; text-size-adjust:none; forced-color-adjust:none;
+      width:100% !important; height:100% !important; transform-origin:0 0; }
+    .wb-pdf-text :is(span,br) { position:absolute; white-space:pre; cursor:text; transform-origin:0 0;
+      font-size:calc(var(--font-height) * var(--text-scale) * var(--min-font-size,1));
+      transform:rotate(var(--rotate,0deg)) scaleX(var(--scale-x,1)) scale(calc(1 / var(--min-font-size,1))); }
+    .wb-pdf-text ::selection { background:#3388ff55; }
+    .wb-pdf-text[data-main-rotation="90"] { transform:rotate(90deg) translateY(-100%); }
+    .wb-pdf-text[data-main-rotation="180"] { transform:rotate(180deg) translate(-100%,-100%); }
+    .wb-pdf-text[data-main-rotation="270"] { transform:rotate(270deg) translateX(-100%); }
+    #wbViewer[data-crop] .wb-pdf-text { pointer-events:none; }
+    #wbViewer .wb-pdf-sheet p { position:absolute; inset:10px; color:#555; }
+    #wbViewer .wb-pdf-sheet button { margin-inline-start:8px; }
     #wbViewer .wb-original[data-slides] img { height:100%; object-fit:contain; }
     #wbViewer .wb-pages { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:5px; padding:7px; font-size:13px; font-variant-numeric:tabular-nums; }
     #wbViewer .wb-pages :is(button,select) { background:var(--wb-surface,#fff); color:var(--wb-ink,#202123); min-height:36px; padding:4px 10px; }
     #wbViewer .wb-pages select { max-width:120px; }
     #wbViewer[data-show] { background:#101010; color:white; }
-    #wbViewer[data-show] :is(header,.wb-preview-tools,.wb-modes,.wb-reference) { display:none; }
+    #wbViewer[data-show] :is(header,.wb-viewbar,.wb-viewmenu,.wb-preview-tools,.wb-modes,.wb-reference) { display:none; }
     #wbViewer[data-show] section { background:#101010; }
     #wbViewer[data-show] .wb-pages { color:white; background:#101010; }
     #wbViewer[data-show] .wb-pages :is(button,select) { color:white; background:#303030; }
     #wbViewer[data-show] .wb-slide { width:min(100%,calc((100dvh - 64px) * var(--aspect))); }
     #wbViewer[data-show] :is(.wb-slide,.wb-page) { touch-action:pan-y pinch-zoom; }
-    #wbViewer .wb-reference { display:flex; gap:6px; align-items:center; justify-content:center; padding:6px; }
+    #wbViewer .wb-reference { position:absolute; bottom:18px; left:50%; transform:translateX(-50%); border-radius:10px; box-shadow:var(--wb-menu-shadow); }
     #wbViewer .wb-reference button { font-size:13px; }
     #wbViewer .wb-reference button[aria-pressed=true] { background:var(--wb-ink,#202123); color:var(--wb-surface,#fff); }
     #wbViewer[data-crop] :is(.wb-picture,.wb-page) { cursor:crosshair; touch-action:none; user-select:none; }
-    #wbViewer[data-crop] :is(.wb-picture,.wb-page) img { cursor:crosshair !important; }
-    #wbViewer .wb-crop { position:fixed; pointer-events:none; border:2px solid #2288f9; background:#2288f92b; }
+    #wbViewer[data-crop] :is(.wb-picture,.wb-page) :is(canvas,img) { cursor:crosshair !important; }
+    #wbViewer .wb-crop { position:absolute; z-index:2; pointer-events:none; border:2px solid #2288f9; background:#2288f92b; }
     #wbLibrary .wb-batch { position:sticky; top:-18px; z-index:1; background:var(--wb-surface,#fff); padding:8px 0; border-bottom:1px solid var(--wb-line,#e5e5e5); }
     #wbLibrary .wb-batch button { padding:6px 10px; font-size:13px; }
     #wbLibrary article:has(:checked) { border-color:var(--wb-ink,#202123); background:var(--wb-soft,#f4f4f4); }
@@ -955,7 +1025,6 @@
     #wbViewer .wb-slide p { margin:0; }
     #wbViewer .wb-slide img { width:100%; height:100%; }
     @media (max-width:680px) {
-      #wbViewer header { gap:0; padding:6px 8px 6px 14px; }
       #wbViewer .wb-preview-tools { padding:7px 10px; }
       #wbViewer .wb-preview-tools select { font-size:16px; }
       #wbViewer .wb-paper { width:calc(100% - 12px); }
@@ -1081,13 +1150,8 @@
     .wb-file-name { display: block; font-weight: 550; font-size: 13px; overflow-wrap: anywhere; }
     .wb-file small { display: block; font-size: 12px; color: var(--wb-muted,#676767); }
     .wb-file .wb-icon { color:var(--wb-muted,#676767); }
-    .wb-file-chip { display:inline-flex; max-width:100%; align-items:center; border:1px solid var(--wb-line,#e5e5e5); border-radius:12px; margin:2px 0; background:var(--wb-surface,#fff); vertical-align:middle; font-size:14px; }
-    .wb-prose .wb-file-chip a { color:var(--wb-ink,#202123); text-decoration:none; padding:4px 10px; min-width:0; }
-    .wb-prose .wb-file-chip a::before { content:''; display:inline-block; margin-right:7px; width:14px; height:14px; vertical-align:-2px; background:currentColor; mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
-    .wb-prose .wb-file-chip a:hover { text-decoration:underline; }
-    #workbenchView .wb-file-chip button { color:var(--wb-muted,#676767); background:var(--wb-soft,#f4f4f4); padding:5px 9px; margin:2px; flex:none; font-size:12px; }
-    #workbenchView .wb-file-chip button::after { content:'预览'; }
-    #workbenchView .wb-file-chip button:hover { color:var(--wb-ink,#202123); }
+    #workbenchView .wb-file-mention { display:inline; color:var(--wb-link); text-align:inherit; font:inherit; overflow-wrap:anywhere; }
+    #workbenchView .wb-file-mention:hover { text-decoration:underline; background:none; }
     .wb-format, .wb-file img { width: 42px; height: 46px; border-radius: 8px; flex: none; }
     .wb-format { display: grid; place-items: center; font: 650 10px/1 var(--body); background: var(--paper); color: var(--ink-soft); }
     .wb-format[data-ext=pdf] { background: var(--tint); color: var(--red-dark); }
@@ -1254,22 +1318,26 @@
     #workbenchView #wbStop { flex: none; padding: 4px 6px; }
     .wb-prose { margin-block: 2px 10px; color: var(--wb-ink, #202123); font-size: 15px; line-height: 25px; }
     .wb-prose :is(p,ol,ul,blockquote,pre,.wb-table,.wb-equation) { margin: .85em 0; }
-    .wb-prose :is(p,li,blockquote,h3,h4) { white-space: pre-wrap; }
-    .wb-prose :is(h3,h4) { margin: 1.4em 0 .45em; line-height: 1.45; }
+    .wb-prose :is(p,li,blockquote,h1,h2,h3,h4,h5,h6) { white-space: pre-wrap; }
+    .wb-prose :is(h1,h2,h3,h4,h5,h6) { margin: 1.4em 0 .45em; font: 600 1em/1.45 var(--wb-font); letter-spacing: normal; }
+    .wb-prose h1 { font-size: 1.5em; letter-spacing: -.02em; }
+    .wb-prose h2 { font-size: 1.32em; letter-spacing: -.015em; }
+    .wb-prose li.wb-task { list-style: none; }
+    .wb-prose .wb-task > input { width: 1em; height: 1em; margin: 0 .42em 0 -1.42em; vertical-align: -.08em; }
     .wb-prose > :first-child { margin-top: 0; }
     .wb-prose > :last-child { margin-bottom: 0; }
     .wb-prose :is(ul,ol) { padding-inline-start: 1.65em; }
     .wb-prose li { padding-inline-start: .18em; margin: .18em 0; }
     .wb-prose li :is(ul,ol) { margin-block: .35em; }
-    .wb-prose h3 { font-size: 1.25em; letter-spacing: -.015em; }
+    .wb-prose h3 { font-size: 1.16em; letter-spacing: -.01em; }
     .wb-prose h4 { font-size: 1.08em; }
     .wb-prose hr { margin-block: 1.5em; border: 0; border-top: 1px solid var(--wb-line, #e5e5e5); }
     .wb-prose :is(code,pre) { border-radius: 5px; background: var(--wb-soft, #f4f4f4); font: .9em/1.6 Consolas,monospace; }
     .wb-prose code { padding: .12em .3em; }
     .wb-prose a { color: inherit; text-underline-offset: .2em; overflow-wrap: anywhere; }
-    .wb-prose a[href]:not(.wb-icon,.wb-file-chip a) { color: var(--wb-link); text-decoration: underline transparent 1px;
+    .wb-prose a[href]:not(.wb-icon) { color: var(--wb-link); text-decoration: underline transparent 1px;
       transition: text-decoration-color 140ms ease; }
-    .wb-prose a[href]:not(.wb-icon,.wb-file-chip a):is(:hover,:focus-visible) { text-decoration-color: currentColor; }
+    .wb-prose a[href]:not(.wb-icon):is(:hover,:focus-visible) { text-decoration-color: currentColor; }
     .wb-prose pre { border-radius: 14px; white-space: pre; overflow-wrap: normal; }
     .wb-prose pre code { display: block; overflow-x: auto; padding: 6px 16px 15px; font: inherit; tab-size: 4; }
     .wb-codebar { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 0 16px;
@@ -1302,52 +1370,39 @@
     .wb-output .wb-icon { position: absolute; right: 14px; bottom: 14px; background: #14151a99; color: white; border-radius: 50%; }
     .wb-output .wb-icon:hover { background: #14151ada; color: white; }
     .wb-prose .wb-output { margin: 0 auto; width: min(100%,520px); }
+    .wb-prose span.wb-output { display: inline-block; vertical-align: middle; }
     .wb-prose .wb-output img { max-height: 410px; }
     .wb-illustration { margin: 20px 0; }
     .wb-illustration figcaption { margin-top: 8px; color: var(--ink-soft); font-size: 13px; text-align: center; }
-    .wb-lesson { margin: 17px 0; font-size: .96em; overflow-wrap: anywhere; }
-    .wb-lesson > div { min-width: 0; }
-    .wb-quiz { padding: 15px 18px; border: 1px solid #dfe5e8; border-radius: 14px; background: #fcfdfd; }
-    .wb-quiz > p { margin: 5px 0; }
-    .wb-quiz > p:first-child { font-weight: 600; margin-top: 0; }
-    .wb-quiz details { margin-top: 12px; border-top: 1px solid #e5ebec; padding-top: 8px; }
-    .wb-quiz summary { color: #186456; font-weight: 600; cursor: pointer; padding-block: 3px; width: fit-content; }
-    .wb-quiz summary:focus-visible { outline: 2px solid #186456; outline-offset: 3px; }
-    .wb-quiz details p { margin-bottom: 0; }
-    .wb-timeline { padding-left: 6px; }
-    .wb-timeline > div { position: relative; padding: 0 0 17px 20px; }
-    .wb-timeline > div:not(:last-child)::before { content: ""; position: absolute; inset: 13px auto -13px 0; border-left: 2px solid #b8d7d2; }
-    .wb-timeline > div::after { content: ""; position: absolute; top: .55em; left: -4px; width: 10px; height: 10px; border-radius: 50%; background: #24766a; box-shadow: 0 0 0 3px white; }
-    .wb-timeline strong { color: #186456; }
-    .wb-lesson strong { display: block; margin-bottom: 2px; }
-    .wb-chapters { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0 12px; }
-    #workbenchView .wb-chapters button { max-width: 100%; font-size: 13px; color: #185c52; background: #edf6f5; padding: 7px 12px; border-radius: 9px; }
-    #workbenchView .wb-chapters button:focus-visible { outline: 2px solid #186456; outline-offset: 2px; }
-    .wb-compare, .wb-map { display: grid; gap: 10px; grid-template-columns: repeat(2,minmax(0,1fr)); }
-    .wb-compare > div, .wb-map > div { padding: 12px 15px; border-radius: 12px; background: #edf6f5; color: #16463e; }
-    .wb-compare > div:nth-child(even), .wb-map > div:nth-child(even) { background: #fdf3e7; color: #613e17; }
-    .wb-map > div:first-child { grid-column: 1 / -1; text-align: center; background: #24564f; color: white; margin: 0 auto 11px; position: relative; }
-    .wb-map > div:first-child::after { content: ""; position: absolute; top: 100%; left: 50%; height: 21px; border-left: 2px solid #aabdb7; }
-    .wb-bars > div { display: grid; grid-template-columns: minmax(55px,24%) 1fr; align-items: center; gap: 10px; margin-block: 8px; }
-    .wb-bars span { display: block; padding-left: 7px; background: linear-gradient(to right,#c6e7df var(--amount),transparent var(--amount)); }
     .wb-entry:not(.wb-user) .wb-file { width: 100%; border-radius: 17px; padding: 12px; }
     .wb-entry:not(.wb-user) .wb-file-name { font-size: 14px; }
     .wb-entry:not(.wb-user) .wb-file img { object-fit: contain; }
-    .wb-entry:not(.wb-user) .wb-delivery { min-height: 60px; gap: 0; margin-top: 12px; padding: 9px 12px 9px 16px; border-radius: 15px; }
-    .wb-delivery .wb-file-info { gap: 14px; }
-    .wb-delivery .wb-file-info > span:nth-child(2) { flex: 1; }
-    .wb-delivery .wb-file-info small { display: none; }
-    .wb-delivery .wb-format { position: relative; width: 20px; height: 24px; border: 1.5px solid currentColor; border-radius: 4px; background: transparent; font-size: 8px; padding-top: 6px; }
-    .wb-delivery .wb-format::before { content: ''; position: absolute; inset: -1px -1px auto auto; width: 6px; height: 6px;
-      border-bottom: 1px solid; border-left: 1px solid; border-radius: 0 4px 0 2px; background: var(--wb-pop); }
-    .wb-delivery .wb-file-info::after, #workbenchView .wb-file-actions { flex: none; height: 32px; border: 1px solid var(--wb-line); box-shadow: 0 1px 3px #00000005; }
-    .wb-delivery .wb-file-info::after { content: '打开'; padding: 0 11px; display: grid; place-items: center; border-radius: 18px 0 0 18px; font-size: 13px; }
-    #workbenchView .wb-file-actions { display: grid; place-items: center; width: 28px; border-left: none; border-radius: 0 18px 18px 0; }
-    .wb-file-actions::after { content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1px 1px 0; transform: translate(-1px,-1px) rotate(45deg); }
-    #workbenchView .wb-delivery .wb-file-info:hover { background: transparent; }
-    .wb-delivery .wb-file-info:hover::after { background: var(--wb-soft); }
-    .wb-delivery .wb-file-info:focus-visible { outline-offset: 2px; }
-    [data-wb-dark] .wb-delivery .wb-format { color: var(--wb-nav); }
+    .wb-deliveries { margin:24px 0 8px; border:1px solid color-mix(in srgb,var(--wb-ink) 9%,transparent); border-radius:18px; overflow:hidden; }
+    #wbTranscript .wb-delivery { position:relative; padding:0; border:0; margin:0; border-radius:0; background:none; }
+    #wbTranscript .wb-delivery + .wb-delivery { border-top:1px solid color-mix(in srgb,var(--wb-ink) 6%,transparent); }
+    #wbTranscript .wb-delivery .wb-file-info { min-height:62px; padding:12px 106px 12px 27px; gap:21px; border-radius:0; }
+    #wbTranscript .wb-delivery .wb-file-info:is(:hover,:focus-visible) { background:color-mix(in srgb,var(--wb-ink) 3%,transparent); outline-offset:-3px; }
+    #wbTranscript .wb-delivery .wb-file-name { font-size:15px; line-height:1.45; font-weight:500; text-decoration:none; }
+    .wb-delivery .wb-save { position:absolute; right:17px; display:flex; justify-content:center; align-items:center; gap:11px; width:76px; height:32px;
+      color:var(--wb-ink); background:var(--wb-surface); border:1px solid color-mix(in srgb,var(--wb-ink) 9%,transparent);
+      border-radius:11px; font-size:14px; text-decoration:none; }
+    .wb-delivery .wb-save:hover { background:var(--wb-soft); }
+    .wb-delivery .wb-save svg { width:16px; height:16px; color:var(--wb-muted); }
+    .wb-file-type { display:grid; place-items:center; width:24px; height:24px; flex:none; color:var(--wb-muted); }
+    .wb-file-type[data-ext=pdf] { color:#ff4141; }
+    .wb-file-type[data-ext=docx] { color:#1687ff; }
+    .wb-file-type[data-ext=xlsx] { color:#16a36c; }
+    .wb-file-type[data-ext=pptx] { color:#f57334; }
+    .wb-file-type svg { width:100%; height:100%; stroke-width:1.4; }
+    .wb-output.wb-thumb { display:inline-block; vertical-align:top; margin:14px 12px 3px 0; width:fit-content; max-width:100%; }
+    #wbTranscript .wb-thumb :is(img,button) { border-radius:9px; }
+    .wb-thumb img { width:auto; max-width:min(220px,100%); max-height:176px; }
+    .wb-thumb .wb-icon { right:6px; bottom:6px; width:29px; height:29px; }
+    @media (hover:hover) { .wb-thumb:not(:hover,:focus-within) .wb-icon { opacity:0; } }
+    @container chat (max-width:420px) {
+      #wbTranscript .wb-delivery .wb-file-info { padding-inline:14px 96px; gap:11px; }
+      .wb-delivery .wb-save { right:10px; height:36px; }
+    }
     .wb-reply-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 7px 0 0 -5px; color: var(--wb-muted, #676767); }
     .wb-reply-actions .wb-icon { width: 29px; height: 30px; color: inherit; }
     .wb-reply-actions .wb-icon[aria-pressed=true] { color: var(--wb-ink, #202123); background: var(--wb-soft, #f4f4f4); }
@@ -1431,7 +1486,7 @@
     #workbenchView[data-empty] #wbInput { min-height: 60px; }
     #wbChoices, #wbAttach { scrollbar-width: thin; }
     [data-wb-dark] :is(.wb-rail-empty,.wb-log strong,.wb-icon,.wb-file small,.wb-sheet small,.wb-reply-model) { color: var(--wb-muted); }
-    [data-wb-dark] :is(#wbSearch,#wbEditName,#wbMoveTo,.wb-question textarea,.wb-sheet textarea,.wb-format,.wb-reply-more,.wb-lesson) {
+    [data-wb-dark] :is(#wbSearch,#wbEditName,#wbMoveTo,.wb-question textarea,.wb-sheet textarea,.wb-format,.wb-reply-more) {
       color: var(--wb-ink); background: var(--wb-soft); border-color: var(--wb-line);
     }
     [data-wb-dark] .wb-wait { background: none; color: var(--wb-muted); }
@@ -4904,7 +4959,11 @@
 
     function mergeWorkbenchMessages(detail, page, earlier, deletedFiles) {
       if (deletedFiles?.size) {
-        for (const message of page.messages) message.files = message.files.filter(file => !deletedFiles.has(file.id));
+        for (const message of page.messages) {
+          if (message.files.some(file => deletedFiles.has(file.id))) {
+            message.files = message.files.filter(file => !deletedFiles.has(file.id));
+          }
+        }
       }
       if (!detail || (!earlier && !page.next_cursor)) return page;
       if (earlier) return { ...detail, messages: [...page.messages, ...detail.messages], next_cursor: page.next_cursor };
@@ -4932,10 +4991,11 @@
     function workbenchPartial(reply, snapshot, format) {
       const text = snapshot.replace(/\r\n?/g, '\n');
       if (text === reply.text) return;
-      if (!text.startsWith(reply.text)) reply.offset = reply.fixed = 0;
+      if (!text.startsWith(reply.text)) {
+        reply.offset = reply.fixed = 0;
+        reply.table = null;
+      }
       const { body, offset, fixed } = reply;
-      const rest = text.slice(offset), committed = {};
-      const tail = format(rest, committed);
       const restore = workbenchSelection(body);
       // Reuse complete rows, disclosures and code scrollers even when there
       // is no blank line yet. Appending to a Text preserves live DOM ranges.
@@ -4959,7 +5019,23 @@
         }
         while (parent.childNodes.length > start + children.length) parent.lastChild.remove();
       }
+      // Only the last row can change when appending to an open table.
+      // Revert to normal block parsing at a boundary or on a correction.
+      if (reply.table) {
+        const rows = body.lastChild?.lastChild?.lastChild;
+        const start = reply.text.lastIndexOf('\n', reply.text.length-2) + 1;
+        const fresh = rows?.localName === 'tbody' && reply.table(text.slice(start));
+        if (fresh) {
+          sync(rows, fresh, rows.childNodes.length-1);
+          reply.text = text;
+          restore?.(body);
+          return;
+        }
+      }
+      const rest = text.slice(offset), committed = {};
+      const tail = format(rest, committed);
       sync(body, tail, fixed);
+      reply.table = committed.table;
       if (committed.lines) {
         reply.offset += rest.split('\n', committed.lines).join('\n').length + 1;
         reply.fixed += committed.blocks;
@@ -5058,7 +5134,7 @@
             revision = update.revision;
             priorText = update.text;
             prefix = '';
-            if (events && priorText.length >= 4096 && globalThis.crypto?.subtle) {
+            if (events && priorText.length >= 512 && globalThis.crypto?.subtle) {
               const bytes = new TextEncoder().encode(priorText);
               const hash = await crypto.subtle.digest('SHA-256',bytes).catch(()=>null);
               if (pending !== call || !current()) return;
@@ -5081,9 +5157,12 @@
             // One unchanged revision between two writes is common. Keep
             // following it closely, without inventing intermediate characters.
             delay = update.question?.blocking ? [350,500,950,1500][quiet] :
-              flowing && quiet < 2 ? (quiet ? 120 : 90) : quick || (waiting && quiet < 3) ? 150 :
-              Date.now()<firstTextUntil && (!queued || quiet) ? 100 :
+              flowing && quiet < 3 ? (quiet < 2 ? 35 : 75) : quick || (waiting && quiet < 3) ? 100 :
+              Date.now()<firstTextUntil ? (queued ? 75 : firstTextUntil-Date.now()>4500 ? 35 : 65) :
               queued ? [220,350,500,750][quiet] : [150,220,320,450][quiet];
+            // Count the trip to Pages in the active cadence. Slow requests
+            // never overlap, and quiet tools retain the ordinary backoff.
+            if (delay <= 100) delay = Math.max(10,delay - Math.max(0,Date.now()-started));
             if (quick) quick--;
           }
           checked = Date.now();
@@ -5127,7 +5206,8 @@
               queued = true;
               checked = Date.now();
               paint('', '正在排队', true);
-              timer = setTimeout(read, 220);
+              firstTextUntil = checked + 1500;
+              timer = setTimeout(read, 75);
             } else read();
           }
         },
@@ -5969,6 +6049,13 @@
           delete: 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7',
           download: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
           expand: 'M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6',
+          grow: 'M6 12v6h6M12 6h6v6',
+          panel: 'M3 7a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zM14 4v16',
+          plus: 'M4 12h16M12 4v16',
+          chevron: 'M7 10l5 5 5-5',
+          select: 'M4 9V6a2 2 0 0 1 2-2h3m6 0h3a2 2 0 0 1 2 2v3M4 15v3a2 2 0 0 0 2 2h3m3-8 10 4-4 2-2 4z',
+          adjust: 'M4 6h8m6 0h2M4 18h2m6 0h8M18 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0M12 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+          folder: 'M3 17V9a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM7 5a2 2 0 0 1 2-2h4l2 2h5a2 2 0 0 1 2 2v7',
           split: 'M3 4h18v16H3zM12 4v16',
           copy: 'M8 8h12v13H8zM4 16H3V3h12v2',
           edit: 'M15 5l4 4M4 20l4-1L21 6l-4-4L4 15z',
@@ -5983,6 +6070,35 @@
         svg.append(path);
         button.append(svg);
         return button;
+      }
+
+      function fileType(file,compact=false) {
+        const ext = file.name.toLowerCase().split('.').pop();
+        const badge = node('span','','wb-file-type');
+        badge.dataset.ext = ext;
+        const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+        svg.setAttribute('viewBox','0 0 24 24');
+        svg.setAttribute('aria-hidden','true');
+        const outline = document.createElementNS(svg.namespaceURI,'path');
+        const office = {docx:'W',xlsx:'X',pptx:'P'}[ext];
+        outline.setAttribute('d', office
+          ? 'M6 8V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-2M10 12h10M2 9h8v7H2z'
+          : 'M4 13V5a3 3 0 0 1 3-3h7q1 0 2 1l4 4q1 1 1 2v3M14 2v5q0 2 2 2h5');
+        const label = document.createElementNS(svg.namespaceURI,'text');
+        label.setAttribute('x',office ? 6 : 12);
+        label.setAttribute('y',office ? 14.7 : 21);
+        label.setAttribute('text-anchor','middle');
+        label.setAttribute('style','font:bold '+(office ? 6 : 8)+'px Arial;stroke:none');
+        label.setAttribute('fill','currentColor');
+        if (compact && ext === 'pdf') {
+          outline.setAttribute('d','M3 6Q3 2 7 2h7l7 7v9q0 4-4 4H7q-4 0-4-4z');
+          outline.setAttribute('fill','currentColor');
+          label.setAttribute('y',18);
+        }
+        label.textContent = office || ext.slice(0,4).toUpperCase();
+        svg.append(outline,label);
+        badge.append(svg);
+        return badge;
       }
 
       const viewer = el('Viewer'), library = el('Library');
@@ -6233,7 +6349,7 @@
 
       // Read ZIP entries locally. Office relationships can name parts of this
       // archive, never a browser resource. Render only text and raster images.
-      async function officePreview(blob, ext, body, urlFor) {
+      async function zipParts(blob) {
         const tail = new DataView(await blob.slice(-65557).arrayBuffer());
         let end = tail.byteLength - 22;
         while (end >= 0 && (tail.getUint32(end,true) !== 0x06054b50 || end+22+tail.getUint16(end+20,true) !== tail.byteLength)) end--;
@@ -6248,10 +6364,6 @@
           parts.set(name, { offset:u32(p+42), size:u32(p+20), method:u16(p+10) });
           p += 46+u16(p+28)+u16(p+30)+u16(p+32);
         }
-        if (ext === 'zip') {
-          body.replaceChildren(node('pre',[...parts.keys()].join('\n') || '空压缩包'));
-          return;
-        }
         async function part(name) {
           const {offset,size,method} = parts.get(name);
           const header = new DataView(await blob.slice(offset,offset+30).arrayBuffer());
@@ -6259,6 +6371,15 @@
           let stream = blob.slice(pos,pos+size).stream();
           if (method) stream = stream.pipeThrough(new DecompressionStream('deflate-raw'));
           return new Response(stream);
+        }
+        return {parts,part};
+      }
+
+      async function officePreview(blob, ext, body, urlFor) {
+        const {parts,part} = await zipParts(blob);
+        if (ext === 'zip') {
+          body.replaceChildren(node('pre',[...parts.keys()].join('\n') || '空压缩包'));
+          return;
         }
         async function xml(name) {
           const s = await (await part(name)).text();
@@ -6531,7 +6652,53 @@
         return {bar,status,panels,buttons,select};
       }
 
-      function htmlPreview(file, source, body, signal) {
+      async function htmlDocument(file, source, signal) {
+        // Never resolve dependencies by basename across turns, revisions or
+        // chats. A missing, stale or deleted companion leaves the original.
+        const siblings = file.id && state.detail?.messages.find(m=>m.role==='assistant' &&
+          m.files.some(f=>f.id===file.id))?.files;
+        const bundle = siblings && siblings.find(f=>f.name===file.name+'.zip' && f.mime==='application/zip');
+        if (!bundle) return source;
+        const response = await fetch(fileUrl(bundle.id),{signal,cache:'no-store'});
+        if (!response.ok) return source;
+        const {parts,part} = await zipParts(await response.blob());
+        if (!parts.has(file.name) || (await (await part(file.name)).text()) !== source) return source;
+        // An inert document has no browsing context. Only the sandboxed
+        // iframe below runs scripts. Source view/download keep original bytes.
+        const doc = document.implementation.createHTMLDocument('');
+        doc.documentElement.innerHTML = source;
+        if (doc.querySelector('base[href]')) return source;
+        const types = {js:'text/javascript',mjs:'text/javascript',css:'text/css',png:'image/png',
+          jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',svg:'image/svg+xml',mp3:'audio/mpeg',
+          mp4:'video/mp4',wav:'audio/wav',ogg:'audio/ogg',webm:'video/webm',mov:'video/quicktime',
+          m4a:'audio/mp4',flac:'audio/flac'};
+        const urls = new Map();
+        for (const el of doc.querySelectorAll('script[src],img[src],video[src],audio[src],source[src],link[rel~="stylesheet"][href]')) {
+          if (signal.aborted) return source;
+          const attr = el.localName==='link' ? 'href' : 'src';
+          const raw = el.getAttribute(attr).trim().split(/[?#]/)[0];
+          if (!raw || /[:\\]|^\//.test(raw)) continue;
+          const name = decodeURIComponent(raw).split('/').filter(p=>p!=='.' && p!=='').join('/');
+          const type = types[name.split('.').pop().toLowerCase()];
+          if (!parts.has(name) || typeof type !== 'string') continue;
+          if (!urls.has(name)) {
+            const blob = await (await part(name)).blob();
+            const url = await new Promise((resolve,reject)=>{
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result);
+              reader.onerror = () => reject(reader.error);
+              reader.readAsDataURL(blob.slice(0,blob.size,type));
+            });
+            urls.set(name,url);
+          }
+          el.setAttribute(attr,urls.get(name));
+        }
+        return urls.size ? '<!doctype html>'+doc.documentElement.outerHTML : source;
+      }
+
+      async function htmlPreview(file, source, body, signal) {
+        const runnable = await htmlDocument(file, source, signal).catch(()=>source);
+        if (signal.aborted) return;
         const {panels,buttons,select} = previewModes(body,['运行','源码']);
         const code = node('pre',source);
         panels[1].replaceWith(code);
@@ -6544,7 +6711,7 @@
           frame.setAttribute('sandbox','allow-scripts allow-forms allow-modals allow-downloads allow-pointer-lock allow-popups');
           frame.setAttribute('credentialless','');
           frame.referrerPolicy = 'no-referrer';
-          frame.srcdoc = source;
+          frame.srcdoc = runnable;
           panels[0].replaceChildren(frame);
           select(0);
         }
@@ -6569,7 +6736,7 @@
         bar.append(play);
         viewer.addEventListener('cancel',e => { if (active()) { e.preventDefault(); toggle(false); } },{signal});
         viewer.addEventListener('keydown',e => {
-          if (pane.hidden || e.target.localName === 'select' || e.ctrlKey || e.metaKey || e.altKey) return;
+          if (pane.hidden || e.target.closest('select,header') || e.ctrlKey || e.metaKey || e.altKey) return;
           if (!active() && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
           const step = {ArrowLeft:-1,ArrowUp:-1,PageUp:-1,ArrowRight:1,ArrowDown:1,PageDown:1,' ':1,Home:-Infinity,End:Infinity}[e.key];
           if (step) { e.preventDefault(); move(step); }
@@ -6593,13 +6760,16 @@
         return () => { if (active()) toggle(false); };
       }
 
-      async function officeViewer(file,ext,body,urlFor,signal) {
+      async function officeViewer(file,ext,body,urlFor,signal,active,chrome) {
         const slides = ext === 'pptx';
         const {panels,buttons,status,select} = previewModes(body,['原版式',ext === 'xlsx' ? '工作表与公式' : '内容']);
         const [original,content] = panels;
+        chrome.tools.prepend(...buttons);
+        for (const button of buttons) button.addEventListener('click',chrome.hideMenu);
+        status.parentElement.classList.add('wb-office-status');
         original.className = 'wb-original';
         original.toggleAttribute('data-slides',slides);
-        let contentChosen = false, ready = false, polling = false, page = 1, total, imageUrl, revision = 0, stopShow;
+        let contentChosen = false, ready = false, polling = false, page = active.page || 1, total, imageUrl, revision = 0, stopShow;
         const path = 'files/'+encodeURIComponent(file.id)+'/preview';
         const pageBox = node('div','','wb-page'), controls = node('div','','wb-pages');
         const previous = node('button','上一页'), next = node('button','下一页'), pages = node('select');
@@ -6609,13 +6779,13 @@
         original.append(pageBox,controls);
         function fallback(message) {
           ready = false;
-          status.textContent = message + ' · 点原版式重试';
+          status.textContent = message + ' · 在预览选项中点原版式重试';
           select(1);
           loadContent();
         }
         async function show(n) {
           const ticket = ++revision;
-          page = Math.min(total,Math.max(1,n));
+          page = active.page = Math.min(total,Math.max(1,n));
           pages.selectedIndex = page-1;
           previous.disabled = page === 1;
           next.disabled = page === total;
@@ -6645,14 +6815,6 @@
         next.onclick = () => show(page+1);
         pages.onchange = () => show(pages.selectedIndex+1);
         if (slides) stopShow = slideshow(original,controls,step=>show(page+step),()=>{},signal);
-        else {
-          const zoom = node('button','放大');
-          zoom.onclick = () => {
-            const large = pageBox.toggleAttribute('data-large');
-            zoom.textContent = large ? '适应宽度' : '放大';
-          };
-          controls.append(zoom);
-        }
         let timer;
         async function poll() {
           if (polling || signal.aborted) return;
@@ -6662,11 +6824,13 @@
             const result = await request(path,{...jsonRequest('POST',{}),signal});
             if (signal.aborted) return;
             if (result.status === 'queued' || result.status === 'running') {
-              status.textContent = result.status === 'queued' ? '原版式排队中，可先看内容' : '正在生成原版式，可先看内容';
+              status.textContent = (result.status === 'queued' ? '原版式排队中' : '正在生成原版式') +
+                (contentChosen ? '' : '，可在预览选项中先看内容');
               timer = setTimeout(poll,1500);
             } else if (result.status === 'completed' && Number.isInteger(result.pages) && result.pages > 0) {
               ready = true;
               total = result.pages;
+              controls.hidden = !slides && total === 1;
               pages.replaceChildren();
               for (let i=1;i<=total;i++) pages.append(node('option',i+' / '+total));
               status.textContent = contentChosen ? '原版式已就绪' : '';
@@ -6679,10 +6843,10 @@
           clearTimeout(timer);
           if (imageUrl) URL.revokeObjectURL(imageUrl);
         },{once:true});
-        function chooseContent() { contentChosen = true; select(1); loadContent(); }
+        function chooseContent() { active.content = contentChosen = true; select(1); loadContent(); }
         buttons[1].onclick = chooseContent;
         buttons[0].onclick = () => {
-          contentChosen = false;
+          active.content = contentChosen = false;
           if (ready) { select(0); status.textContent=''; if (!imageUrl) show(page); }
           else { clearTimeout(timer); poll(); }
         };
@@ -6690,7 +6854,7 @@
         let reading = false;
         buttons[0].hidden = !file.id || !!file.waiting;
         if (!buttons[0].hidden) poll();
-        else chooseContent();
+        if (active.content || buttons[0].hidden) chooseContent();
         async function loadContent() {
           if (reading || signal.aborted) return;
           reading = true;
@@ -6729,10 +6893,186 @@
         try { localStorage.setItem('wb-auto-preview-'+state.userId,state.autoPreview?'on':'off'); } catch {}
         notice(state.autoPreview ? '新成品将自动打开预览。' : '已关闭成品自动预览。');
       }
-      let preview;
+      // Only the active tab owns a renderer. Switching tabs releases the PDF
+      // worker, media, temporary URLs and Office polling, retaining view state.
+      let preview, currentPreview, previewTabs = [];
+      function previewHeader(active, getFiles, signal) {
+        const {file,owner,chat} = active;
+        const header = node('header'), strip = node('div','','wb-tabstrip');
+        const divider = node('div','','wb-divider');
+        divider.setAttribute('role','separator');
+        divider.setAttribute('aria-orientation','vertical');
+        divider.setAttribute('aria-label','调整聊天和预览宽度');
+        divider.tabIndex = 0;
+        const main = viewer.parentElement;
+        function split(width) {
+          const max = main.clientWidth * .55;
+          main.style.setProperty('--wb-chat-width',Math.round(Math.min(max,Math.max(350,width)))+'px');
+          divider.setAttribute('aria-valuenow',Math.round(view.clientWidth / main.clientWidth * 100));
+          resizeInput();
+        }
+        divider.onpointerdown = e => {
+          if (e.button !== 0) return;
+          divider.setPointerCapture(e.pointerId);
+          divider.toggleAttribute('data-sizing',true);
+          e.preventDefault();
+        };
+        divider.onpointermove = e => {
+          if (divider.hasPointerCapture(e.pointerId)) split(e.clientX - main.getBoundingClientRect().left);
+        };
+        divider.onlostpointercapture = () => divider.removeAttribute('data-sizing');
+        divider.ondblclick = () => { main.style.removeProperty('--wb-chat-width'); resizeInput(); };
+        divider.onkeydown = e => {
+          if (e.key === 'Enter') divider.ondblclick();
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            e.preventDefault();
+            split(view.clientWidth + (e.key === 'ArrowLeft' ? -24 : 24));
+          }
+        };
+
+        strip.setAttribute('role','tablist');
+        strip.setAttribute('aria-label','文件预览');
+        const activate = tab => previewFile(tab.file,tab.libraryFiles);
+        function paintTabs() {
+          strip.replaceChildren();
+          previewTabs.forEach((tab,i) => {
+            const row = node('div','','wb-tab'), button = node('button');
+            button.title = tab.file.name;
+            button.setAttribute('role','tab');
+            button.setAttribute('aria-selected',String(tab === active));
+            button.tabIndex = tab === active ? 0 : -1;
+            button.append(fileType(tab.file,true),node('strong',tab.file.name));
+            button.onclick = () => { if (tab !== active) activate(tab); };
+            function remove() {
+              previewTabs.splice(i,1);
+              if (tab !== active) return paintTabs();
+              if (!previewTabs.length) return viewer.close();
+              activate(previewTabs[i] || previewTabs[i-1]);
+            }
+            button.onkeydown = e => {
+              const index = {ArrowRight:i+1,ArrowLeft:i-1,Home:0,End:previewTabs.length-1}[e.key];
+              if (index == null && e.key !== 'Delete') return;
+              e.preventDefault();
+              e.stopPropagation();
+              if (e.key === 'Delete') remove();
+              else activate(previewTabs[(index+previewTabs.length)%previewTabs.length]);
+              viewer.querySelector('[aria-selected=true]')?.focus({preventScroll:true});
+            };
+            row.append(button,iconButton('关闭标签页 '+tab.file.name,'remove',remove));
+            strip.append(row);
+          });
+          const selected = strip.querySelector('[aria-selected=true]')?.parentElement;
+          if (selected) strip.scrollLeft = selected.offsetLeft + selected.offsetWidth - strip.clientWidth;
+        }
+        const picker = node('div','','wb-viewmenu'), tools = node('div','','wb-viewmenu');
+        picker.setAttribute('data-picker','');
+        picker.hidden = tools.hidden = true;
+        const add = iconButton('打开文件','plus',() => {
+          picker.replaceChildren();
+          for (const other of [...getFiles()].reverse()) {
+            const item = node('button');
+            item.append(fileType(other),node('span',other.name));
+            if (other.updated_ms) item.title = formatDate(other.updated_ms);
+            item.onclick = () => { toggleMenu(); previewFile(other,active.libraryFiles); };
+            picker.append(item);
+          }
+          toggleMenu(picker);
+          const rect = add.getBoundingClientRect();
+          picker.style.right = Math.max(6,viewer.getBoundingClientRect().right-rect.right-picker.offsetWidth+32)+'px';
+        });
+        const settings = iconButton('预览选项','adjust',() => toggleMenu(tools));
+        function toggleMenu(menu) {
+          for (const [panel,trigger] of [[picker,add],[tools,settings]]) {
+            panel.hidden = panel !== menu || !panel.hidden;
+            trigger.setAttribute('aria-expanded',String(!panel.hidden));
+          }
+        }
+        toggleMenu();
+        document.addEventListener('pointerdown',e=>{
+          if (!e.target.closest('.wb-viewmenu') && !add.contains(e.target) && !settings.contains(e.target)) toggleMenu();
+        },{signal});
+        document.addEventListener('keydown',e=>{
+          if (e.key !== 'Escape' || e.defaultPrevented) return;
+          if (!picker.hidden || !tools.hidden) {
+            e.preventDefault();
+            (picker.hidden ? settings : add).focus();
+            toggleMenu();
+          } else if (!document.querySelector('dialog:modal') && !e.target.closest('input,textarea,select')) viewer.close();
+        },{signal});
+        const toggle = iconButton('全屏查看','grow',() => {
+          viewer.toggleAttribute('data-full');
+          arrangePreview();
+          updateToggle();
+        });
+        function updateToggle() {
+          toggle.hidden = narrowPreview.matches || library.open;
+          const full = viewer.hasAttribute('data-full');
+          toggle.setAttribute('aria-label',toggle.title = full ? '并排查看' : '全屏查看');
+          toggle.replaceChildren(iconButton(toggle.title,full ? 'split' : 'grow').firstChild);
+        }
+        updateToggle();
+        narrowPreview.addEventListener('change',updateToggle,{signal});
+        const close = iconButton('关闭','panel',() => viewer.close());
+        header.append(strip,add,toggle,close);
+
+        const bar = node('div','','wb-viewbar'), path = node('div','','wb-path wb-pill');
+        const source = getFiles().find(item => item.id === file.id);
+        const project = !active.libraryFiles && owner.projects.find(p=>p.id===owner.detail?.thread.project_id);
+        const origin = !file.id ? '草稿' : file.waiting ? '待发送' : source?.role === 'user' ? '上传' : '成品';
+        const parts = [project?.name,origin].filter(Boolean);
+        path.title = [...parts,file.name].join(' / ');
+        path.append(node('span',parts.join(' / ')+' /'),node('strong',file.name));
+        const actions = node('div','','wb-pill');
+        if (file.id) {
+          const download = iconButton('下载原件','download');
+          download.href = fileUrl(file.id);
+          download.download = file.name;
+          actions.append(download);
+        }
+        actions.append(settings);
+        const folder = iconButton('文件与版本','folder',() => {
+          viewer.close();
+          if (!library.open && chat) openLibrary('thread',chat,owner.detail.thread.title);
+        });
+        const crop = node('div','','wb-pill');
+        const zoom = node('label','','wb-pill wb-zoom'), value = node('span'), select = node('select');
+        select.setAttribute('aria-label','预览缩放');
+        for (const n of [50,75,90,100,110,125,150,175,200,250,300,400]) select.append(new Option(n+'%',n));
+        zoom.append(value,iconButton('缩放','chevron').firstChild,select);
+        function setZoom(scale) {
+          active.zoom = scale;
+          value.textContent = Math.round(scale*100)+'%';
+          select.value = String(Math.round(scale*100));
+          viewer.style.setProperty('--zoom',scale);
+        }
+        select.onchange = () => {
+          if (zoom.fit) return zoom.fit(+select.value/100);
+          const sheet = viewer.querySelector('.wb-page');
+          const center = sheet && (sheet.scrollTop + sheet.clientHeight/2) / sheet.scrollHeight;
+          setZoom(+select.value/100);
+          if (sheet) {
+            sheet.scrollTop = center * sheet.scrollHeight - sheet.clientHeight/2;
+            sheet.scrollLeft = (sheet.scrollWidth-sheet.clientWidth)/2;
+          }
+        };
+        setZoom(active.zoom);
+        function pill(button) {
+          const group = node('div','','wb-pill');
+          group.append(button);
+          return group;
+        }
+        bar.append(path,crop,zoom,actions);
+        if (library.open || (chat && owner.detail)) bar.append(pill(folder));
+        const body = node('section');
+        body.setAttribute('role','tabpanel');
+        body.setAttribute('aria-label',file.name);
+        viewer.replaceChildren(divider,header,bar,picker,tools,body);
+        return {body,tools,close,paintTabs,zoom,setZoom,crop,settings,hideMenu:()=>toggleMenu()};
+      }
       function closePreview() {
         preview?.abort();
-        preview = null;
+        previewTabs = [];
+        currentPreview = preview = null;
         viewer.replaceChildren();
         viewer.removeAttribute('aria-label');
         viewer.removeAttribute('data-full');
@@ -6747,23 +7087,20 @@
         resizeInput();
       }
       narrowPreview.addEventListener('change', () => { if (viewer.open) arrangePreview(); });
-      function previewPictures(file, pictures, body, open, src, signal) {
+      function previewPictures(file, pictures, body, open, src, signal, active, chrome) {
         const wrap = node('div','','wb-picture'), image = node('img'), controls = node('div','','wb-picture-steps');
         const index = pictures.findIndex(p => file.id ? p.id === file.id : p === file);
-        const reset = node('button'), plus = node('button','＋'), minus = node('button','−');
-        let zoom = 1;
+        let zoom = active.zoom;
         function fit(scale) {
           if (!image.naturalWidth || !wrap.clientWidth || !wrap.clientHeight) return;
           const w = wrap.clientWidth, h = wrap.clientHeight;
           const cx = (wrap.scrollLeft + w/2) / wrap.scrollWidth, cy = (wrap.scrollTop + h/2) / wrap.scrollHeight;
-          zoom = Math.min(8,Math.max(1,scale));
+          zoom = Math.min(8,Math.max(.5,scale));
           const ratio = Math.min(w/image.naturalWidth,h/image.naturalHeight,1) * zoom;
           image.style.width = image.naturalWidth * ratio + 'px';
           image.style.height = image.naturalHeight * ratio + 'px';
           image.style.cursor = zoom === 1 ? 'zoom-in' : 'zoom-out';
-          reset.textContent = Math.round(zoom * 100) + '%';
-          minus.disabled = zoom === 1;
-          plus.disabled = zoom === 8;
+          chrome.setZoom(zoom);
           wrap.scrollTo(wrap.scrollWidth*cx - w/2,wrap.scrollHeight*cy - h/2);
         }
         const step = delta => { if (pictures[index+delta]) open(pictures[index+delta]); };
@@ -6775,58 +7112,54 @@
           next.onclick = () => step(1);
           controls.append(prev,node('span',(index+1)+' / '+pictures.length),next);
           let start;
-          wrap.ontouchstart = e => { start = e.touches.length === 1 ? e.touches[0] : null; };
+          wrap.ontouchstart = e => { start = e.touches.length === 1 && !viewer.hasAttribute('data-crop') ? e.touches[0] : null; };
           wrap.ontouchend = e => {
             if (zoom !== 1 || !start) return;
             const end = e.changedTouches[0], dx = end.clientX-start.clientX;
             if (Math.abs(dx) > Math.max(50,2*Math.abs(end.clientY-start.clientY))) step(dx > 0 ? -1 : 1);
           };
         }
-        reset.title = '适应窗口';
-        plus.title = '放大';
-        minus.title = '缩小';
-        reset.onclick = () => fit(1);
-        minus.onclick = () => fit(zoom/1.5);
-        plus.onclick = () => fit(zoom*1.5);
+        chrome.zoom.fit = fit;
         viewer.addEventListener('keydown', e => {
           if (e.target.localName === 'select' || e.ctrlKey || e.altKey || e.metaKey) return;
           if (e.key === 'ArrowLeft') step(-1);
           if (e.key === 'ArrowRight') step(1);
-          if (e.key === '+' || e.key === '=') plus.click();
-          if (e.key === '-') minus.click();
-          if (e.key === '0') reset.click();
+          if (e.key === '+' || e.key === '=') fit(zoom*1.5);
+          if (e.key === '-') fit(zoom/1.5);
+          if (e.key === '0') fit(1);
         },{signal});
         image.alt = file.name;
-        image.onclick = () => fit(zoom === 1 ? 2 : 1);
-        image.onload = () => fit(1);
+        image.onclick = e => { if (!e.defaultPrevented && !viewer.hasAttribute('data-crop')) fit(zoom === 1 ? 2 : 1); };
+        image.onload = () => fit(zoom);
         image.onerror = () => wrap.replaceChildren(node('p','无法读取图片，请下载原件查看。'));
         wrap.append(image);
-        controls.append(minus,reset,plus);
-        body.replaceChildren(wrap,controls);
+        body.replaceChildren(wrap);
+        if (controls.childNodes.length) body.append(controls);
         const observer = new ResizeObserver(() => fit(zoom));
         observer.observe(wrap);
         signal.addEventListener('abort', () => observer.disconnect(), { once:true });
         image.src = src;
       }
 
-      function fileReferences(file,body,versions,signal) {
-        const bar = node('div','','wb-reference'), quote = node('button','引用所选'), crop = node('button','框选引用');
+      function fileReferences(file,body,versions,signal,cropBox) {
+        const crop = iconButton('框选引用','select',()=>picking(!viewer.hasAttribute('data-crop')));
+        cropBox.append(crop);
+        const bar = node('div','','wb-reference'), quote = node('button','引用所选');
         const mark = node('div','','wb-crop');
-        bar.append(quote,crop);
+        bar.append(quote);
         viewer.append(bar,mark);
-        quote.hidden = crop.hidden = bar.hidden = mark.hidden = true;
+        cropBox.hidden = bar.hidden = mark.hidden = true;
         let selection, drag;
         function update() {
-          const image = body.querySelector('.wb-picture img,.wb-original:not([hidden]) .wb-page img');
-          crop.hidden = !image;
+          const image = body.querySelector('.wb-picture img,.wb-original:not([hidden]) .wb-page img,.wb-pdf canvas');
+          cropBox.hidden = !image;
           if (image) image.draggable = false;
-          quote.hidden = !selection;
-          bar.hidden = quote.hidden && crop.hidden;
+          bar.hidden = !selection;
         }
-        function location(cell = '') {
+        function location(cell = '',pageNumber) {
           const tab = body.querySelector('.wb-content:not([hidden]) select,.wb-original:not([hidden]) select');
           const version = !versions.hidden && versions.selectedOptions[0]?.textContent;
-          const page = tab && (tab.classList.contains('wb-page-number') ? '第 '+(tab.selectedIndex+1)+' 页' : tab.selectedOptions[0]?.textContent);
+          const page = pageNumber ? '第 '+pageNumber+' 页' : tab && (tab.classList.contains('wb-page-number') ? '第 '+(tab.selectedIndex+1)+' 页' : tab.selectedOptions[0]?.textContent);
           return [file.name,version,page,cell].filter(Boolean).join(' · ');
         }
         function reference(text,attachment) {
@@ -6849,7 +7182,8 @@
           if (range && body.contains(range.commonAncestorContainer) && selected.toString().trim()) {
             const cell = n => (n.parentElement?.closest('td') || n.closest?.('td'))?.title;
             const from = cell(range.startContainer), to = cell(range.endContainer);
-            selection = location(from && to && from !== to ? from+':'+to : from) + '\n' + selected.toString();
+            const sheet = range.startContainer.parentElement?.closest('.wb-pdf-sheet');
+            selection = location(from && to && from !== to ? from+':'+to : from,sheet?.dataset.page) + '\n' + selected.toString();
           }
           update();
         },{signal});
@@ -6860,24 +7194,29 @@
           mark.hidden = true;
           viewer.toggleAttribute('data-crop',enabled);
           crop.setAttribute('aria-pressed',String(enabled));
-          crop.textContent = enabled ? '拖动选区加入草稿 · 取消' : '框选引用';
+          crop.setAttribute('aria-label',crop.title = enabled ? '拖动选区加入草稿 · 取消' : '框选引用');
         }
-        crop.onclick = () => picking(!viewer.hasAttribute('data-crop'));
         body.onpointerdown = e => {
           const img = e.target;
-          if (!viewer.hasAttribute('data-crop') || !img.matches('.wb-page img,.wb-picture img') || !img.naturalWidth) return;
+          if (!viewer.hasAttribute('data-crop') || !img.matches('.wb-page img,.wb-picture img,.wb-pdf canvas')) return;
+          const width = img.naturalWidth ?? img.width, height = img.naturalHeight ?? img.height;
+          if (!width || !height) return;
+          img.addEventListener('click',click=>click.preventDefault(),{once:true,capture:true});
           e.preventDefault();
           img.setPointerCapture(e.pointerId);
-          const box = img.getBoundingClientRect();
-          const scale = Math.min(box.width/img.naturalWidth,box.height/img.naturalHeight);
-          const x = box.x + (box.width-img.naturalWidth*scale)/2, y = box.y + (box.height-img.naturalHeight*scale)/2;
-          const point = e => [Math.max(0,Math.min(img.naturalWidth,(e.clientX-x)/scale)),
-            Math.max(0,Math.min(img.naturalHeight,(e.clientY-y)/scale))];
+          const box = img.getBoundingClientRect(), bounds = viewer.getBoundingClientRect();
+          const scale = Math.min(box.width/width,box.height/height);
+          const x = box.x + (box.width-width*scale)/2, y = box.y + (box.height-height*scale)/2;
+          const point = e => [Math.max(0,Math.min(width,(e.clientX-x)/scale)),
+            Math.max(0,Math.min(height,(e.clientY-y)/scale))];
           const [a,b] = point(e);
           drag = event => {
             const [c,d] = point(event), left = Math.min(a,c), top = Math.min(b,d), w = Math.abs(a-c), h = Math.abs(b-d);
             mark.hidden = false;
-            Object.assign(mark.style,{left:x+left*scale+'px',top:y+top*scale+'px',width:w*scale+'px',height:h*scale+'px'});
+            Object.assign(mark.style,{
+              left:x+left*scale-bounds.x-viewer.clientLeft+'px', top:y+top*scale-bounds.y-viewer.clientTop+'px',
+              width:w*scale+'px', height:h*scale+'px'
+            });
             if (event.type !== 'pointerup') return;
             picking(false);
             if (!w || !h) return;
@@ -6885,7 +7224,7 @@
             canvas.width = Math.ceil(w);
             canvas.height = Math.ceil(h);
             canvas.getContext('2d').drawImage(img,left,top,w,h,0,0,canvas.width,canvas.height);
-            const label = location('选区 '+[left,top,w,h].map(Math.round).join(', '));
+            const label = location('选区 '+[left,top,w,h].map(Math.round).join(', '), img.closest('.wb-pdf-sheet')?.dataset.page);
             canvas.toBlob(blob => { if (blob) reference(label,new File([blob],'选区.png',{type:'image/png'})); });
           };
         };
@@ -6895,98 +7234,181 @@
         observer.observe(body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden']});
         signal.addEventListener('abort',() => { observer.disconnect(); picking(false); },{once:true});
       }
-      // Keep the browser's native PDF reader for text search and continuous
-      // scrolling. Render just the requested page for region references.
-      function pdfRegions(body, tools, url, signal, native) {
-        const toggle = node('button','选取 PDF 区域');
-        tools.append(toggle);
-        const panel = node('div','','wb-original'), box = node('div','','wb-page');
-        const controls = node('div','','wb-pages'), prev = node('button','上一页'), next = node('button','下一页');
-        const pages = node('select','','wb-page-number');
+      // Keep continuous page geometry, but only allocate bitmaps around the
+      // viewport. Text remains selectable without the browser PDF plug-in.
+      async function pdfViewer(body,url,signal,active,chrome) {
+        const api = await import('/workbench-pdfjs-6.5.438.min.js');
+        if (signal.aborted) return;
+        api.GlobalWorkerOptions.workerSrc = '/workbench-pdfjs-6.5.438.worker.min.js';
+        const loading = api.getDocument({url,disableStream:true,disableAutoFetch:true,verbosity:0});
+        signal.addEventListener('abort',()=>loading.destroy().catch(()=>{}),{once:true});
+        const doc = await loading.promise;
+        if (signal.aborted) return;
+        const first = await doc.getPage(1);
+        if (signal.aborted) return;
+        const initial = first.getViewport({scale:1});
+        const sheets = [], rendered = new Map(), pages = node('select');
         pages.setAttribute('aria-label','PDF 页码');
-        controls.append(prev,pages,next);
-        panel.append(box,controls);
-        let loading, pdf, render, current = 0, revision = 0, imageUrl;
-        function cancel() {
-          revision++;
-          render?.cancel();
-          if (imageUrl) URL.revokeObjectURL(imageUrl);
-          imageUrl = null;
-          viewer.querySelector('.wb-reference [aria-pressed=true]')?.click();
-        }
-        signal.addEventListener('abort',()=>{ cancel(); loading?.destroy().catch(()=>{}); },{once:true});
-        async function show(n) {
-          cancel();
-          const ticket = revision;
-          box.replaceChildren(node('p','正在读取 PDF…'));
-          prev.disabled = next.disabled = pages.disabled = true;
-          try {
-            if (!pdf) {
-              const api = await import('/workbench-pdfjs-6.5.438.min.js');
-              if (ticket !== revision || signal.aborted) return;
-              api.GlobalWorkerOptions.workerSrc = '/workbench-pdfjs-6.5.438.worker.min.js';
-              loading ??= api.getDocument({url, disableStream:true, disableAutoFetch:true, verbosity:0});
-              const doc = await loading.promise;
-              if (ticket !== revision) return;
-              pdf = doc;
-              for (let i=1;i<=pdf.numPages;i++) pages.append(new Option('第 '+i+' 页',i));
+        const scaleText = new ResizeObserver(entries=>{
+          for (const {target,contentRect} of entries) {
+            const item = rendered.get(target);
+            if (!item?.viewport) continue;
+            const {width,rotation} = item.viewport;
+            target.style.setProperty('--text-scale',contentRect.width/width);
+            if (rotation % 180) {
+              item.layer.style.setProperty('width',contentRect.height+'px','important');
+              item.layer.style.setProperty('height',contentRect.width+'px','important');
             }
-            current = Math.max(1,Math.min(n,pdf.numPages));
-            pages.value = String(current);
-            pages.disabled = false;
-            prev.disabled = current === 1;
-            next.disabled = current === pdf.numPages;
-            const page = await pdf.getPage(current);
-            if (ticket !== revision) return;
-            const original = page.getViewport({scale:1});
-            const viewport = page.getViewport({scale:2400/Math.max(original.width,original.height)});
-            const canvas = node('canvas');
-            canvas.width = Math.ceil(viewport.width);
-            canvas.height = Math.ceil(viewport.height);
-            render = page.render({canvasContext:canvas.getContext('2d'), viewport});
-            await render.promise;
-            const blob = await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
-            if (ticket !== revision) return;
-            const img = node('img');
-            img.alt = 'PDF 第 '+current+' 页';
-            img.src = imageUrl = URL.createObjectURL(blob);
-            await img.decode();
-            if (ticket !== revision) return;
-            box.replaceChildren(img);
-            box.scrollTop = 0;
-            page.cleanup();
+          }
+        });
+        function release(sheet) {
+          const item = rendered.get(sheet);
+          if (!item) return;
+          rendered.delete(sheet);
+          scaleText.unobserve(sheet);
+          item.render?.cancel();
+          item.text?.cancel();
+          item.page?.cleanup();
+          sheet.replaceChildren();
+        }
+        async function draw(sheet) {
+          if (signal.aborted || rendered.has(sheet)) return;
+          const n = Number(sheet.dataset.page), item = {};
+          rendered.set(sheet,item);
+          const current = () => rendered.get(sheet) === item && !signal.aborted;
+          try {
+            const page = await doc.getPage(n);
+            if (!current()) return;
+            item.page = page;
+            const viewport = item.viewport = page.getViewport({scale:1});
+            sheet.style.aspectRatio = viewport.width+'/'+viewport.height;
+            const raster = page.getViewport({scale:2400/Math.max(viewport.width,viewport.height)});
+            const canvas = node('canvas'), layer = item.layer = node('div','','wb-pdf-text');
+            canvas.width = Math.ceil(raster.width);
+            canvas.height = Math.ceil(raster.height);
+            canvas.setAttribute('aria-label','PDF 第 '+n+' 页');
+            item.render = page.render({canvasContext:canvas.getContext('2d'),viewport:raster});
+            await item.render.promise;
+            if (!current()) return;
+            sheet.replaceChildren(canvas,layer);
+            scaleText.observe(sheet);
+            item.text = new api.TextLayer({textContentSource:page.streamTextContent(),container:layer,viewport});
+            await item.text.render();
           } catch {
-            if (ticket !== revision) return;
-            if (!pdf) { loading?.destroy().catch(()=>{}); loading = null; }
-            const retry = node('button','重试');
-            retry.onclick = () => show(n);
-            box.replaceChildren(node('p','无法渲染选区，请重试或单独打开 PDF。'),retry);
+            if (!current() || sheet.querySelector('canvas')) return;
+            const retry = node('button','重试'), error = node('p','第 '+n+' 页读取失败');
+            retry.onclick = () => { release(sheet); draw(sheet); };
+            error.append(retry);
+            sheet.replaceChildren(error);
           }
         }
-        prev.onclick = () => show(current-1);
-        next.onclick = () => show(current+1);
-        pages.onchange = () => show(Number(pages.value));
-        toggle.onclick = () => {
-          if (panel.isConnected) {
-            cancel();
-            body.replaceChildren(native);
-            toggle.textContent = '选取 PDF 区域';
-          } else {
-            body.replaceChildren(panel);
-            toggle.textContent = '返回 PDF 阅读';
-            show(current || 1);
-          }
+        const observer = new IntersectionObserver(entries=>{
+          for (const {target,isIntersecting} of entries) isIntersecting ? draw(target) : release(target);
+        },{root:body,rootMargin:'75% 0px'});
+        signal.addEventListener('abort',()=>{
+          observer.disconnect();
+          scaleText.disconnect();
+          for (const sheet of rendered.keys()) release(sheet);
+        },{once:true});
+        for (let n=1;n<=doc.numPages;n++) {
+          const sheet = node('div','','wb-pdf-sheet');
+          sheet.style.aspectRatio = initial.width+'/'+initial.height;
+          sheet.dataset.page = n;
+          sheets.push(sheet);
+          pages.append(new Option('第 '+n+' 页 / '+doc.numPages,n));
+          observer.observe(sheet);
+        }
+        body.className = 'wb-pdf';
+        body.tabIndex = 0;
+        body.replaceChildren(...sheets);
+        function jump(n,offset=0) {
+          n = Math.min(sheets.length,Math.max(1,n));
+          const sheet = sheets[n-1];
+          if (!sheet) return;
+          active.page = n;
+          active.offset = offset;
+          pages.value = String(n);
+          body.scrollTop = sheet.offsetTop - sheets[0].offsetTop + offset*sheet.offsetHeight;
+        }
+        active.jump = jump;
+        signal.addEventListener('abort',()=>{ delete active.jump; },{once:true});
+        jump(active.page || 1,active.offset);
+        body.scrollLeft = active.left || 0;
+        body.onscroll = () => {
+          const top = body.scrollTop+sheets[0].offsetTop;
+          let i = pages.selectedIndex;
+          while (i>0 && sheets[i].offsetTop>top+1) i--;
+          while (i+1<sheets.length && sheets[i+1].offsetTop<=top+1) i++;
+          pages.selectedIndex = i;
+          active.page = i+1;
+          active.offset = (top-sheets[i].offsetTop)/sheets[i].offsetHeight;
+          active.left = body.scrollLeft;
         };
-        if (navigator.pdfViewerEnabled === false) toggle.click();
+        pages.onchange = () => { jump(+pages.value); chrome.hideMenu(); };
+        const search = node('input'), result = node('small'), find = node('button','查找下一页');
+        result.setAttribute('role','status');
+        search.type = 'search';
+        search.setAttribute('aria-label',search.placeholder = '在 PDF 中查找');
+        const text = new Map();
+        let last = '';
+        find.onclick = async () => {
+          const term = search.value.trim().toLowerCase();
+          if (!term || find.disabled) return search.focus();
+          find.disabled = true;
+          result.textContent = '正在查找…';
+          const start = pages.selectedIndex + (term === last ? 1 : 0);
+          try {
+            for (let i=0;i<doc.numPages && !signal.aborted;i++) {
+              const n = (start+i)%doc.numPages+1;
+              if (!text.has(n)) {
+                const page = await doc.getPage(n);
+                const content = await page.getTextContent();
+                text.set(n,content.items.map(item=>item.str).join('').toLowerCase());
+                if (!rendered.has(sheets[n-1])) page.cleanup();
+              }
+              if (text.get(n).includes(term)) {
+                jump(n);
+                result.textContent = '找到匹配 · 第 '+n+' 页';
+                last = term;
+                return;
+              }
+            }
+            result.textContent = '未找到匹配文字';
+          } catch { result.textContent = '无法读取文字，请单独打开 PDF。'; }
+          finally { find.disabled = false; }
+        };
+        search.onkeydown = e => { if (e.key === 'Enter') find.click(); };
+        viewer.addEventListener('keydown',e=>{
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+            e.preventDefault();
+            if (chrome.tools.hidden) chrome.settings.click();
+            search.focus();
+            search.select();
+          }
+        },{signal});
+        chrome.tools.prepend(pages,search,find,result);
       }
-      async function previewFile(file, libraryFiles, automatic = false) {
+      async function previewFile(file, libraryFiles, automatic = false, pageNumber) {
+        const owner = state, chat = owner.id, pending = !file.id;
+        if (!viewer.open || previewTabs.some(t => t.owner !== owner || t.chat !== chat || t.libraryFiles !== libraryFiles)) previewTabs = [];
+        let active = previewTabs.find(t => pending ? t.file === file : t.file.id === file.id);
+        if (!active) {
+          active = {file,owner,chat,libraryFiles,zoom:1};
+          previewTabs.push(active);
+        }
+        if (pageNumber) {
+          active.page = pageNumber;
+          active.offset = 0;
+          active.jump?.(pageNumber);
+        }
+        if (active === currentPreview) return;
         preview?.abort();
+        currentPreview = active;
         preview = new AbortController();
         const {signal} = preview;
-        const owner = state, chat = owner.id, pending = !file.id;
         const ext = file.name.toLowerCase().split('.').pop();
-        const header = node('header'), title = node('strong',file.name), tools = node('div','','wb-preview-tools');
-        const body = node('section'), versions = node('select'), restore = node('button','恢复此版本');
+        const versions = node('select'), restore = node('button','恢复此版本');
+        versions.hidden = true;
         const size = node('small', ext.toUpperCase() + ' · ' + formatSize(file.size));
         const open = next => previewFile(next,libraryFiles);
         const picture = f => /\.(png|jpe?g|webp|svg)$/i.test(f.name);
@@ -7034,14 +7456,19 @@
           }
         }
         refreshVersions();
-        const watch = new MutationObserver(() => {
+        const chrome = previewHeader(active,()=>files,signal);
+        const {tools,body,close,paintTabs,zoom,crop} = chrome;
+        const watch = new MutationObserver(records => {
           if (!viewer.open || owner !== state || chat !== owner.id || view.hidden || owner.deletedFiles.has(file.id) ||
             pending && !draft().files.includes(file)) { viewer.close(); return; }
-          if (owner.detail && !pending && !libraryFiles) refreshVersions();
+          const available = previewTabs.filter(t=>t.file.id ? !owner.deletedFiles.has(t.file.id) : draft().files.includes(t.file));
+          if (available.length !== previewTabs.length) { previewTabs = available; paintTabs(); }
+          if (owner.detail && !pending && !libraryFiles && records.some(r=>r.target===transcript)) refreshVersions();
         });
         watch.observe(el('Title'),{childList:true});
         watch.observe(view,{attributes:true,attributeFilter:['hidden']});
-        watch.observe(pending ? el('Drafts') : transcript,{childList:true});
+        watch.observe(el('Drafts'),{childList:true});
+        watch.observe(transcript,{childList:true});
         signal.addEventListener('abort', () => watch.disconnect(), {once:true});
         owner.controller.signal.addEventListener('abort',closePreview,{signal,once:true});
         const urlFor = blob => {
@@ -7050,58 +7477,32 @@
           signal.addEventListener('abort', () => URL.revokeObjectURL(url), {once:true});
           return url;
         };
-        title.title = file.name;
-        header.append(title);
-        if (!pending) {
-          const link = iconButton('下载原件','download');
-          link.href = fileUrl(file.id);
-          link.download = file.name;
-          header.append(link);
-        }
+        tools.append(size);
         if (!pending && !file.waiting) {
           versions.setAttribute('aria-label','已加载的同名版本');
-          tools.append(versions,restore);
-          if (!libraryFiles) tools.append(iconButton('删除文件 ' + file.name,'delete',() => {
-            if (owner.detail) confirmDeletion(file);
-          }));
           const use = reuseButton(file);
           use.textContent = '用此版继续';
           use.title = '将当前查看的原件加入草稿，发送时固定此版本';
-          restore.title = '设为文件库当前版本，之后提交的任务会标明此选择';
-          tools.append(use);
+          tools.append(versions,restore,use);
+          if (!libraryFiles && owner.detail) {
+            const remove = node('button','删除文件');
+            remove.setAttribute('aria-label','删除文件 '+file.name);
+            remove.onclick = () => { chrome.hideMenu(); confirmDeletion(file); };
+            tools.append(remove);
+          }
         }
-        const toggle = iconButton('全屏查看','expand',() => {
-          viewer.toggleAttribute('data-full');
-          arrangePreview();
-          updateToggle();
-        });
-        function updateToggle() {
-          toggle.hidden = narrowPreview.matches || library.open;
-          const full = viewer.hasAttribute('data-full');
-          toggle.setAttribute('aria-label',toggle.title = full ? '并排查看' : '全屏查看');
-          toggle.replaceChildren(iconButton(toggle.title,full ? 'split' : 'expand').firstChild);
-        }
-        updateToggle();
-        narrowPreview.addEventListener('change',updateToggle,{signal});
-        const close = node('button','关闭');
-        close.onclick = () => viewer.close();
-        header.append(toggle,close);
-        tools.prepend(size);
-        viewer.replaceChildren(header,tools,body);
-        fileReferences(file,body,versions,signal);
+        zoom.hidden = /^(audio|video)\//.test(file.mime || file.type) || ['html','htm','pptx'].includes(ext);
+        fileReferences(file,body,versions,signal,crop);
         viewer.setAttribute('aria-label',file.name);
         body.append(node('p','正在打开…'));
         arrangePreview();
+        paintTabs();
         if (!automatic || viewer.matches(':modal')) close.focus({preventScroll:true});
-        document.addEventListener('keydown', e => {
-          if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog:modal') &&
-              !e.target.closest('input,textarea,select')) viewer.close();
-        },{signal});
         const fail = () => body.replaceChildren(node('p',pending ? '当前浏览器无法预览，请在本机打开原件。' : '当前浏览器无法预览，请下载原件查看。'));
         try {
-          if (['docx','xlsx','pptx'].includes(ext)) return await officeViewer(file,ext,body,urlFor,signal);
+          if (['docx','xlsx','pptx'].includes(ext)) return await officeViewer(file,ext,body,urlFor,signal,active,chrome);
           if (picture(file)) {
-            previewPictures(file,files.filter(picture),body,open,pending ? urlFor(file) : fileUrl(file.id)+'?preview=1',signal);
+            previewPictures(file,files.filter(picture),body,open,pending ? urlFor(file) : fileUrl(file.id)+'?preview=1',signal,active,chrome);
             return;
           }
           const mime = file.mime || file.type;
@@ -7130,18 +7531,14 @@
           if (ext === 'pdf') {
             if (pending && await blob.slice(0,5).text() !== '%PDF-') throw new Error();
             const url = pending ? urlFor(blob.slice(0,blob.size,'application/pdf')) : fileUrl(file.id)+'?preview=1';
-            const frame = node('iframe'), tab = node('a','单独打开 PDF');
-            frame.title = file.name;
-            frame.src = url + '#navpanes=0&zoom=page-width';
+            const tab = node('a','单独打开 PDF');
             tab.href = url;
             tab.target = '_blank';
             tab.rel = 'noopener noreferrer';
-            tools.insertBefore(tab,tools.lastChild);
-            if (navigator.pdfViewerEnabled === false) body.replaceChildren(node('p','当前浏览器不支持内嵌 PDF，可单独打开或下载查看。'));
-            else body.replaceChildren(frame);
-            pdfRegions(body,tools,url,signal,body.firstElementChild);
+            tools.prepend(tab);
+            await pdfViewer(body,url,signal,active,chrome);
           } else if (ext === 'zip') await officePreview(blob,ext,body,urlFor);
-          else if (ext === 'html' || ext === 'htm') htmlPreview(file,await blob.text(),body,signal);
+          else if (ext === 'html' || ext === 'htm') await htmlPreview(file,await blob.text(),body,signal);
           else {
             const text = await blob.slice(0,200000).text();
             body.replaceChildren(node('pre',text));
@@ -7160,7 +7557,12 @@
         info.type = 'button';
         info.setAttribute('aria-label', (image ? '预览图片 ' : '预览 ') + file.name);
         info.onclick = () => previewFile(file,libraryFiles);
-        if (image) {
+        const delivery = createdAt && !image && !libraryFiles;
+        if (delivery) {
+          card.classList.add('wb-delivery');
+          info.title = [file.name,formatDate(createdAt),formatSize(file.size)].join(' · ');
+          info.append(fileType(file),node('span',file.name,'wb-file-name'));
+        } else if (image) {
           card.classList.add('wb-image-tile');
           const src = pending && !file.sourceId ? URL.createObjectURL(file) : fileUrl(file.id) + '?preview=1';
           if (pending && !file.sourceId) urls.push(src);
@@ -7174,10 +7576,12 @@
           badge.dataset.ext = ext;
           info.append(badge);
         }
-        const label = node('span');
-        const metadata = createdAt ? formatDate(createdAt) + ' · ' + formatSize(file.size) : (file.sourceId ? '指定版本 · ' : '') + formatSize(file.size);
-        label.append(node('span', file.name, 'wb-file-name'), node('small', metadata));
-        info.append(label);
+        if (!delivery) {
+          const label = node('span');
+          const metadata = (createdAt ? formatDate(createdAt)+' · ' : file.sourceId ? '指定版本 · ' : '') + formatSize(file.size);
+          label.append(node('span', file.name, 'wb-file-name'), node('small', metadata));
+          info.append(label);
+        }
         card.append(info);
         if (pending) {
           const remove = iconButton('移除 ' + file.name, 'remove', () => {
@@ -7198,19 +7602,10 @@
           const link = iconButton('下载 ' + file.name, 'download');
           link.href = fileUrl(file.id);
           link.download = file.name;
-          if (createdAt && !image && !libraryFiles) {
-            card.classList.add('wb-delivery');
-            info.title = file.name + ' · ' + metadata;
-            const actions = railButton('', event => openMenu(event.currentTarget, [
-              ['下载原件', () => link.click()],
-              ['加入草稿', () => addFiles([referenceFile(file)])],
-              ['文件与版本', () => el('ThreadFiles').click()],
-              ['删除文件', () => confirmDeletion(file), 'danger']
-            ], 'file', metadata), 'wb-file-actions');
-            actions.setAttribute('aria-label', '文件操作 ' + file.name);
-            actions.setAttribute('aria-haspopup', 'dialog');
-            actions.title = '文件操作';
-            card.append(actions);
+          if (delivery) {
+            link.className = 'wb-save';
+            link.prepend('下载');
+            card.append(link);
             return card;
           }
           const remove = iconButton('删除文件 ' + file.name, 'delete', () => confirmDeletion(file));
@@ -7864,39 +8259,6 @@
         pre.append(header, node('code', text));
         return pre;
       }
-      function lessonBlock(type, lines, complete) {
-        const labels = { quiz: '课堂互动', timeline: '时间轴', compare: '对比', map: '知识图', bars: '数量比较' };
-        if (!Object.hasOwn(labels, type)) return null;
-        const rows = lines.map(v => v.trim()).filter(Boolean);
-        if (rows.length > 24) return null;
-        const box = node('section', '', 'wb-lesson wb-' + type);
-        box.setAttribute('aria-label', labels[type]);
-        if (type === 'quiz') {
-          const at = rows.findIndex(line => /^答案[：:]/.test(line));
-          if (complete && (at < 1 || !rows[at].slice(3).trim())) return null;
-          for (const row of rows.slice(0, at < 0 ? rows.length : at)) box.append(node('p', row));
-          if (complete) {
-            const details = node('details');
-            details.append(node('summary', '查看答案与解析'), node('p', rows.slice(at).join('\n').slice(3).trim()));
-            box.append(details);
-          }
-          return box;
-        }
-        const pairs = rows.map(row => row.split('|').map(v => v.trim()));
-        if (pairs.length < 2 || pairs.some(pair => pair.length !== 2 || !pair[0] || !pair[1])) return complete ? null : box;
-        let max;
-        if (type === 'bars') {
-          if (pairs.some(([,v]) => !/^\d{1,10}(?:\.\d{1,6})?$/.test(v))) return complete ? null : box;
-          max = Math.max(...pairs.map(([,v]) => Number(v))) || 1;
-        }
-        for (const [label,value] of pairs) {
-          const row = node('div'), detail = node('span', value);
-          if (type === 'bars') detail.style.setProperty('--amount', (Number(value) / max * 100) + '%');
-          row.append(node('strong', label), detail);
-          box.append(row);
-        }
-        return box;
-      }
       function formatContent(text, files, used = new Set(), { linked = new Set(), committed, sources } = {}) {
         const body = node('div', '', 'wb-prose');
         // A pipe inside code, math or an escape is not a table separator.
@@ -7905,7 +8267,7 @@
           atom, /::?codex-file-citation\{path="in\/\d{6,}\.[a-z0-9]+" purpose="source"\}/, /<br\s*\/?>/,
           /\*\*\*[^*\n]+\*\*\*|\*\*(?=\S).+?(?<!\s)\*\*|(?<![a-z0-9_])__(?=\S).+?(?<!\s)__(?![a-z0-9_])/,
           /~~(?=\S).+?(?<!\s)~~|\*(?![\s*])[^*\n]+?(?<!\s)\*|(?<![a-z0-9_])_(?![\s_])[^_\n]+?(?<!\s)_(?![a-z0-9_])/,
-          /!?\[[^\]\n]{1,300}\]\([^/\\():\n]{1,255}\.[a-z0-9]{1,10}\)/,
+          /!?\[[^\]\n]{0,300}\]\([^/\\():\n]{1,255}\.[a-z0-9]{1,10}(?:#page=[1-9]\d*)?\)/,
           /\[[^\]\n]{1,300}\]\(https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))+\)|https?:\/\/[^\s<>()，。；！？、]+/
         ].map(pattern => pattern.source).join('|') + ')', 'gi');
         function inline(element, line) {
@@ -7936,8 +8298,10 @@
               if (markdown && !/^https?:\/\//i.test(target)) {
                 // Names identify private attachments on this message only.
                 // Never resolve a model path or ID as a browser URL.
-                const label = part.slice(picture ? 2 : 1, end);
-                const file = attachment(target, picture);
+                const page = target.match(/\.pdf#page=([1-9]\d*)$/i);
+                const name = page ? target.slice(0,target.lastIndexOf('#')) : target;
+                const label = part.slice(picture ? 2 : 1, end) || name;
+                const file = attachment(name, picture);
                 if (!file) {
                   const unavailable = node('span', label);
                   if (files) {
@@ -7946,20 +8310,17 @@
                   }
                   return element.append(unavailable);
                 }
-                const anchor = node('a', label);
-                anchor.href = fileUrl(file.id);
-                anchor.download = file.name;
-                anchor.title = '下载 ' + file.name;
-                if (!linked.has(file.id) && !file.mime.startsWith('image/')) {
-                  linked.add(file.id);
-                  const chip = node('span','','wb-file-chip'), inspect = node('button');
-                  inspect.type = 'button';
-                  inspect.ariaLabel = inspect.title = '预览 ' + file.name;
-                  inspect.onclick = () => previewFile(file);
-                  chip.append(anchor,inspect);
-                  return element.append(chip);
+                if (picture) {
+                  used.add(file.id);
+                  element.append(outputImage(file, label));
+                  return;
                 }
-                element.append(anchor);
+                linked.add(file.id);
+                const mention = node('button',label,'wb-file-mention');
+                mention.type = 'button';
+                mention.title = '预览 ' + file.name;
+                mention.onclick = () => previewFile(file,undefined,false,page && Number(page[1]));
+                element.append(mention);
                 return;
               }
               try {
@@ -8023,7 +8384,16 @@
               (lists.at(-1)?.list.lastChild || body).append(list);
               lists.push({ indent, list });
             }
-            lists.at(-1).list.append(inline(node('li'), item[2]));
+            const li = node('li'), task = item[2].match(/^\[([ xX])\]\s+/);
+            if (task) {
+              const box = node('input');
+              box.type = 'checkbox';
+              box.disabled = true;
+              box.checked = task[1] !== ' ';
+              li.className = 'wb-task';
+              li.append(box);
+            }
+            lists.at(-1).list.append(inline(li, item[2].slice(task?.[0].length || 0)));
             block = null;
             continue;
           }
@@ -8034,8 +8404,7 @@
             const code = [];
             const close = new RegExp('^\\s*' + fence[1][0] + '{' + fence[1].length + ',}\\s*$');
             while (++i < lines.length && !close.test(lines[i])) code.push(lines[i]);
-            const special = lessonBlock(fence[2], code, i < lines.length);
-            parent.append(special || codeBlock(fence[2], code.join('\n')));
+            parent.append(codeBlock(fence[2], code.join('\n')));
             block = null;
             continue;
           }
@@ -8064,17 +8433,29 @@
             block = null;
             continue;
           }
-          const picture = line.match(/^\s*!\[([^\]\n]{1,300})\]\(([^/\\():\n]{1,251}\.(?:png|jpe?g|webp|svg))\)\s*$/i);
+          // A stand-alone filename is already shown by its delivery row.
+          // Keep captions, descriptive links and references inside prose.
+          const bare = line.trim().match(/^(\*\*|)\[([^\]\n]+)\]\(\2\)\1$/);
+          const receipt = bare && parent === body && attachment(bare[2],false);
+          if (receipt) {
+            linked.add(receipt.id);
+            const label = node('span',receipt.name,'wb-file-label');
+            label.hidden = true;
+            body.append(label);
+            block = null;
+            continue;
+          }
+          const picture = line.match(/^\s*!\[([^\]\n]{0,300})\]\(([^/\\():\n]{1,251}\.(?:png|jpe?g|webp|svg))\)\s*$/i);
           if (picture) {
             // Resolve by name only within this verified assistant message.
             // A streamed placeholder cannot contact storage before delivery.
             const image = attachment(picture[2], true);
             const illustration = node('figure', '', 'wb-illustration');
-            if (image && !used.has(image.id) && used.size < 24) {
+            if (image) {
               used.add(image.id);
               illustration.append(outputImage(image));
             }
-            illustration.append(node('figcaption', picture[1] + (files && !image ? '（图片不可用）' : '')));
+            if (picture[1] || (files && !image)) illustration.append(node('figcaption', picture[1] + (files && !image ? '（图片不可用）' : '')));
             parent.append(illustration);
             block = null;
             continue;
@@ -8096,6 +8477,18 @@
             head.append(row(cells(line), 'th'));
             i++;
             for (let values; (values = cells(lines[i+1])); i++) rows.append(row(values, 'td'));
+            if (committed && parent === body && rows.childNodes.length &&
+                (i === lines.length-1 || (i === lines.length-2 && !lines[i+1]))) {
+              committed.table = suffix => {
+                const next = node('tbody');
+                for (const part of suffix.replace(/\n$/, '').split('\n')) {
+                  const values = cells(part);
+                  if (!values) return;
+                  next.append(row(values, 'td'));
+                }
+                return next;
+              };
+            }
             table.append(head, rows);
             wrap.append(table);
             parent.append(wrap);
@@ -8103,7 +8496,7 @@
             continue;
           }
           const match = line.match(/^\s*(#{1,6}(?=\s)|>)\s*(.*)$/);
-          const tag = !match ? 'p' : match[1] === '>' ? 'blockquote' : match[1].length < 3 ? 'h3' : 'h4';
+          const tag = !match ? 'p' : match[1] === '>' ? 'blockquote' : 'h' + match[1].length;
           if (parent !== body && !match) {
             parent.append('\n');
             inline(parent, line.trimStart());
@@ -8133,7 +8526,8 @@
           // Preserve semantic markup for rich editors, but keep controls
           // and authenticated preview/download URLs out of pasted HTML.
           for (const el of copy.querySelectorAll('.wb-codebar,.wb-output')) el.remove();
-          for (const link of copy.querySelectorAll('a[download]')) link.replaceWith(link.textContent);
+          for (const link of copy.querySelectorAll('a[download],.wb-file-mention')) link.replaceWith(link.textContent);
+          for (const label of copy.querySelectorAll('.wb-file-label')) label.replaceWith(node('p',label.textContent));
           for (const table of copy.querySelectorAll('table')) table.style.borderCollapse = 'collapse';
           for (const cell of copy.querySelectorAll('th,td')) {
             cell.style.cssText = 'padding:5px 9px;border:1px solid #bbb;text-align:' + (cell.align || 'left');
@@ -8333,13 +8727,13 @@
         return bar;
       }
 
-      function outputImage(file) {
-        const figure = node('figure', '', 'wb-output');
+      function outputImage(file, inlineLabel) {
+        const figure = node(inlineLabel ? 'span' : 'figure', '', 'wb-output');
         const open = node('button'), img = node('img');
         open.type = 'button';
         open.setAttribute('aria-label', '预览图片 ' + file.name);
         img.src = fileUrl(file.id) + '?preview=1';
-        img.alt = file.name;
+        img.alt = inlineLabel || file.name;
         img.loading = 'lazy';
         open.append(img);
         open.addEventListener('click', () => previewFile(file));
@@ -9026,8 +9420,13 @@
         const replaceLast = finished && previous && messages.length === previous.messages.length + 1 &&
           messages.at(-1).role === 'assistant' && transcript.lastChild === liveReply.entry &&
           previous.messages.every((old, i) => old.id === messages[i].id && old.feedback === messages[i].feedback &&
+            (!old.sources && !messages[i].sources || JSON.stringify(old.sources) === JSON.stringify(messages[i].sources)) &&
             old.files.length === messages[i].files.length && old.files.every((f, n) => f.id === messages[i].files[n].id));
-        if (!replaceLast) stopReading();
+        if (replaceLast) {
+          // The existing question's actions still refer to this object.
+          // Bind the receipt to it, even after a full refresh on reconnect.
+          for (const [i,message] of previous.messages.entries()) messages[i] = message;
+        } else stopReading();
         const oldHeight = stream.scrollHeight, oldTop = stream.scrollTop;
         const atBottom = oldHeight - oldTop - stream.clientHeight < (streamed ? 16 : 65) && !readingSelection();
         const answer = messages.at(-1);
@@ -9050,7 +9449,9 @@
         const articles = new Map(existing.filter(e => e.wb).map(e => [e.wb.message.id, e]));
         function makeEntry(message, index) {
           const teacher = message.role === 'user';
-          const latest = !teacher && index === messages.length - 1 ? thread.status : '';
+          // Only a failed last turn owns a special retry action. A completed
+          // reply needs no new Markdown, math or image nodes on follow-up.
+          const latest = !teacher && index === messages.length - 1 && thread.status === 'failed';
           const question = !teacher && messages[index-1];
           const old = articles.get(message.id);
           if (old && old.wb.latest === latest && old.wb.question === question &&
@@ -9075,40 +9476,19 @@
               entry.append(node('small','工作台状态'));
             }
             const body = message.content && formatContent(message.content, message.files, used, { linked, sources: message.sources });
-            for (const file of message.files.filter(f => f.mime.startsWith('image/') && !used.has(f.id)).slice(0, 4)) {
-              used.add(file.id);
-              entry.append(outputImage(file));
-            }
             if (message.content) {
-              if (message.content.length > 1800 && body.querySelectorAll) {
-                const chapters = [...body.querySelectorAll('h3')].filter(h => /^第[一二三四五六七八九十0-9]+(?:节课|课时|课)|^全课总结/.test(h.textContent));
-                if (chapters.length > 1 && chapters.length <= 21) {
-                  const jump = node('nav', '', 'wb-chapters');
-                  jump.setAttribute('aria-label', '讲稿定位');
-                  for (const heading of chapters) {
-                    const button = node('button', heading.textContent.split(/[ ·｜（]/)[0].slice(0, 20));
-                    button.type = 'button';
-                    button.title = heading.textContent;
-                    button.addEventListener('click', () => {
-                      heading.tabIndex = -1;
-                      heading.focus({ preventScroll: true });
-                      heading.scrollIntoView({ block: 'start' });
-                    });
-                    jump.append(button);
-                  }
-                  entry.append(jump);
-                }
-              }
               entry.append(body);
+            }
+            for (const file of message.files.filter(f => f.mime.startsWith('image/') && !used.has(f.id)).slice(0,4)) {
+              used.add(file.id);
+              const image = outputImage(file);
+              if (linked.has(file.id)) image.classList.add('wb-thumb');
+              entry.append(image);
             }
           }
           let shown = 0;
-          if (used.size) {
-            // Keep a Markdown download in place of the redundant image overlay.
-            const downloads = new Set([...entry.querySelectorAll('.wb-prose a[download]:not(.wb-icon)')].map(a=>a.href));
-            for (const link of entry.querySelectorAll('.wb-output a')) if (downloads.has(link.href)) link.remove();
-          }
-          const attachments = message.files.filter(f => !used.has(f.id) && !linked.has(f.id));
+          const attachments = message.files.filter(f => !used.has(f.id));
+          const deliveries = node('div','','wb-deliveries');
           const gallery = node('div', '', 'wb-image-strip');
           const more = node('button', '', 'wb-expand-files');
           more.type = 'button';
@@ -9118,6 +9498,9 @@
               if (teacher && file.mime.startsWith('image/')) {
                 if (!gallery.childNodes.length) entry.insertBefore(gallery, entry.childNodes[0]);
                 gallery.append(card);
+              } else if (card.classList.contains('wb-delivery')) {
+                if (!deliveries.childNodes.length) entry.insertBefore(deliveries,more);
+                deliveries.append(card);
               } else entry.insertBefore(card, more);
               shown++;
             }
@@ -9140,10 +9523,10 @@
             actions.append(edit);
             entry.append(actions);
           }
-          if (!teacher && !message.system_status && !(index === messages.length - 1 && thread.status === 'failed')) {
+          if (!teacher && !message.system_status && !latest) {
             entry.append(replyActions(message, messages[index-1]));
           }
-          if (!teacher && index === messages.length - 1 && thread.status === 'failed') {
+          if (latest) {
             entry.classList.add('wb-issue');
             const retry = actionButton('重新发送', () => branchMessage(messages[index-1]));
             retry.setAttribute('data-branch','');
@@ -9157,7 +9540,9 @@
         if (replaceLast) liveReply.entry.replaceWith(entries[0]);
         else {
           const added = entries.length - existing.length;
-          if (added >= 0 && existing.length && existing.every((entry, i) => entry === entries[i + added])) {
+          if (added >= 0 && existing.length && existing.every((entry, i) => entry === entries[i])) {
+            if (added) transcript.append(...entries.slice(existing.length));
+          } else if (added >= 0 && existing.length && existing.every((entry, i) => entry === entries[i + added])) {
             for (let i = 0; i < added; i++) transcript.insertBefore(entries[i], existing[0]);
           } else transcript.replaceChildren(...entries);
         }
@@ -9187,6 +9572,7 @@
           let bottom = stream.scrollTop;
           const target = replaceLast ? entries[0] : transcript;
           for (const img of target.querySelectorAll('.wb-output img')) {
+            if (img.complete) continue;
             img.addEventListener('load', () => {
               if (view.hidden || !transcript.contains(img) || Math.abs(stream.scrollTop - bottom) > 2) return;
               follow();
@@ -9218,7 +9604,7 @@
         }
       }
 
-      async function loadDetail(mode = 'refresh') {
+      async function loadDetail(mode = 'refresh', retained = null) {
         const owner = state;
         if (!owner.id || owner.posting || owner.deleting || (mode !== 'open' && owner.loading)) return;
         const id = owner.id;
@@ -9227,17 +9613,32 @@
         const earlier = mode === 'earlier';
         let position = !owner.detail && !owner.sentId && positionFor(id);
         const controller = owner.detailLoad = new AbortController();
-        const fetchPage = async cursor => {
-          const suffix = cursor ? '?cursor=' + encodeURIComponent(cursor) : '';
+        const prior = retained || owner.detail;
+        const fetchPage = async (cursor, reuse = false) => {
+          const tail = reuse && prior?.thread.id === id && prior.messages.findLast(m => m.role === 'assistant')?.request_id;
+          const suffix = cursor ? '?cursor=' + encodeURIComponent(cursor) : tail ?
+            '?tail=' + encodeURIComponent(tail) + '&from=' + encodeURIComponent(prior.messages[0].request_id) : '';
           const page = await request('threads/' + encodeURIComponent(id) + suffix, { signal: controller.signal });
           if (page.thread.id !== id) throw new Error('聊天不匹配');
+          if (page.reuse) {
+            const end = prior.messages.findLastIndex(m => m.role === 'assistant' && m.request_id === tail) + 1;
+            const start = end - 2 * page.reuse.length;
+            if (!tail || start !== 0 || !page.reuse.every(({request_id,feedback,files},i) => {
+              const q = prior.messages[start+i*2], a = prior.messages[start+i*2+1];
+              return q.role === 'user' && a.role === 'assistant' && q.request_id === request_id &&
+                a.request_id === request_id && a.feedback === feedback && !a.sources &&
+                files === q.files.length + a.files.length;
+            })) return fetchPage(null);
+            page.messages = prior.messages.slice(0,end).concat(page.messages);
+            page.next_cursor = prior.next_cursor;
+          }
           return page;
         };
         owner.loading = true;
         el('Reading').hidden = Boolean(owner.detail || transcript.childElementCount);
         el('Earlier').disabled = true;
         try {
-          const page = await fetchPage(earlier && owner.detail.next_cursor);
+          const page = await fetchPage(earlier && owner.detail.next_cursor, !earlier && !!(retained || liveReply));
           if (!current()) return;
           const returning = owner.resumeReading === id && mode === 'sync' && owner.readingTop === stream.scrollTop;
           owner.resumeReading = '';
@@ -9343,6 +9744,7 @@
         const moving = Boolean(id) !== Boolean(state.id) && visible() && !state.checking && !reducedMotion.matches;
         const top = moving ? form.getBoundingClientRect().top : null;
         const followUp = Boolean(sentId && id === state.id);
+        const retained = followUp ? state.detail : null;
         releaseLiveReply();
         stopReading();
         closePopups();
@@ -9379,7 +9781,7 @@
         resizeInput();
         syncComposer();
         moveComposer(top);
-        if (id) loadDetail('open');
+        if (id) loadDetail('open', retained);
         updateControls();
         if (focus && visible()) (id ? el('Title') : input).focus({ preventScroll: true });
       }

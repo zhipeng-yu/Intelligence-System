@@ -70,7 +70,10 @@ export async function readSignals(db, rows) {
 // Keep common updates in one row. Oversized responses are split on Unicode
 // scalar boundaries. All parts commit in the same batch as the guarded swap.
 export function packActivity(db, id, raw, text = '', frame = '') {
-  if (!raw || raw.length + frame.length <= 48000 && text.length <= 60000) return {raw, text, writes:[]};
+  // During an answer even a medium command log would otherwise travel
+  // to the browser with every character. Keep it once under its snapshot.
+  const inline = text ? 4096 : 48000;
+  if (!raw || raw.length + frame.length <= inline && text.length <= 60000) return {raw, text, writes:[]};
   const events = raw.match(/[^]{1,60000}/gu);
   const draft = text.length > 60000 ? text.match(/[^]{1,60000}/gu) : [];
   const snapshot = crypto.randomUUID();

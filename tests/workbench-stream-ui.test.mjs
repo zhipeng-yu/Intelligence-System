@@ -17,7 +17,7 @@ const packet = (revision, text, stage = '正在回答') => ({ ...thread, revisio
 function harness() {
   const calls = [], changes = [], done = [], timers = new Map();
   const ui = {
-    AbortController, URL,
+    AbortController, URL, Date:class extends Date { static now(){return 10000;} },
     setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
     clearTimeout(fn) { timers.delete(fn); },
     request(path, { signal }) {
@@ -125,7 +125,7 @@ test('expired or missing progress falls back to authenticated detail and ordinar
 // throw so streamed content must use the same safe builder as the final reply.
 function node(localName, text = '', className = '') {
   const el = {
-    nodeType: 1, localName, className, childNodes: [], dataset: {}, isConnected: true, classList: { add() {} },
+    nodeType: 1, localName, className, childNodes: [], dataset: {}, isConnected: true, classList: { add() {}, contains: name => className.split(' ').includes(name) },
     setAttribute(name, value) { this[name] = value; },
     append(...children) { for (const c of children) this.insertBefore(c, null); },
     insertBefore(c, next) {
@@ -250,7 +250,7 @@ function page(arrival = '') {
     requestAnimationFrame(fn) { return frames.push(fn); },
     reducedMotion: { matches: false },
     updateDraftControls() {}, updateLatest() {}, reveal() {}, stopReading() {}, replyActions: () => node('div','复制'),
-    fileCard: file => node('div', file.name), actionButton: label => node('button',label), iconButton: () => node('button'),
+    fileCard: file => node('div', file.name, 'wb-file wb-delivery'), actionButton: label => node('button',label), iconButton: () => node('button'),
     loadDetail: mode => test.done.push(mode) });
   runInNewContext(formatter + detail + '\nfunction updateControls() { liveReply?.watch.sync(); }', ui);
   ui.renderDetail('open', arrival);
@@ -416,7 +416,7 @@ test('a confirmed queued detail saves one poll and rechecks immediately on recon
   watch.sync();
   assert.deepEqual(paints,['正在排队']);
   assert.equal(calls.length,0);
-  tick(220);
+  tick(75);
   calls[0].resolve({...thread,queued:false,revision:0});
   await flush();
   assert.deepEqual(paints,['正在排队','正在处理']);
@@ -433,12 +433,12 @@ test('initial short answers have a fast polling window and no synthetic intermed
     calls[i].resolve(idle);
     await flush();
     assert.equal(transcript.lastChild.childNodes[0].textContent,'');
-    tick(100);
+    tick(35);
   }
   calls[5].resolve({...packet(1,'夏夏'),queued:false,signals:[]});
   await flush();
   assert.equal(transcript.lastChild.childNodes[0].textContent,'夏夏');
-  tick(90);
+  tick(35);
 });
 
 test('live polls follow actual queue and tool events, slow down when idle and preserve the current question', async () => {
@@ -448,7 +448,7 @@ test('live polls follow actual queue and tool events, slow down when idle and pr
   calls[0].resolve(idle);
   await flush();
   assert.match(article.textContent, /正在排队/);
-  tick(220);
+  tick(75);
   const question = { id:'ask', blocking:true, questions:[{title:'哪天？',options:[]}] };
   const activity = { plan:[{title:'核对日期', state:'inProgress', agent:0}],
     steps:[{title:'执行命令', state:'completed', agent:1}], agents:[{title:'并行子任务',state:'completed',agent:1}] };
@@ -548,16 +548,16 @@ test('only rendered events are acknowledged and text-only updates preserve the v
   const activity = {plan:[],agents:[],steps:[{agent:0,title:'已执行',kind:'commentary',state:'update'}]};
   calls[0].resolve({...packet(1,'一'),queued:false,activity,snapshot:'first'});
   await flush();
-  tick(90);
+  tick(35);
   assert.match(calls[1].path, /snapshot=first/);
   calls[1].resolve({...packet(2,'一二'),queued:false,snapshot:'first'});
   await flush();
   assert.match(article.textContent,/已执行.*一二/);
-  tick(90);
+  tick(35);
   assert.match(calls[2].path, /snapshot=first/);
   calls[2].resolve({...packet(3,'一二三'),queued:false,activity:{plan:[],agents:[],steps:[]}});
   await flush();
-  tick(90);
+  tick(35);
   assert.doesNotMatch(calls[3].path, /snapshot=/);
   assert.doesNotMatch(article.textContent,/已执行/);
 });
@@ -574,22 +574,25 @@ test('live commentary updates in place, thinking requires a public event and the
   const note = article.childNodes[0].childNodes[0];
   assert.equal(note.textContent,'先看图');
   assert.equal(stage.textContent,'正在处理');
-  tick(90);
+  tick(35);
   calls[1].resolve(live(2,'先看图，再核对数据。','',true));
   await flush();
   assert.equal(article.childNodes[0].childNodes[0],note);
   assert.equal(note.textContent,'先看图，再核对数据。');
   assert.equal(stage.textContent,'正在思考');
   assert.equal(stage.hidden,false);
-  tick(90);
+  tick(35);
   calls[2].resolve(live(3,note.textContent,'**结果**'));
   await flush();
   assert.equal(article.childNodes[1].textContent,'结果');
   assert.equal(stage.hidden,true);
-  tick(90);
+  tick(35);
   calls[3].resolve({...thread,revision:3,queued:false});
   await flush();
-  tick(120);
+  tick(35);
+  calls[4].resolve({...thread,revision:3,queued:false});
+  await flush();
+  tick(75);
 });
 
 test('history logs open on demand and unchanged articles survive paging while edits rebuild their actions', () => {

@@ -414,7 +414,9 @@ class Native:
             # Timeouts, killed processes and unacknowledged turns remain tombstones.
             interrupted = self.local and previous.get("interrupted") is True
             flags = {"stopped": True} if interrupted else {}
-            if (len(job["messages"]) < 2 or job["messages"][-2]["id"] != previous["job_id"] + "-assistant"
+            matches = (job["native_prior"] == previous["job_id"] if "native_manifest" in job else
+                       len(job["messages"]) >= 2 and job["messages"][-2]["id"] == previous["job_id"] + "-assistant")
+            if (not matches
                     or previous["files"] != job["native_files"] - len(job["messages"][-1]["files"])
                     or (previous["total"] <= 0 and not interrupted)
                     or check({k: previous[k] for k in ("scope", "thread_id", "job_id", "files")}, **flags)["keep"]

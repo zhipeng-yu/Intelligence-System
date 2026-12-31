@@ -272,10 +272,10 @@ export async function download(env, file, { preview = false, workerRequest = nul
   } });
 }
 
-export async function history(db, threadId, cursor, count, worker = false) {
+export async function history(db, threadId, cursor, count, worker = false, knownEarlier = false) {
   const read = extra => statement(db, `SELECT seq,id,request_id,content,created_ms,updated_ms,reply,model,effort,status,feedback${extra}
     FROM workbench_jobs WHERE thread_id=?1 AND seq<?2 ORDER BY seq DESC LIMIT ?3`,
-    threadId, cursor, count + 1).all();
+    threadId, cursor, knownEarlier ? count : count + 1).all();
   const { results: rows } = await read(worker ? ',activity' : `,point_rate,activity,receipt`).catch(error => {
     if (worker && /no such column: activity\b/i.test(String(error))) return read('');
     if (/no such (column: (activity|receipt)|table: workbench_signals)/i.test(String(error))) return read(',point_rate');
@@ -284,8 +284,8 @@ export async function history(db, threadId, cursor, count, worker = false) {
     if (!/no such column: point_rate\b/i.test(String(error))) throw error;
     return read(''); // unmetered local fixtures
   });
-  const more = rows.length > count;
-  if (more) rows.pop();
+  const more = knownEarlier || rows.length > count;
+  if (rows.length > count) rows.pop();
   const messages = [];
   if (rows.length) {
     const grouped = new Map();
@@ -356,7 +356,7 @@ export async function history(db, threadId, cursor, count, worker = false) {
       if (row.reply !== null) push(row, 'assistant', row.reply + (replies.get(row.id)?.join('') || ''), row.updated_ms);
     }
   }
-  return { messages, next_cursor: more ? String(rows.at(-1).seq) : null };
+  return { messages, next_cursor: more && rows.length ? String(rows.at(-1).seq) : null };
 }
 
 async function workerSupplements(db, scoped, turns, rows, supplements) {

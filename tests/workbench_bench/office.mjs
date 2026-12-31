@@ -105,7 +105,7 @@ try {
           assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
           await page.screenshot({path:join(dir,width+'-'+name+'.png'),animations:'disabled'});
           if (name.endsWith('pptx')) await actual.getByText('退出放映',{exact:true}).click();
-          await viewer.getByText('关闭',{exact:true}).click();
+          await viewer.getByRole('button',{name:'关闭',exact:true}).click();
         }
         assert.deepEqual(errors,[]);
         await page.close();
